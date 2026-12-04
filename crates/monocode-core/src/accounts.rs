@@ -22,6 +22,8 @@ use std::{
 };
 
 pub const DEFAULT: &str = "default";
+/// Selection key for the account a folder uses when it has not chosen one.
+pub const GLOBAL_PROJECT: &str = "*";
 static CLAUDE_ENTRYPOINT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Opt-in: label spawned Claude processes as Monocode instead of the default
 /// `sdk-cli`, which is metered at a higher subscription rate
@@ -309,13 +311,40 @@ impl Book {
         }
         Ok(())
     }
-    pub fn selected(&self, kind: Kind, project: &str) -> String {
+    /// A stored choice for this folder, when the account still exists.
+    pub fn explicit(&self, kind: Kind, project: &str) -> Option<String> {
         self.selections
             .get(&project_key(project))
             .and_then(|s| s.get(kind.id()))
             .filter(|id| self.exists(kind, id))
             .cloned()
-            .unwrap_or_else(default_id)
+    }
+    /// Folder override, then the global default, then the provider CLI login.
+    pub fn selected(&self, kind: Kind, project: &str) -> String {
+        if let Some(id) = self.explicit(kind, project) {
+            return id;
+        }
+        let key = project_key(project);
+        if key != GLOBAL_PROJECT {
+            if let Some(id) = self.explicit(kind, GLOBAL_PROJECT) {
+                return id;
+            }
+        }
+        default_id()
+    }
+    /// Drop a folder's choice so it follows the global default again.
+    pub fn clear(&mut self, kind: Kind, project: &str) -> bool {
+        let key = project_key(project);
+        let Some(map) = self.selections.get_mut(&key) else {
+            return false;
+        };
+        if map.remove(kind.id()).is_none() {
+            return false;
+        }
+        if map.is_empty() {
+            self.selections.remove(&key);
+        }
+        true
     }
     pub fn select(&mut self, kind: Kind, project: &str, id: &str) -> Result<(), String> {
         if !self.exists(kind, id) {

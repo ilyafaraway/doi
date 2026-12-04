@@ -21,6 +21,13 @@ fn account_metadata_selection_and_removal_round_trip_without_credentials() {
     assert_eq!(book.selected(Kind::Codex, "/work/project"), account.id);
     assert_eq!(book.selected(Kind::Claude, "/work/project"), DEFAULT);
     assert_eq!(book.selected(Kind::Codex, "/other"), DEFAULT);
+    book.select(Kind::Codex, GLOBAL_PROJECT, &second.id)
+        .unwrap();
+    assert_eq!(book.selected(Kind::Codex, "/other"), second.id);
+    assert_eq!(book.selected(Kind::Codex, "/work/project"), account.id);
+    assert!(book.explicit(Kind::Codex, "/other").is_none());
+    assert!(book.clear(Kind::Codex, GLOBAL_PROJECT));
+    assert_eq!(book.selected(Kind::Codex, "/other"), DEFAULT);
     book.rename(Kind::Codex, DEFAULT, "Personal").unwrap();
     assert_eq!(book.list(Kind::Codex)[0].label, "Personal");
     assert!(book.remove(Kind::Codex, DEFAULT).is_err());

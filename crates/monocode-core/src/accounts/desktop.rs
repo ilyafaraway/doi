@@ -10,6 +10,8 @@ pub(crate) struct DesktopOverrides {
     accounts: Vec<Account>,
     removed: Vec<(String, String)>,
     selections: HashMap<String, HashMap<String, String>>,
+    /// Project keys whose provider choice was cleared back to the global default.
+    cleared: Vec<(String, String)>,
 }
 
 impl Book {
@@ -76,14 +78,33 @@ impl Book {
                         .push((account.provider.clone(), account.id.clone()));
                 }
             }
-            for project in source.selections.keys().chain(self.selections.keys()) {
-                let id = self.selected(kind, project);
-                if id != source.selected(kind, project) {
-                    changes
-                        .selections
-                        .entry(project_key(project))
-                        .or_default()
-                        .insert(kind.id().into(), id);
+            let mut projects: Vec<String> = source
+                .selections
+                .keys()
+                .chain(self.selections.keys())
+                .cloned()
+                .collect();
+            projects.sort();
+            projects.dedup();
+            // Compare stored choices, not the resolved account. A global
+            // fallback must not be copied onto every other project.
+            for project in projects {
+                let next = self.explicit(kind, &project);
+                let previous = source.explicit(kind, &project);
+                if next == previous {
+                    continue;
+                }
+                match next {
+                    Some(id) => {
+                        changes
+                            .selections
+                            .entry(project_key(&project))
+                            .or_default()
+                            .insert(kind.id().into(), id);
+                    }
+                    None => changes
+                        .cleared
+                        .push((project_key(&project), kind.id().into())),
                 }
             }
         }
@@ -119,6 +140,11 @@ impl Book {
                 old.label = label;
             } else {
                 self.accounts.push(Account { label, ..account });
+            }
+        }
+        for (project, provider) in &changes.cleared {
+            if let Some(kind) = Kind::parse(provider).filter(|k| supports_accounts(*k)) {
+                self.clear(kind, project);
             }
         }
         for (project, selected) in changes.selections {
@@ -177,6 +203,48 @@ mod tests {
         assert_eq!(fresh.list(Kind::Codex)[1].label, "Renamed in desktop");
         assert_eq!(fresh.selected(Kind::Codex, "/project"), "account-work");
         assert!(!fresh.exists(Kind::Codex, "account-old"));
+    }
+
+    #[test]
+    fn global_account_falls_back_without_being_copied_onto_other_projects() {
+        let source = Book::default();
+        let mut native = source.clone();
+        let work = native.add(Kind::Codex, "Work").unwrap();
+        native
+            .select(Kind::Codex, GLOBAL_PROJECT, &work.id)
+            .unwrap();
+        native.select(Kind::Codex, "/work", DEFAULT).unwrap();
+        assert_eq!(native.selected(Kind::Codex, "/personal"), work.id);
+        assert!(native.explicit(Kind::Codex, "/personal").is_none());
+        assert_eq!(native.selected(Kind::Codex, "/work"), DEFAULT);
+        assert!(native.clear(Kind::Codex, "/work"));
+        assert_eq!(native.selected(Kind::Codex, "/work"), work.id);
+
+        let edits = native.desktop_overrides(&source);
+        assert_eq!(edits.selections.len(), 1);
+        assert!(edits.selections.contains_key(GLOBAL_PROJECT));
+        let mut fresh = source.clone();
+        fresh.apply_desktop_overrides(edits);
+        assert_eq!(fresh.selected(Kind::Codex, "/other"), work.id);
+        assert!(fresh.explicit(Kind::Codex, "/other").is_none());
+    }
+
+    #[test]
+    fn clearing_a_folder_account_reaches_the_desktop_book() {
+        let mut source = Book::default();
+        let work = source.add(Kind::Codex, "Work").unwrap();
+        source.select(Kind::Codex, "/project", &work.id).unwrap();
+        let mut native = source.clone();
+        assert!(native.clear(Kind::Codex, "/project"));
+        let edits = native.desktop_overrides(&source);
+        assert!(edits
+            .cleared
+            .iter()
+            .any(|(project, provider)| project == "/project" && provider == "codex"));
+        let mut fresh = source.clone();
+        fresh.apply_desktop_overrides(edits);
+        assert!(fresh.explicit(Kind::Codex, "/project").is_none());
+        assert_eq!(fresh.selected(Kind::Codex, "/project"), DEFAULT);
     }
 
     #[test]

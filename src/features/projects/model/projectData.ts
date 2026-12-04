@@ -18,6 +18,10 @@ import {
 import { rebaseSessionFolderSettings } from "../../sessions/model/sessionFolders";
 import { clearProjectProviders, rebaseProjectProviders } from "../../sessions/model/projectProviders";
 import {
+  clearProviderAccountSelections,
+  rebaseProviderAccountSelections,
+} from "../../providers/model/providerAccounts";
+import {
   clearProjectSidebarTab,
   rebaseProjectSidebarTab,
 } from "../../settings/model/projectSidebarTab";
@@ -43,6 +47,7 @@ export async function removeProjectData(path: string): Promise<void> {
   clearTabGroupSettings(key);
   removeProjectGroupAssignment(normalized);
   clearProjectProviders(key);
+  clearProviderAccountSelections(key);
   clearProjectSidebarTab(normalized);
 }
 
@@ -55,5 +60,6 @@ export function rebaseProjectData(from: string, to: string): void {
   rebaseProjectChatBackgroundSetting(oldKey, newKey);
   rebaseSessionFolderSettings(from, to);
   rebaseProjectProviders(oldKey, newKey);
+  rebaseProviderAccountSelections(oldKey, newKey);
   rebaseProjectSidebarTab(from, to);
 }

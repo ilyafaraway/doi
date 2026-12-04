@@ -548,6 +548,17 @@ impl Accounts {
             session,
         });
     }
+    /// Forget a folder's stored account without moving an open conversation.
+    pub(crate) fn clear_project(&mut self, kind: Kind, project: String, cx: &mut Context<Self>) {
+        if self.working {
+            return;
+        }
+        let mut book = self.book.clone();
+        if !book.clear(kind, &project) {
+            return;
+        }
+        self.persist(book, cx);
+    }
     pub(crate) fn start_edit(
         &mut self,
         kind: Kind,

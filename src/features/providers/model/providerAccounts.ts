@@ -8,6 +8,15 @@ const CHANGE_EVENT = "monocode-provider-accounts-changed";
 export const DEFAULT_PROVIDER_ACCOUNT_ID = "default";
 const DEFAULT_PROVIDER_ACCOUNT_LABEL = "Default account";
 
+/**
+ * Selection key for the account a folder uses when that folder has not chosen
+ * one. Not a filesystem path. The same key is read by the native app.
+ */
+export const GLOBAL_PROVIDER_ACCOUNT_SCOPE = "*";
+
+/** Select value for "follow the global account". Never stored. */
+export const FOLDER_ACCOUNT_INHERIT = "inherit";
+
 /** Legacy sessions predate persisted account ids and belong to the default profile. */
 export function sameProviderAccountId(
   left: string | undefined,
@@ -209,15 +218,36 @@ export function providerAccountExists(
   return providerAccounts(provider).some((account) => account.id === accountId);
 }
 
+/** A folder's own choice, when one is stored and the account still exists. */
+export function explicitProviderAccountId(
+  provider: ProviderAccountProvider,
+  project: string | undefined,
+): string | undefined {
+  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
+  const id = selections[selectionKey(project)]?.[provider];
+  return providerAccounts(provider).some((account) => account.id === id)
+    ? id
+    : undefined;
+}
+
+/**
+ * Account new chats in `project` should start with. A folder override wins,
+ * then the global default, then the provider CLI's own login.
+ */
 export function selectedProviderAccountId(
   provider: ProviderAccountProvider,
   project: string | undefined,
 ): string {
-  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
-  const id = selections[selectionKey(project)]?.[provider];
-  return providerAccounts(provider).some((account) => account.id === id)
-    ? id!
-    : DEFAULT_PROVIDER_ACCOUNT_ID;
+  const explicit = explicitProviderAccountId(provider, project);
+  if (explicit) return explicit;
+  if (selectionKey(project) !== GLOBAL_PROVIDER_ACCOUNT_SCOPE) {
+    const global = explicitProviderAccountId(
+      provider,
+      GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+    );
+    if (global) return global;
+  }
+  return DEFAULT_PROVIDER_ACCOUNT_ID;
 }
 
 export function selectProviderAccount(
@@ -228,9 +258,63 @@ export function selectProviderAccount(
   if (!providerAccounts(provider).some((account) => account.id === accountId)) {
     return;
   }
+  // The global scope's "default" means "no override", not a stored stamp.
+  // A folder can still store the default id to opt out of a global account.
+  if (
+    selectionKey(project) === GLOBAL_PROVIDER_ACCOUNT_SCOPE &&
+    accountId === DEFAULT_PROVIDER_ACCOUNT_ID
+  ) {
+    clearProviderAccountSelection(provider, project);
+    return;
+  }
   const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
   const key = selectionKey(project);
   selections[key] = { ...selections[key], [provider]: accountId };
+  writeJson(SELECTIONS_KEY, selections);
+  announceChange();
+}
+
+/** Drop a folder's choice so it follows the global default again. */
+export function clearProviderAccountSelection(
+  provider: ProviderAccountProvider,
+  project: string | undefined,
+): void {
+  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
+  const key = selectionKey(project);
+  const current = selections[key];
+  if (!current || current[provider] == null) return;
+  const next = { ...current };
+  delete next[provider];
+  if (Object.keys(next).length === 0) delete selections[key];
+  else selections[key] = next;
+  writeJson(SELECTIONS_KEY, selections);
+  announceChange();
+}
+
+/** Drop every account choice stored for a removed project. */
+export function clearProviderAccountSelections(project: string): void {
+  const key = selectionKey(project);
+  if (key === GLOBAL_PROVIDER_ACCOUNT_SCOPE) return;
+  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
+  if (!selections[key]) return;
+  delete selections[key];
+  writeJson(SELECTIONS_KEY, selections);
+  announceChange();
+}
+
+/** Follow a project rename so its account choices are not orphaned. */
+export function rebaseProviderAccountSelections(
+  from: string,
+  to: string,
+): void {
+  const fromKey = selectionKey(from);
+  const toKey = selectionKey(to);
+  if (fromKey === toKey || fromKey === GLOBAL_PROVIDER_ACCOUNT_SCOPE) return;
+  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
+  const moved = selections[fromKey];
+  if (!moved) return;
+  selections[toKey] = { ...selections[toKey], ...moved };
+  delete selections[fromKey];
   writeJson(SELECTIONS_KEY, selections);
   announceChange();
 }
@@ -259,6 +343,9 @@ export function subscribeProviderAccounts(listener: () => void): () => void {
 }
 
 function selectionKey(project: string | undefined): string {
+  if (project === GLOBAL_PROVIDER_ACCOUNT_SCOPE) {
+    return GLOBAL_PROVIDER_ACCOUNT_SCOPE;
+  }
   return pathKey(project?.trim() || "~");
 }
 

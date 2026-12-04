@@ -2,10 +2,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
+  GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+  clearProviderAccountSelection,
+  clearProviderAccountSelections,
+  explicitProviderAccountId,
   newProviderAccount,
   providerAccountLabel,
   providerAccountExists,
   providerAccounts,
+  rebaseProviderAccountSelections,
   removeProviderAccount,
   renameProviderAccount,
   saveProviderAccount,
@@ -130,6 +135,62 @@ describe("provider accounts", () => {
       "Keep",
       "Work",
     ]);
+  });
+
+  it("uses a global account when a folder has not chosen one", () => {
+    const work = {
+      id: "account-work",
+      provider: "codex" as const,
+      label: "Work",
+    };
+    saveProviderAccount(work);
+    selectProviderAccount("codex", GLOBAL_PROVIDER_ACCOUNT_SCOPE, work.id);
+
+    expect(selectedProviderAccountId("codex", "/repo/personal")).toBe(work.id);
+    expect(
+      explicitProviderAccountId("codex", "/repo/personal"),
+    ).toBeUndefined();
+    expect(selectedProviderAccountId("codex", "/repo/work")).toBe(work.id);
+
+    selectProviderAccount("codex", "/repo/work", DEFAULT_PROVIDER_ACCOUNT_ID);
+    expect(explicitProviderAccountId("codex", "/repo/work")).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+    expect(selectedProviderAccountId("codex", "/repo/work")).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+    expect(selectedProviderAccountId("codex", "/repo/personal")).toBe(work.id);
+
+    clearProviderAccountSelection("codex", "/repo/work");
+    expect(selectedProviderAccountId("codex", "/repo/work")).toBe(work.id);
+
+    selectProviderAccount(
+      "codex",
+      GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+    expect(selectedProviderAccountId("codex", "/repo/personal")).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+  });
+
+  it("moves and drops folder account choices with the project", () => {
+    saveProviderAccount({
+      id: "account-work",
+      provider: "claude",
+      label: "Work",
+    });
+    selectProviderAccount("claude", "/repo/old", "account-work");
+    rebaseProviderAccountSelections("/repo/old", "/repo/new");
+    expect(selectedProviderAccountId("claude", "/repo/new")).toBe(
+      "account-work",
+    );
+    expect(explicitProviderAccountId("claude", "/repo/old")).toBeUndefined();
+
+    clearProviderAccountSelections("/repo/new");
+    expect(selectedProviderAccountId("claude", "/repo/new")).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
   });
 
   it("remembers a selection per project and ignores unknown ids", () => {

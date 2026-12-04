@@ -237,12 +237,20 @@ import {
   subscribeProjectProviders,
 } from "../../sessions/model/projectProviders";
 import {
+  DEFAULT_PROVIDER_ACCOUNT_ID,
+  FOLDER_ACCOUNT_INHERIT,
+  GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+  clearProviderAccountSelection,
+  explicitProviderAccountId,
   newProviderAccount,
+  providerAccountLabel,
   providerAccounts,
   PROVIDER_ACCOUNT_PROVIDERS,
   removeProviderAccount,
   renameProviderAccount,
   saveProviderAccount,
+  selectProviderAccount,
+  selectedProviderAccountId,
   subscribeProviderAccounts,
   supportsAccountProfiles,
   type ProviderAccount,
@@ -3512,6 +3520,7 @@ function ProvidersPage({
             : "A provider is listed as installed once its CLI is found on your PATH. Uninstalled CLIs stay listed but are left out of the model picker, as are installed ones with Show in picker off. The model beside a provider is what its new conversations start with; Use by default picks the provider itself. CLI paths are global for MonoCode and apply to every project."
         }
       >
+        <FolderAccountRows project={project} />
         {HARNESSES.map((harness) => {
           const inPicker = project
             ? !(projectSettings.hidden ?? []).includes(harness) &&
@@ -3581,6 +3590,92 @@ function ProvidersPage({
           />
         </Row>
       </Group>
+    </>
+  );
+}
+
+function FolderAccountRows({ project }: { project: string | null }) {
+  const [version, setVersion] = useState(0);
+  useEffect(
+    () => subscribeProviderAccounts(() => setVersion((value) => value + 1)),
+    [],
+  );
+  void version;
+
+  const providers = PROVIDER_ACCOUNT_PROVIDERS.filter(
+    (provider) =>
+      supportsAccountProfiles(provider) &&
+      providerAccounts(provider).length > 1,
+  );
+  if (providers.length === 0) return null;
+
+  return (
+    <>
+      {providers.map((provider, index) => {
+        const accounts = providerAccounts(provider);
+        const scope = project ?? GLOBAL_PROVIDER_ACCOUNT_SCOPE;
+        const explicit = explicitProviderAccountId(provider, scope);
+        const globalLabel = providerAccountLabel(
+          provider,
+          selectedProviderAccountId(provider, GLOBAL_PROVIDER_ACCOUNT_SCOPE),
+        );
+        const value = project
+          ? (explicit ?? FOLDER_ACCOUNT_INHERIT)
+          : (explicit ?? DEFAULT_PROVIDER_ACCOUNT_ID);
+        return (
+          <Row
+            key={provider}
+            label={
+              project
+                ? `${HARNESS_TITLE[provider]} account`
+                : `${HARNESS_TITLE[provider]} default account`
+            }
+            description={
+              index === 0
+                ? project
+                  ? "New chats in this folder use this sign-in. Existing conversations stay on the account that started them. Extra accounts keep their own config directory."
+                  : "Folders that do not pick an account start new chats with this sign-in. Extra accounts keep their own config directory, so two subscriptions can stay signed in."
+                : project
+                  ? "New chats in this folder use this sign-in."
+                  : "Folders that do not pick an account start new chats with this sign-in."
+            }
+          >
+            <Select
+              label={`${HARNESS_TITLE[provider]} account`}
+              value={value}
+              options={[
+                ...(project
+                  ? [
+                      {
+                        value: FOLDER_ACCOUNT_INHERIT,
+                        label: `Use global default (${globalLabel})`,
+                      },
+                    ]
+                  : []),
+                ...accounts.map((account) => ({
+                  value: account.id,
+                  label: account.label,
+                })),
+              ]}
+              onChange={(next) => {
+                if (!project) {
+                  selectProviderAccount(
+                    provider,
+                    GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+                    next,
+                  );
+                  return;
+                }
+                if (next === FOLDER_ACCOUNT_INHERIT) {
+                  clearProviderAccountSelection(provider, project);
+                  return;
+                }
+                selectProviderAccount(provider, project, next);
+              }}
+            />
+          </Row>
+        );
+      })}
     </>
   );
 }
@@ -3721,7 +3816,7 @@ function ProviderAccountsSettings() {
     <Group
       id="provider-accounts"
       title="Accounts"
-      description="Create isolated sign-ins for providers that support account profiles. Account switching stays available from the usage control in the footer."
+      description="Isolated sign-ins for Claude Code and Codex. Each extra account has its own config directory, so two subscriptions can stay signed in. Choose a folder's account from the project menu or from Agent CLIs. The footer can still switch the open chat."
       action={<AccountUsageRefresh usage={usage} />}
     >
       {PROVIDER_ACCOUNT_PROVIDERS.map((provider) => {

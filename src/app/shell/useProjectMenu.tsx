@@ -76,6 +76,10 @@ import { useProjectNotificationPreferences } from "../../features/notifications/
 import { useNotificationProjects } from "../../features/notifications/hooks/useNotificationProjects";
 import { updateNotificationPreferences } from "../../features/notifications/model/notificationPreferences";
 import type { ExplorerMenuItem } from "../../features/files/ui/ExplorerMenu";
+import {
+  applyFolderProviderAction,
+  folderProviderMenuItems,
+} from "../../features/projects/ui/folderProviderMenu";
 
 const REVEAL_LABEL = IS_MAC
   ? "Reveal in Finder"
@@ -84,6 +88,7 @@ const REVEAL_LABEL = IS_MAC
     : "Open Containing Folder";
 
 function projectMenuExtraItems(
+  path: string,
   pinned: boolean,
   canRemove: boolean,
   canConfigureNotifications: boolean,
@@ -110,11 +115,14 @@ function projectMenuExtraItems(
       checked: currentProjectGroupId == null,
     },
   ];
+  const folder = folderProviderMenuItems(path);
   const items: TabGroupMenuExtraItem[] = [
+    ...folder,
     {
       id: "background",
       label: "Background image",
       icon: ImagePlus,
+      sepBefore: folder.length > 0,
     },
     ...(railOptions
       ? [
@@ -334,6 +342,7 @@ export function useProjectMenu({
   const onPick = (action: string) => {
     if (!projectMenu) return;
     const { path, projectKey: key } = projectMenu;
+    if (applyFolderProviderAction(path, action)) return;
     if (action === "project-group:new") {
       createGroup(projectMenu.x, projectMenu.y, path);
     } else if (action === "project-group:none") {
@@ -446,6 +455,7 @@ export function useProjectMenu({
             : undefined
         }
         extraItems={projectMenuExtraItems(
+          projectMenu.path,
           loadPinnedProjects().some((pinned) =>
             sameProjectPath(pinned, projectMenu.path),
           ),
