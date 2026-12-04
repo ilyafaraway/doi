@@ -38,6 +38,7 @@ mod mono_transcript;
 mod notes;
 mod notifications;
 mod pasteboard;
+mod phone_remote;
 mod pi_usage;
 mod project_logo;
 mod provider_session_transfer;
@@ -284,6 +285,7 @@ pub fn run() {
             session_store::init(app.handle())?;
             control::init(app.handle())?;
             mobile_access::init(app.handle())?;
+            phone_remote::init(app.handle())?;
             reminders::init(app.handle());
             checkpoint::init(app.handle())?;
             menu::install(app.handle())?;
@@ -319,6 +321,9 @@ pub fn run() {
             mobile_access::mobile_publish,
             mobile_access::mobile_reply,
             mobile_access::mobile_push,
+            phone_remote::phone_remote_status,
+            phone_remote::phone_remote_configure,
+            phone_remote::phone_remote_reply,
             remote::remote_machines,
             remote::remote_connect,
             remote::remote_disconnect,

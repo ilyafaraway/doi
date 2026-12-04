@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConnectionsSettings } from "../../connections/ui/ConnectionsSettings";
 import { MobileSettings } from "../../mobile/ui/MobileSettings";
+import { PhoneRemoteSettings } from "../../phone-remote/ui/PhoneRemoteSettings";
 import { ask } from "@tauri-apps/plugin-dialog";
 import {
   ArrowDownCircle,
@@ -648,6 +649,7 @@ export function SettingsView({
                 <div className="flex flex-col gap-10">
                   <ConnectionsSettings />
                   <MobileSettings />
+                  <PhoneRemoteSettings />
                 </div>
               ) : null}
               {section === "appearance" ? (

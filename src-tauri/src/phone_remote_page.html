@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>MonoCode</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0;
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #141414;
+    color: #f3f3f3;
+  }
+  main { max-width: 40rem; margin: 0 auto; padding: 1rem 1rem 2rem; }
+  h1 { font-size: 1.15rem; margin: 0 0 0.4rem; }
+  label { display: block; margin: 0.8rem 0 0.3rem; color: #bdbdbd; font-size: 0.85rem; }
+  select, textarea, button { font: inherit; }
+  select, textarea {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid #333;
+    background: #1c1c1c;
+    color: inherit;
+    border-radius: 12px;
+    padding: 0.75rem;
+  }
+  textarea { min-height: 7rem; resize: vertical; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+  button {
+    border: 0;
+    border-radius: 12px;
+    padding: 0.8rem 1rem;
+    background: #2f6fed;
+    color: white;
+  }
+  button.quiet { background: #2a2a2a; color: #eee; }
+  button.bad { background: #8d2f2f; }
+  button:disabled { opacity: 0.45; }
+  .line {
+    white-space: pre-wrap;
+    word-break: break-word;
+    border-radius: 12px;
+    padding: 0.75rem 0.85rem;
+    margin: 0.5rem 0;
+  }
+  .user { background: #243044; }
+  .assistant { background: #1e1e1e; border: 1px solid #2c2c2c; }
+  .status { color: #9ec0ff; font-size: 0.92rem; min-height: 1.3em; }
+  .error { color: #ffb4b4; min-height: 1.2em; }
+  #ask p { margin: 0.4rem 0; }
+  #ask button { display: block; width: 100%; margin-top: 0.4rem; text-align: left; }
+</style>
+</head>
+<body>
+<main>
+  <h1>MonoCode</h1>
+  <p class="status" id="status">Загрузка…</p>
+  <p class="error" id="error"></p>
+  <label for="project">Папка</label>
+  <select id="project"></select>
+  <div id="log"></div>
+  <div id="ask"></div>
+  <label for="text">Задача</label>
+  <textarea id="text" placeholder="Что сделать в этой папке"></textarea>
+  <div class="row">
+    <button id="send" type="button">Отправить</button>
+    <button id="stop" class="quiet" type="button">Стоп</button>
+    <button id="fresh" class="quiet" type="button">Новый чат</button>
+  </div>
+</main>
+<script>
+(function () {
+  var statusEl = document.getElementById("status");
+  var errorEl = document.getElementById("error");
+  var projectEl = document.getElementById("project");
+  var logEl = document.getElementById("log");
+  var askEl = document.getElementById("ask");
+  var textEl = document.getElementById("text");
+  var busy = false;
+
+  function call(action, extra) {
+    return fetch("/api/command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ action: action }, extra || {})),
+    }).then(function (response) {
+      if (response.status === 401) location.reload();
+      return response.json();
+    });
+  }
+
+  function button(label, className, run) {
+    var el = document.createElement("button");
+    el.type = "button";
+    el.className = className || "";
+    el.textContent = label;
+    el.addEventListener("click", function () {
+      if (busy) return;
+      busy = true;
+      run().then(render).catch(showFail).then(function () { busy = false; });
+    });
+    return el;
+  }
+
+  function showFail(error) {
+    errorEl.textContent = error && error.message ? error.message : "Нет связи с компьютером";
+  }
+
+  function render(data) {
+    var snap = (data && data.snapshot) || {};
+    errorEl.textContent = data && data.ok === false && data.error ? data.error : "";
+    var projects = snap.projects || [];
+    var signature = JSON.stringify(projects.map(function (project) {
+      return project.path;
+    }));
+    if (projectEl.getAttribute("data-sig") !== signature) {
+      projectEl.setAttribute("data-sig", signature);
+      projectEl.textContent = "";
+      if (!projects.length) {
+        var empty = document.createElement("option");
+        empty.value = "";
+        empty.textContent = "Нет папок — откройте папку на компьютере";
+        projectEl.appendChild(empty);
+      }
+      projects.forEach(function (project) {
+        var option = document.createElement("option");
+        option.value = project.path;
+        option.textContent = project.name || project.path;
+        projectEl.appendChild(option);
+      });
+    }
+    if (snap.projectPath && document.activeElement !== projectEl) {
+      projectEl.value = snap.projectPath;
+    }
+    logEl.textContent = "";
+    (snap.lines || []).forEach(function (line) {
+      var row = document.createElement("div");
+      row.className = "line " + (line.role === "user" ? "user" : "assistant");
+      row.textContent = line.text || "";
+      logEl.appendChild(row);
+    });
+    askEl.textContent = "";
+    if (snap.approval) {
+      var title = document.createElement("p");
+      title.textContent = "Нужно разрешение: " + (snap.approval.label || "действие");
+      askEl.appendChild(title);
+      askEl.appendChild(button("Разрешить", "", function () {
+        return call("approve", { decision: "allow" });
+      }));
+      askEl.appendChild(button("Отклонить", "bad", function () {
+        return call("approve", { decision: "deny" });
+      }));
+    } else if (snap.question) {
+      var prompt = document.createElement("p");
+      prompt.textContent = snap.question.prompt || snap.question.title || "Вопрос";
+      askEl.appendChild(prompt);
+      if (snap.question.multiSelect) {
+        var note = document.createElement("p");
+        note.textContent = "Несколько ответов сразу можно выбрать только на компьютере.";
+        askEl.appendChild(note);
+      } else {
+        (snap.question.options || []).forEach(function (option) {
+          askEl.appendChild(button(option.label, "quiet", function () {
+            return call("answer", { optionId: option.id });
+          }));
+        });
+      }
+      askEl.appendChild(button("Пропустить", "quiet", function () {
+        return call("answer", { skip: true });
+      }));
+    }
+    var status = snap.busy ? "Агент работает…" : "Можно писать";
+    if (snap.title) status = snap.title + " — " + status;
+    if (data && data.stale) status = "Нет свежего ответа от программы";
+    statusEl.textContent = status;
+  }
+
+  projectEl.addEventListener("change", function () {
+    if (!projectEl.value) return;
+    busy = true;
+    call("use", { path: projectEl.value }).then(render).catch(showFail).then(function () {
+      busy = false;
+    });
+  });
+  document.getElementById("send").addEventListener("click", function () {
+    var text = textEl.value.trim();
+    if (!text || busy) return;
+    busy = true;
+    call("send", { text: text }).then(function (data) {
+      if (data && data.ok) textEl.value = "";
+      render(data);
+    }).catch(showFail).then(function () { busy = false; });
+  });
+  document.getElementById("stop").addEventListener("click", function () {
+    if (busy) return;
+    busy = true;
+    call("stop", {}).then(render).catch(showFail).then(function () { busy = false; });
+  });
+  document.getElementById("fresh").addEventListener("click", function () {
+    if (busy) return;
+    busy = true;
+    call("new", {}).then(render).catch(showFail).then(function () { busy = false; });
+  });
+
+  function poll() {
+    if (busy) return;
+    fetch("/api/state").then(function (response) {
+      if (response.status === 401) location.reload();
+      return response.json();
+    }).then(render).catch(function () {
+      statusEl.textContent = "Нет связи с компьютером";
+    });
+  }
+  poll();
+  setInterval(poll, 2000);
+})();
+</script>
+</body>
+</html>

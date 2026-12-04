@@ -63,9 +63,9 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     group: "app",
     label: "Connections",
     description:
-      "Run agents on your other machines, and pair your phone with this desktop.",
+      "Run agents on your other machines, pair your phone, or open a private page on Tailscale.",
     keywords:
-      "ssh remote host machine server environment always on mobile phone iphone qr pair router",
+      "ssh remote host machine server environment always on mobile phone iphone qr pair router tailscale browser awake",
   },
   {
     id: "appearance",
@@ -180,6 +180,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     section: "connections",
     label: "Your phones",
     keywords: "mobile phone iphone qr pair code router device",
+  },
+  {
+    id: "phone-remote",
+    section: "connections",
+    label: "Phone browser",
+    keywords: "tailscale remote phone browser password awake laptop private",
   },
   {
     id: "remote-machines",

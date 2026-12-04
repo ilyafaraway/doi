@@ -1,6 +1,7 @@
 import { recoverMobileUsage } from "../features/mobile/model/mobileUsageLimit";
 import { sessionConversationPage } from "../features/agent-app/model/sessionConversation";
 import { useMobileWorkspace } from "../features/mobile/hooks/useMobileWorkspace";
+import { usePhoneRemote } from "../features/phone-remote/hooks/usePhoneRemote";
 import { hasMobileAttachments, mobileAttachments } from "../features/mobile/model/mobileAttachments";
 import {
   applyMobileChoice,
@@ -9187,6 +9188,41 @@ function Workspace({
     },
   });
 
+  const phoneRemoteActions = useRef({
+    stop: (_sessionId: string) => {},
+    approve: (
+      _sessionId: string,
+      _requestId: number,
+      _decision: ApprovalDecision,
+    ) => {},
+    answer: (
+      _sessionId: string,
+      _requestId: number,
+      _reply: UserQuestionReply,
+    ) => {},
+  });
+  usePhoneRemote({
+    runtimeMode: sessionDefaults?.runtimeMode,
+    currentSessions: () => sessionsRef.current,
+    addSession: (session) => {
+      updateSessionState(sessionsRef, setSessions, (current) =>
+        current.some((item) => item.id === session.id)
+          ? current
+          : [...current, session],
+      );
+    },
+    submit: (sessionId, text, requestId, followsUp) =>
+      !!submitSessionRef.current(sessionId, text, [], {
+        appRequestId: requestId,
+        followsUp,
+      }),
+    persist: async (session) => {
+      await upsertSession(session);
+    },
+    openSession: (sessionId) => ensureOpenSessionRef.current(sessionId),
+    actions: phoneRemoteActions,
+  });
+
   const appReceipts = useRef(
     new Map<string, { signature: string; promise: Promise<unknown> }>(),
   );
@@ -10813,6 +10849,13 @@ function Workspace({
     },
     [],
   );
+  phoneRemoteActions.current = {
+    stop: (sessionId) => {
+      void onStop(sessionId);
+    },
+    approve: onApproval,
+    answer: onQuestionReply,
+  };
 
   const onQuestionInteraction = useCallback(
     (sessionId: string, requestId: number) => {
