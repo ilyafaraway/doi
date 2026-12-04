@@ -25,6 +25,12 @@ import {
 } from "../src/integrations/harness/core/child";
 
 const fixtureHome = vi.hoisted(() => ({ path: "" }));
+// The fixture speaks Devin's protocol locally. The product switch stays on
+// in the app; this file checks the transport with the switch off.
+vi.mock("../src/shared/localOnly", () => ({
+  localOnly: () => false,
+  localOnlyReason: (feature: string) => feature,
+}));
 vi.mock("node:os", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:os")>();
   return { ...original, homedir: () => fixtureHome.path };
