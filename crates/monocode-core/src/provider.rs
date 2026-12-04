@@ -3,14 +3,15 @@
 use crate::agent::{AccessMode, Approval, Control, Decision, Settings, TurnMetrics};
 use crate::tool::{ToolCall, ToolState};
 use crate::{process, transcript::snapshot_remainder};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{
+    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
-    mpsc, Arc, Mutex,
+    mpsc,
 };
 use std::thread;
 use std::time::{Duration, Instant};
@@ -18,8 +19,8 @@ use std::time::{Duration, Instant};
 mod acp;
 mod commands;
 pub use commands::{
-    compact, discover_commands, native_invocation, native_prompt, prepare_prompt, supports_compact,
-    NativeCommand, NativeSubcommand,
+    NativeCommand, NativeSubcommand, compact, discover_commands, native_invocation, native_prompt,
+    prepare_prompt, supports_compact,
 };
 mod attachments;
 mod compaction;
@@ -52,7 +53,7 @@ pub fn forget_session(kind: Kind, provider_id: &str, account_id: &str, cwd: &Pat
 mod questions;
 mod rewind;
 mod tasks;
-pub use rewind::{rewind_last_turn, supports_rewind, RewindError};
+pub use rewind::{RewindError, rewind_last_turn, supports_rewind};
 #[cfg(all(test, unix))]
 mod text_tests;
 pub use kind::Kind;
@@ -220,21 +221,23 @@ pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
     })
 }
 fn executable(path: &Path) -> bool {
-    let Ok(meta) = path.metadata() else {
-        return false;
-    };
-    if !meta.is_file() {
-        return false;
+    match path.metadata() {
+        Ok(meta) if meta.is_file() => executable_mode(&meta),
+        _ => false,
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
+}
+
+#[cfg(unix)]
+fn executable_mode(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o111 != 0
+}
+
+/// Windows reports a file as runnable once it exists. The caller still
+/// tries `.exe`, `.cmd`, `.bat`, and `.com`.
+#[cfg(not(unix))]
+fn executable_mode(_: &std::fs::Metadata) -> bool {
+    true
 }
 
 /// On resume, Claude Code replays a background-task notification from the
@@ -1990,10 +1993,12 @@ mod tests {
         assert!(!claude.done);
         // A task that finishes during the session wakes a real turn, which ends.
         let woken = json!({"type":"result","num_turns":1,"result":"Done.","origin":{"kind":"task-notification"}});
-        assert!(claude
-            .frame(woken, &mut Vec::new())
-            .unwrap()
-            .contains(&Event::Done));
+        assert!(
+            claude
+                .frame(woken, &mut Vec::new())
+                .unwrap()
+                .contains(&Event::Done)
+        );
     }
     #[test]
     fn claude_replayed_task_notification_result_drops_its_usage_limit() {
@@ -2049,13 +2054,14 @@ mod tests {
         .unwrap();
         p.frame(json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello 🙂"}}}), &mut out).unwrap();
         assert!(p.frame(json!({"type":"assistant","message":{"content":[{"type":"text","text":"Hello 🙂"}]}}), &mut out).unwrap().is_empty());
-        assert!(p
-            .frame(
+        assert!(
+            p.frame(
                 json!({"type":"result","is_error":true,"result":"Login required"}),
                 &mut out
             )
             .unwrap_err()
-            .contains("Login"));
+            .contains("Login")
+        );
     }
     #[test]
     fn unknown_server_requests_are_resolved_and_errors_surface() {
@@ -2067,13 +2073,14 @@ mod tests {
         )
         .unwrap();
         assert!(String::from_utf8_lossy(&out).contains("req-1"));
-        assert!(p
-            .frame(
+        assert!(
+            p.frame(
                 json!({"id":2,"error":{"message":"Resume failed"}}),
                 &mut out
             )
             .unwrap_err()
-            .contains("Resume failed"));
+            .contains("Resume failed")
+        );
     }
     #[test]
     fn approvals_wait_for_a_decision_and_keep_the_requested_input() {
