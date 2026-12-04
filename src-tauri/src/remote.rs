@@ -423,6 +423,7 @@ fn start_ssh_job(
             let mut target = target;
             let mut machine = if let Some(mut existing) = existing {
                 if upgrade {
+                    remote_ssh::refuse_author_host_package()?;
                     let platform = remote_ssh::detect_platform(&target, &job, &askpass)?;
                     job.message("Updating MonoCode Host on the machine…");
                     let output = remote_ssh::run_script(
@@ -446,6 +447,7 @@ fn start_ssh_job(
                 }
                 existing
             } else {
+                remote_ssh::refuse_author_host_package()?;
                 let platform = remote_ssh::detect_platform(&target, &job, &askpass)?;
                 job.message("Installing or starting MonoCode Host…");
                 let output = remote_ssh::run_script(

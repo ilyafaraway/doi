@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const sent: string[] = [];
+vi.mock("../../../../shared/localOnly", () => ({
+  localOnly: () => false,
+  localOnlyReason: (feature: string) => feature,
+}));
 let onLine: ((line: string) => void) | undefined;
 const textFiles = new Map<string, string>();
 const children = { spawned: 0, killed: 0, askEdits: [] as boolean[] };

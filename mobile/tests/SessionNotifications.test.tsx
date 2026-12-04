@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
   command: vi.fn(),
 }));
 
+vi.mock("@/localOnly", () => ({ localOnly: () => false }));
 vi.mock("react-native", () => ({
   Platform: { get OS() { return state.os; } },
   AppState: {

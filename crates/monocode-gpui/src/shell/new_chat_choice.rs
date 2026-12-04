@@ -35,6 +35,9 @@ fn default_model(prefs: &Preferences, cwd: &str, kind: Kind) -> Option<String> {
 }
 
 fn allowed(prefs: &Preferences, cwd: &str, kind: Kind) -> bool {
+    if monocode_core::local_only::enabled() && kind == Kind::Devin {
+        return false;
+    }
     monocode_core::remote::parse_remote_path(cwd).is_some()
         || !prefs.hidden_for(cwd).iter().any(|id| id == kind.id())
 }

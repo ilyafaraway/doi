@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { homeDir } from "../../../platform/tauri/fs";
+import { localOnly } from "../../../shared/localOnly";
 import {
   errorRateLimits,
   parseClaudeOAuthUsage,
@@ -94,6 +95,9 @@ export function cachedDevinIdentity(): ProviderAccountIdentity | null {
  * names the installed CLI's version, read from the binary rather than pinned.
  */
 export async function fetchDevinRateLimits(): Promise<ProviderRateLimits> {
+  if (localOnly()) {
+    return unavailableRateLimits("devin", "Devin is off in this local-only build.");
+  }
   let cliVersion: string | undefined;
   try {
     const inspected = await inspectHarnessBinary("devin");

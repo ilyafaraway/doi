@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 
 import { useConnection } from "@/features/connection/ConnectionProvider";
+import { localOnly } from "@/localOnly";
 import {
   NOTIFICATION_CATEGORIES,
   useNotificationPreferences,
@@ -60,7 +61,10 @@ export function SessionNotifications() {
     preferences.enabled(id),
   );
   // Android has no push credentials yet (FCM), so it keeps local alerts.
-  const push = connection.catalog.push === true && Platform.OS === "ios";
+  // Expo's push token is minted by Expo's servers. Local alerts while this
+  // app is open stay; closed-app push through exp.host does not.
+  const push =
+    !localOnly() && connection.catalog.push === true && Platform.OS === "ios";
   const disabled = NOTIFICATION_CATEGORIES.filter(
     ({ id }) => !preferences.enabled(id),
   )

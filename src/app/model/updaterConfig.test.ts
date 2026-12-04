@@ -15,6 +15,10 @@ vi.mock("@tauri-apps/api/app", () => ({
   BundleType: { Nsis: "nsis", Msi: "msi", Deb: "deb", Rpm: "rpm", AppImage: "appimage", App: "app" },
 }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check }));
+vi.mock("../../shared/localOnly", () => ({
+  localOnly: () => false,
+  localOnlyReason: (feature: string) => feature,
+}));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ ask, message }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch }));
 vi.mock("../../features/settings/model/sounds", () => ({ announceUpdateAvailable: vi.fn() }));

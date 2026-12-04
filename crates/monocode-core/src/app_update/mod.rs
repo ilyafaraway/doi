@@ -305,6 +305,10 @@ fn request(url: &str) -> Result<ureq::Response, String> {
 }
 
 pub fn check(config: &Config, installation: &Installation) -> Result<Option<Update>, String> {
+    if crate::local_only::enabled() {
+        let _ = (config, installation);
+        return Ok(None);
+    }
     let response = request(&config.endpoint)?;
     if response.status() == 204 {
         return Ok(None);

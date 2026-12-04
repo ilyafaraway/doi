@@ -1,3 +1,4 @@
+import { localOnly } from "../../shared/localOnly";
 import { RefreshCw, Terminal } from "../../shared/ui/icons";
 import {
   useCallback,
@@ -226,7 +227,7 @@ export function UsageChips({
   const wantClaude = providers.includes("claude");
   const wantCodex = providers.includes("codex");
   const wantOpencode = providers.includes("opencode");
-  const wantDevin = providers.includes("devin");
+  const wantDevin = !localOnly() && providers.includes("devin");
   const [now, setNow] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
   const [, setAccountsVersion] = useState(0);

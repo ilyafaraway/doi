@@ -3,6 +3,7 @@ import { ask, message } from "@tauri-apps/plugin-dialog";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
 import { announceUpdateAvailable } from "../../features/settings/model/sounds";
+import { localOnly } from "../../shared/localOnly";
 import { rememberInstalledUpdate } from "./updateNotice";
 
 export type UpdaterPhase =
@@ -73,6 +74,10 @@ export async function readAppVersion(): Promise<string> {
 }
 
 export async function probeForUpdate(): Promise<Update | null> {
+  if (localOnly()) {
+    pendingUpdate = null;
+    return null;
+  }
   if (await packageManagedInstall()) {
     pendingUpdate = null;
     return null;
@@ -88,6 +93,12 @@ export async function runUpdateFlow(
   onProgress?: (snapshot: UpdaterSnapshot) => void,
 ): Promise<UpdaterSnapshot> {
   const currentVersion = await readAppVersion();
+  if (localOnly()) {
+    pendingUpdate = null;
+    const idle: UpdaterSnapshot = { phase: "idle", currentVersion };
+    onProgress?.(idle);
+    return idle;
+  }
   const base: UpdaterSnapshot = { phase: "checking", currentVersion };
   onProgress?.(base);
 

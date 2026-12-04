@@ -42,11 +42,17 @@ static LAUNCH_CHECK_CLAIMED: AtomicBool = AtomicBool::new(false);
 /// same run does not repeat the launch check.
 #[tauri::command]
 pub fn harness_update_check_claim() -> bool {
+    if crate::local_only::enabled() {
+        return false;
+    }
     !LAUNCH_CHECK_CLAIMED.swap(true, Ordering::SeqCst)
 }
 
 #[tauri::command]
 pub async fn harness_latest_version(provider: String) -> Result<String, String> {
+    if crate::local_only::enabled() {
+        return Err(crate::local_only::blocked("npm version check"));
+    }
     let package =
         npm_package(&provider).ok_or_else(|| format!("No update feed for harness: {provider}"))?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -76,6 +82,10 @@ pub async fn harness_update(
     binary_provider: String,
     binary_path: Option<String>,
 ) -> Result<(), String> {
+    if crate::local_only::enabled() {
+        let _ = (command, binary_provider, binary_path);
+        return Err(crate::local_only::blocked("CLI self-update"));
+    }
     let args: Vec<String> = update_args(&binary_provider)
         .ok_or_else(|| format!("No updater for harness: {binary_provider}"))?
         .iter()

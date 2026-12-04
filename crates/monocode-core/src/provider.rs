@@ -1387,6 +1387,9 @@ fn run_operation(
     if cancel.load(Ordering::Relaxed) {
         return Err("Stopped".into());
     }
+    if request.kind == Kind::Devin && crate::local_only::enabled() {
+        return Err(crate::local_only::blocked("Devin"));
+    }
     if request.kind == Kind::OpenCode {
         return opencode::run(request, cancel, controls, probe, compact, emit);
     }
@@ -2245,6 +2248,10 @@ mod process_tests {
     #[test]
     fn cancellation_reaps_child_and_descendant_promptly() {
         for kind in Kind::ALL {
+            // This fork refuses to start Devin before any process exists.
+            if kind == Kind::Devin && crate::local_only::enabled() {
+                continue;
+            }
             let (_tmp, mut request) =
                 fixture("#!/bin/sh\nsleep 30 &\nprintf ready > ready\nwait\n");
             request.kind = kind;

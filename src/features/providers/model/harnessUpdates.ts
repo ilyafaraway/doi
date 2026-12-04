@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { localOnly, localOnlyReason } from "../../../shared/localOnly";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { HarnessId } from "../../sessions/model/session";
 import {
@@ -53,10 +54,12 @@ export function onHarnessUpdated(
 }
 
 export function claimLaunchHarnessUpdateCheck(): Promise<boolean> {
+  if (localOnly()) return Promise.resolve(false);
   return invoke<boolean>("harness_update_check_claim");
 }
 
 export function fetchLatestHarnessVersion(harness: HarnessId): Promise<string> {
+  if (localOnly()) return Promise.reject(new Error(localOnlyReason("CLI version check")));
   return invoke<string>("harness_latest_version", { provider: harness });
 }
 

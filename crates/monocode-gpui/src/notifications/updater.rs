@@ -76,15 +76,19 @@ pub(crate) struct Updater {
 impl EventEmitter<Event> for Updater {}
 impl Updater {
     fn new(store: Database, cx: &mut Context<Self>) -> Self {
-        let setup = (|| {
-            let endpoint = option_env!("MONOCODE_NATIVE_UPDATER_ENDPOINT")
-                .filter(|v| !v.is_empty())
-                .ok_or("Automatic updates aren’t configured for this build")?;
-            let key = option_env!("MONOCODE_NATIVE_UPDATER_PUBKEY")
-                .filter(|v| !v.is_empty())
-                .ok_or("This build has no update verification key")?;
-            Config::new(endpoint, key, version())
-        })();
+        let setup = if monocode_core::local_only::enabled() {
+            Err("Automatic updates are off in this local-only build".to_string())
+        } else {
+            (|| {
+                let endpoint = option_env!("MONOCODE_NATIVE_UPDATER_ENDPOINT")
+                    .filter(|v| !v.is_empty())
+                    .ok_or("Automatic updates aren’t configured for this build")?;
+                let key = option_env!("MONOCODE_NATIVE_UPDATER_PUBKEY")
+                    .filter(|v| !v.is_empty())
+                    .ok_or("This build has no update verification key")?;
+                Config::new(endpoint, key, version())
+            })()
+        };
         let (config, message) = match setup {
             Ok(config) => (Some(config), None),
             Err(error) => (None, Some(error)),

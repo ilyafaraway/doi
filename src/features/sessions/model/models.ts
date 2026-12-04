@@ -1,3 +1,4 @@
+import { localOnly } from "../../../shared/localOnly";
 import type { HarnessId } from "./session";
 import { HARNESSES } from "./session";
 import { loadProjectProviderSettings } from "./projectProviders";
@@ -757,6 +758,9 @@ export function showProviderInModelPicker(
   installed: boolean,
   probed: boolean,
 ): boolean {
+  // Devin's CLI sends the conversation to Devin's cloud. The module stays
+  // so an upstream merge is small; this build does not offer it.
+  if (localOnly() && id === "devin") return false;
   if (!isPickerProviderVisible(id)) return false;
   return !probed || installed;
 }

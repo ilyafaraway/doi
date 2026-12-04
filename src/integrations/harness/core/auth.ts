@@ -1,4 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { localOnly, localOnlyReason } from "../../../shared/localOnly";
 import { homeDir } from "../../../platform/tauri/fs";
 import { supportsAccountProfiles } from "../../../features/providers/model/providerAccounts";
 import { HARNESS_TITLE, type HarnessId } from "../../../features/sessions/model/session";
@@ -54,6 +55,9 @@ export function loginHarness(
   harness: HarnessId,
   accountId?: string,
 ): Promise<void> {
+  if (localOnly() && harness === "devin") {
+    return Promise.reject(new Error(localOnlyReason("Devin")));
+  }
   const key = `${harness}:${accountId ?? "default"}`;
   const current = inflight.get(key);
   if (current) return current;

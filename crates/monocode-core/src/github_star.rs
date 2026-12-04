@@ -14,6 +14,9 @@ pub enum StarStatus {
 
 /// Blocks on `gh`; call from a background task.
 pub fn status() -> StarStatus {
+    if crate::local_only::enabled() {
+        return StarStatus::Unavailable;
+    }
     status_from_result(crate::inbox::run_gh(
         &root(),
         &["api", "--silent", STAR_ENDPOINT],
@@ -23,6 +26,11 @@ pub fn status() -> StarStatus {
 
 /// Blocks on `gh`; call from a background task.
 pub fn star() -> Result<(), String> {
+    if crate::local_only::enabled() {
+        return Err(crate::local_only::blocked(
+            "Starring the author's repository",
+        ));
+    }
     crate::inbox::run_gh(
         &root(),
         &["api", "--silent", "--method", "PUT", STAR_ENDPOINT],

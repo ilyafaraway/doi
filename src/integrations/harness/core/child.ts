@@ -1,4 +1,5 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { localOnly, localOnlyReason } from "../../../shared/localOnly";
 import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   runtimeProviderBinaryPath,
@@ -580,6 +581,7 @@ export function inspectHarnessBinary(
 export async function updateHarnessCli(
   provider: ConfigurableBinaryProvider,
 ): Promise<void> {
+  if (localOnly()) throw new Error(localOnlyReason("CLI self-update"));
   const resolved = await resolveHarnessBinary(provider);
   await invoke("harness_update", {
     command: resolved.path,

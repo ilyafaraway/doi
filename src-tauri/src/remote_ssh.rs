@@ -388,6 +388,18 @@ fn powershell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
+/// The automatic install pulls a host package from the author's GitHub
+/// releases. A host built from this checkout can still be reached by URL.
+pub fn refuse_author_host_package() -> Result<(), String> {
+    if crate::local_only::enabled() {
+        Err(crate::local_only::blocked(
+            "Installing MonoCode Host from the author's GitHub releases",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 pub fn bootstrap_script(platform: HostPlatform) -> String {
     let template = match platform {
         HostPlatform::Unix => include_str!("remote_bootstrap.sh"),

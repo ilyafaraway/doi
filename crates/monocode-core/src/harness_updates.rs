@@ -59,6 +59,9 @@ fn installed(kind: Kind) -> Result<String, String> {
     parse_version(&output).ok_or("CLI returned no version".into())
 }
 pub fn latest_version(kind: Kind) -> Result<String, String> {
+    if crate::local_only::enabled() {
+        return Err(crate::local_only::blocked("npm version check"));
+    }
     let package = package(kind).ok_or("No update feed for harness")?;
     let text = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(10))
@@ -76,6 +79,10 @@ pub fn latest_version(kind: Kind) -> Result<String, String> {
 }
 /// Hidden and unresolved providers are excluded; failures are deliberately silent.
 pub fn find_updates(hidden: &[String]) -> Vec<Update> {
+    if crate::local_only::enabled() {
+        let _ = hidden;
+        return Vec::new();
+    }
     std::thread::scope(|scope| {
         let jobs = Kind::ALL
             .into_iter()
@@ -100,6 +107,9 @@ pub fn find_updates(hidden: &[String]) -> Vec<Update> {
 /// Use exactly the resolved CLI's own updater, then verify its actual version
 /// and refresh models before reporting success (exit status alone is insufficient).
 pub fn run_update(update: &Update) -> Result<String, String> {
+    if crate::local_only::enabled() {
+        return Err(crate::local_only::blocked("CLI self-update"));
+    }
     let args: &[&str] = match update.harness {
         Kind::Claude | Kind::Codex => &["update"],
         Kind::OpenCode => &["upgrade"],

@@ -1307,6 +1307,9 @@ pub async fn github_monocode_star_status() -> Result<GitHubStarStatus, String> {
 }
 
 fn github_monocode_star_status_for() -> GitHubStarStatus {
+    if crate::local_only::enabled() {
+        return GitHubStarStatus::Unavailable;
+    }
     let result = gh_run(
         Path::new("."),
         &["api", "--silent", MONOCODE_STAR_ENDPOINT],
@@ -1326,6 +1329,11 @@ fn github_star_status_from_result(result: Result<String, String>) -> GitHubStarS
 /// Star the MonoCode repository for the active GitHub CLI account.
 #[tauri::command]
 pub async fn github_star_monocode() -> Result<(), String> {
+    if crate::local_only::enabled() {
+        return Err(crate::local_only::blocked(
+            "Starring the author's repository",
+        ));
+    }
     tauri::async_runtime::spawn_blocking(|| {
         gh_run(
             Path::new("."),

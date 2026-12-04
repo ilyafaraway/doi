@@ -38,6 +38,9 @@ pub fn authenticate(
     action: AuthAction,
     cancel: Arc<AtomicBool>,
 ) -> Result<(), String> {
+    if kind == Kind::Devin && crate::local_only::enabled() {
+        return Err(crate::local_only::blocked("Devin"));
+    }
     let args = arguments(kind, action)
         .ok_or("This provider does not offer a single browser sign-in flow")?;
     let binary =

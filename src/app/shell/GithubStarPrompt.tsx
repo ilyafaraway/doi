@@ -1,5 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useSyncExternalStore } from "react";
+import { localOnly } from "../../shared/localOnly";
 import {
   githubMonocodeStarStatus,
   starMonocodeOnGithub,
@@ -11,7 +12,7 @@ const DISMISSED_STORAGE_KEY = "monocode.githubStarPrompt.dismissed.v1";
 
 type PromptSnapshot = "loading" | "visible" | "starring" | "hidden";
 
-let promptSnapshot: PromptSnapshot = "loading";
+let promptSnapshot: PromptSnapshot = localOnly() ? "hidden" : "loading";
 let checkRequest: Promise<void> | null = null;
 let starRequest: Promise<void> | null = null;
 const promptListeners = new Set<() => void>();
@@ -49,6 +50,10 @@ function dismissPrompt() {
 }
 
 function checkStarStatus(force = false): Promise<void> {
+  if (localOnly()) {
+    setPromptSnapshot("hidden");
+    return Promise.resolve();
+  }
   if (isPromptDismissed()) {
     setPromptSnapshot("hidden");
     return Promise.resolve();

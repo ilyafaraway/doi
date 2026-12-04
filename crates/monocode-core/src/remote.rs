@@ -513,6 +513,7 @@ impl Connections {
                 let mut target = target;
                 let mut machine = if let Some(mut existing) = existing {
                     if upgrade {
+                        ssh::refuse_author_host_package()?;
                         let platform = ssh::detect_platform(&target, &job, &askpass)?;
                         job.message("Updating MonoCode Host on the machine…");
                         let output = ssh::run_script(
@@ -536,6 +537,7 @@ impl Connections {
                     }
                     existing
                 } else {
+                    ssh::refuse_author_host_package()?;
                     let platform = ssh::detect_platform(&target, &job, &askpass)?;
                     job.message("Installing or starting MonoCode Host…");
                     let output = ssh::run_script(

@@ -1103,6 +1103,9 @@ impl Render for ModelList {
                         Kind::ALL
                             .into_iter()
                             .filter(|kind| {
+                                if monocode_core::local_only::enabled() && *kind == Kind::Devin {
+                                    return false;
+                                }
                                 if self.remote_project.is_some() {
                                     *kind == self.provider
                                         || self
@@ -1298,6 +1301,9 @@ impl ModelList {
                 Kind::ALL
                     .into_iter()
                     .filter(|kind| {
+                        if monocode_core::local_only::enabled() && *kind == Kind::Devin {
+                            return false;
+                        }
                         *kind == self.provider
                             || (!self.hidden.iter().any(|id| id == kind.id())
                                 && !self.missing.contains(kind))

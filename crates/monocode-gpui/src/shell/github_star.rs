@@ -31,6 +31,10 @@ impl Shell {
         if cfg!(test) {
             return;
         }
+        if monocode_core::local_only::enabled() {
+            self.github_star.phase = Phase::Hidden;
+            return;
+        }
         let state = &mut self.github_star;
         if self.workspace.github_star_prompt_dismissed {
             state.phase = Phase::Hidden;

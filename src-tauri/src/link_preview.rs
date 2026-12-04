@@ -29,6 +29,10 @@ struct FetchedResource {
 /// can remain intact. Every hop is checked before a request is made.
 #[tauri::command]
 pub async fn fetch_link_preview(url: String) -> Result<LinkPreviewMetadata, String> {
+    if crate::local_only::enabled() {
+        let _ = url;
+        return Err(crate::local_only::blocked("Link previews"));
+    }
     tauri::async_runtime::spawn_blocking(move || fetch_link_preview_sync(&url))
         .await
         .map_err(|error| error.to_string())?
@@ -226,17 +230,13 @@ fn is_public_ipv6(ip: Ipv6Addr) -> bool {
         return is_public_ipv4(ipv4);
     }
     let segments = ip.segments();
-    if ip.is_unspecified()
+    !(ip.is_unspecified()
         || ip.is_loopback()
         || ip.is_multicast()
         || segments[0] & 0xfe00 == 0xfc00
         || segments[0] & 0xffc0 == 0xfe80
         || segments[0] & 0xffc0 == 0xfec0
-        || (segments[0] == 0x2001 && segments[1] == 0x0db8)
-    {
-        return false;
-    }
-    true
+        || (segments[0] == 0x2001 && segments[1] == 0x0db8))
 }
 
 fn is_redirect(status: u16) -> bool {

@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HarnessUpdateNotice } from "./HarnessUpdateNotice";
 
 let claimed = false;
+vi.mock("../../../shared/localOnly", () => ({
+  localOnly: () => false,
+  localOnlyReason: (feature: string) => feature,
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (command: string) => {
     if (command === "harness_update_check_claim") {

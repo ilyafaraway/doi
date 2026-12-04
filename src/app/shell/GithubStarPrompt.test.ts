@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mocks.openUrl }));
+vi.mock("../../shared/localOnly", () => ({
+  localOnly: () => false,
+  localOnlyReason: (feature: string) => feature,
+}));
 vi.mock("../../features/inbox/model/githubTasks", () => ({
   githubMonocodeStarStatus: mocks.starStatus,
   starMonocodeOnGithub: mocks.star,

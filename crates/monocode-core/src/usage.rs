@@ -178,6 +178,11 @@ pub fn fetch_for(
 }
 
 fn fetch_devin() -> Result<Snapshot, FetchError> {
+    if crate::local_only::enabled() {
+        return Err(FetchError::unavailable(
+            "Devin is off in this local-only build.",
+        ));
+    }
     let version =
         crate::accounts::login::cli_output(Kind::Devin, &["--version"], &Default::default())
             .map_err(FetchError::unavailable)?;

@@ -7,6 +7,10 @@ const child = vi.hoisted(() => ({
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../../../shared/localOnly", () => ({
+  localOnly: () => false,
+  localOnlyReason: (feature: string) => feature,
+}));
 vi.mock("../../../platform/tauri/fs", () => ({
   homeDir: async () => "/home/test",
 }));

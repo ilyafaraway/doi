@@ -106,6 +106,7 @@
       }
     },
     "updates": {
+      "enabled": false,
       "url": "https://u.expo.dev/f80fe97b-6056-48a4-9fb2-b45ca2c8974b"
     }
   }

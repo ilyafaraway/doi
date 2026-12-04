@@ -1,4 +1,5 @@
 import { nativeModelId } from "../../../../features/sessions/model/models";
+import { localOnly, localOnlyReason } from "../../../../shared/localOnly";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpSubagents } from "../../core/acpSubagents";
 import { DevinSubagents } from "./devinSubagents";
@@ -282,6 +283,7 @@ export async function startDevinAcp(
   rpc: JsonRpcClient,
   options: { allowBrowser?: boolean; askBeforeEdits?: boolean } = {},
 ): Promise<void> {
+  if (localOnly()) throw new Error(localOnlyReason("Devin"));
   const { path } = await resolveDevinBinary();
   const apiKey = await readDevinApiKey(path);
   if (!apiKey && options.allowBrowser === false) {

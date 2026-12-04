@@ -66,6 +66,15 @@ fn result(
 }
 
 fn fetch_sync(app_version: &str, cli_version: &str) -> Result<DevinUsageFetch, String> {
+    if crate::local_only::enabled() {
+        let _ = (app_version, cli_version);
+        return Ok(result(
+            "unavailable",
+            None,
+            None,
+            Some("Devin is off in this local-only build."),
+        ));
+    }
     let cli_version = cli_version.trim();
     if !valid_version(cli_version) {
         return Ok(result(

@@ -23,6 +23,12 @@ pub struct Notice {
 /// Sends `notice` to each token. Returns the tokens Expo says no longer reach
 /// a phone, to forget.
 pub fn send(tokens: &[String], notice: &Notice) -> Result<Vec<String>, String> {
+    // The chat itself is a direct QUIC session. This hop is Expo's push
+    // service, which would carry the notice text off the machine.
+    if crate::local_only::enabled() {
+        let _ = (tokens, notice);
+        return Ok(Vec::new());
+    }
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_secs(5))
         .timeout(std::time::Duration::from_secs(15))

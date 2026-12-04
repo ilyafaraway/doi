@@ -23,6 +23,7 @@ mod jira;
 mod jsonc;
 mod linear;
 mod link_preview;
+mod local_only;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
