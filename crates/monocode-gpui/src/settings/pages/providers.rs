@@ -6,6 +6,7 @@ use crate::{
     theme::*,
 };
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
+use monocode_core::accounts::{DEFAULT, GLOBAL_PROJECT};
 use monocode_core::provider::Kind;
 impl SettingsView {
     pub(super) fn providers_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -78,7 +79,8 @@ impl SettingsView {
             },
         );
         let binaries = self.discovery.binaries.clone();
-        let mut clis = Vec::new();
+        let mut clis = self.folder_account_rows(&scope, cx);
+        let account_rows = clis.len();
         for (index, kind) in Kind::ALL.into_iter().enumerate() {
             let installed = binaries
                 .iter()
@@ -268,7 +270,13 @@ impl SettingsView {
                     )
                 })
                 .unwrap_or_else(|| kind.unavailable_hint());
-            clis.push(self.row(None, index == 0, label, Some(description.into()), controls));
+            clis.push(self.row(
+                None,
+                account_rows == 0 && index == 0,
+                label,
+                Some(description.into()),
+                controls,
+            ));
         }
         if self.discovery_loading {
             clis.insert(0, note("Checking installed CLIs…"));
@@ -363,7 +371,7 @@ impl SettingsView {
                 Some("agent-clis"),
                 false,
                 "Agent CLIs",
-                Some("Choose available agents and default models for new conversations.".into()),
+                Some("Choose available agents, default models, and the account new chats in this scope use.".into()),
                 Some(action),
                 clis,
             ),
@@ -377,5 +385,114 @@ impl SettingsView {
             ),
             self.group(None, false, "Advanced", None, None, advanced),
         ]
+    }
+
+    /// Account pickers for the Provider defaults scope. Hidden until a
+    /// provider has a second sign-in, because there is nothing to choose.
+    fn folder_account_rows(&mut self, scope: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(center) = crate::accounts::get(cx) else {
+            return Vec::new();
+        };
+        let book = center.read(cx).book.clone();
+        let global = scope == "global";
+        let project = if global {
+            GLOBAL_PROJECT.to_owned()
+        } else {
+            scope.to_owned()
+        };
+        let mut rows = Vec::new();
+        for kind in [Kind::Claude, Kind::Codex] {
+            if !monocode_core::accounts::supports_profiles(kind) {
+                continue;
+            }
+            let accounts = book.list(kind);
+            if accounts.len() < 2 {
+                continue;
+            }
+            let explicit = book.explicit(kind, &project);
+            let value = if global {
+                explicit.unwrap_or_else(|| DEFAULT.into())
+            } else {
+                explicit.unwrap_or_else(|| "inherit".into())
+            };
+            let mut options = Vec::new();
+            if !global {
+                let fallback = book.selected(kind, GLOBAL_PROJECT);
+                let label = accounts
+                    .iter()
+                    .find(|account| account.id == fallback)
+                    .map(|account| account.choice_label())
+                    .unwrap_or_else(|| "Default account".into());
+                options.push((
+                    "inherit".into(),
+                    SharedString::from(format!("Use global default ({label})")),
+                    None,
+                ));
+            }
+            options.extend(accounts.iter().map(|account| {
+                (
+                    account.id.clone(),
+                    SharedString::from(account.choice_label()),
+                    None,
+                )
+            }));
+            let select_id = if kind == Kind::Claude {
+                "folder-account-claude"
+            } else {
+                "folder-account-codex"
+            };
+            let description = if rows.is_empty() {
+                if global {
+                    "Folders that do not pick an account start new chats with this sign-in. Extra accounts keep their own config directory, so two subscriptions can stay signed in."
+                } else {
+                    "New chats in this folder use this sign-in. Existing conversations stay on the account that started them."
+                }
+            } else if global {
+                "Folders that do not pick an account start new chats with this sign-in."
+            } else {
+                "New chats in this folder use this sign-in."
+            };
+            let scope_key = scope.to_owned();
+            rows.push(self.row(
+                None,
+                rows.is_empty(),
+                SharedString::from(format!(
+                    "{} {}",
+                    kind.label(),
+                    if global { "default account" } else { "account" }
+                )),
+                Some(SharedString::from(description)),
+                vec![self.select(
+                    select_id,
+                    if global {
+                        "Default account"
+                    } else {
+                        "Folder account"
+                    },
+                    &value,
+                    options,
+                    Some(240.),
+                    cx,
+                    move |_this, picked, cx| {
+                        let Some(center) = crate::accounts::get(cx) else {
+                            return;
+                        };
+                        let target = if scope_key == "global" {
+                            GLOBAL_PROJECT.to_owned()
+                        } else {
+                            scope_key.clone()
+                        };
+                        center.update(cx, |center, cx| {
+                            if picked == "inherit" || (scope_key == "global" && picked == DEFAULT) {
+                                center.clear_project(kind, target, cx);
+                            } else {
+                                center.choose(kind, picked, target, None, cx);
+                            }
+                        });
+                    },
+                )],
+            ));
+        }
+        rows
     }
 }

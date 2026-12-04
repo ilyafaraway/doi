@@ -65,6 +65,8 @@ impl Store {
                             id,
                             provider: provider.into(),
                             label: format!("Account {ordinal}"),
+                            mode: String::new(),
+                            base_url: String::new(),
                         });
                     }
                 }

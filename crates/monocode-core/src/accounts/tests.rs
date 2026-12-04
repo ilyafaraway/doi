@@ -21,6 +21,13 @@ fn account_metadata_selection_and_removal_round_trip_without_credentials() {
     assert_eq!(book.selected(Kind::Codex, "/work/project"), account.id);
     assert_eq!(book.selected(Kind::Claude, "/work/project"), DEFAULT);
     assert_eq!(book.selected(Kind::Codex, "/other"), DEFAULT);
+    book.select(Kind::Codex, GLOBAL_PROJECT, &second.id)
+        .unwrap();
+    assert_eq!(book.selected(Kind::Codex, "/other"), second.id);
+    assert_eq!(book.selected(Kind::Codex, "/work/project"), account.id);
+    assert!(book.explicit(Kind::Codex, "/other").is_none());
+    assert!(book.clear(Kind::Codex, GLOBAL_PROJECT));
+    assert_eq!(book.selected(Kind::Codex, "/other"), DEFAULT);
     book.rename(Kind::Codex, DEFAULT, "Personal").unwrap();
     assert_eq!(book.list(Kind::Codex)[0].label, "Personal");
     assert!(book.remove(Kind::Codex, DEFAULT).is_err());
@@ -90,6 +97,68 @@ fn isolated_profiles_override_environment_and_cannot_escape_their_root() {
     let saved: Settings = serde_json::from_str(&serialized).unwrap();
     assert_eq!(saved.account.id, "work-1");
     assert!(saved.account.root.is_none());
+}
+
+#[test]
+fn router_profile_sets_the_base_url_and_keeps_mcp_config() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = Profile::new("account-router", root.path());
+    let dir = profile.directory(Kind::Codex).unwrap().unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("config.toml"),
+        "[mcp_servers.linear]\ncommand = \"linear\"\n",
+    )
+    .unwrap();
+    router::save_for_test(
+        &dir,
+        Kind::Codex,
+        "account-router",
+        "https://router.example/v1",
+        "super-secret-value",
+    )
+    .unwrap();
+    let mut command = Command::new("codex");
+    command.env("OPENAI_API_KEY", "parent");
+    profile.apply(Kind::Codex, &mut command).unwrap();
+    let env: HashMap<_, _> = command.get_envs().collect();
+    assert_eq!(
+        env[std::ffi::OsStr::new("OPENAI_API_KEY")],
+        Some(std::ffi::OsStr::new("super-secret-value"))
+    );
+    assert_eq!(
+        env[std::ffi::OsStr::new("CODEX_HOME")],
+        Some(dir.as_os_str())
+    );
+    let config = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+    assert!(config.contains("[mcp_servers.linear]"));
+    assert!(config.contains("base_url = \"https://router.example/v1\""));
+    assert!(!config.contains("super-secret-value"));
+    let stored = std::fs::read_to_string(dir.join("router.json")).unwrap();
+    assert!(!stored.contains("super-secret-value"));
+
+    let claude = profile.directory(Kind::Claude).unwrap().unwrap();
+    router::save_for_test(
+        &claude,
+        Kind::Claude,
+        "account-router",
+        "http://127.0.0.1:4000",
+        "router-token",
+    )
+    .unwrap();
+    let mut command = Command::new("claude");
+    command.env("CLAUDE_CODE_OAUTH_TOKEN", "parent");
+    profile.apply(Kind::Claude, &mut command).unwrap();
+    let env: HashMap<_, _> = command.get_envs().collect();
+    assert_eq!(
+        env[std::ffi::OsStr::new("ANTHROPIC_BASE_URL")],
+        Some(std::ffi::OsStr::new("http://127.0.0.1:4000"))
+    );
+    assert_eq!(
+        env[std::ffi::OsStr::new("ANTHROPIC_AUTH_TOKEN")],
+        Some(std::ffi::OsStr::new("router-token"))
+    );
+    assert_eq!(env[std::ffi::OsStr::new("CLAUDE_CODE_OAUTH_TOKEN")], None);
 }
 
 #[test]

@@ -8,3 +8,21 @@ export async function removeProviderAccountCredentials(
 ): Promise<void> {
   await invoke("provider_account_remove", { provider, accountId });
 }
+
+/**
+ * Save a router profile. The key goes to the OS keychain. Pass an empty
+ * secret to keep the key already stored and only update the base URL.
+ */
+export async function saveProviderRouterAccount(
+  provider: ProviderAccountProvider,
+  accountId: string,
+  baseUrl: string,
+  secret: string,
+): Promise<void> {
+  await invoke("provider_account_router_save", {
+    provider,
+    accountId,
+    baseUrl,
+    secret,
+  });
+}

@@ -2,10 +2,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
+  GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+  clearProviderAccountSelection,
+  clearProviderAccountSelections,
+  explicitProviderAccountId,
   newProviderAccount,
+  providerAccountChoiceLabel,
   providerAccountLabel,
   providerAccountExists,
+  cleanRouterBaseUrl,
   providerAccounts,
+  rebaseProviderAccountSelections,
   removeProviderAccount,
   renameProviderAccount,
   saveProviderAccount,
@@ -132,6 +139,62 @@ describe("provider accounts", () => {
     ]);
   });
 
+  it("uses a global account when a folder has not chosen one", () => {
+    const work = {
+      id: "account-work",
+      provider: "codex" as const,
+      label: "Work",
+    };
+    saveProviderAccount(work);
+    selectProviderAccount("codex", GLOBAL_PROVIDER_ACCOUNT_SCOPE, work.id);
+
+    expect(selectedProviderAccountId("codex", "/repo/personal")).toBe(work.id);
+    expect(
+      explicitProviderAccountId("codex", "/repo/personal"),
+    ).toBeUndefined();
+    expect(selectedProviderAccountId("codex", "/repo/work")).toBe(work.id);
+
+    selectProviderAccount("codex", "/repo/work", DEFAULT_PROVIDER_ACCOUNT_ID);
+    expect(explicitProviderAccountId("codex", "/repo/work")).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+    expect(selectedProviderAccountId("codex", "/repo/work")).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+    expect(selectedProviderAccountId("codex", "/repo/personal")).toBe(work.id);
+
+    clearProviderAccountSelection("codex", "/repo/work");
+    expect(selectedProviderAccountId("codex", "/repo/work")).toBe(work.id);
+
+    selectProviderAccount(
+      "codex",
+      GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+    expect(selectedProviderAccountId("codex", "/repo/personal")).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+  });
+
+  it("moves and drops folder account choices with the project", () => {
+    saveProviderAccount({
+      id: "account-work",
+      provider: "claude",
+      label: "Work",
+    });
+    selectProviderAccount("claude", "/repo/old", "account-work");
+    rebaseProviderAccountSelections("/repo/old", "/repo/new");
+    expect(selectedProviderAccountId("claude", "/repo/new")).toBe(
+      "account-work",
+    );
+    expect(explicitProviderAccountId("claude", "/repo/old")).toBeUndefined();
+
+    clearProviderAccountSelections("/repo/new");
+    expect(selectedProviderAccountId("claude", "/repo/new")).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+  });
+
   it("remembers a selection per project and ignores unknown ids", () => {
     const work = {
       id: "account-work",
@@ -216,5 +279,30 @@ describe("provider accounts", () => {
     removeProviderAccount("claude", "account-work");
 
     expect(providerAccounts("claude")[0]?.label).toBe("Primary");
+  });
+
+  it("stores a router address and never an API key", () => {
+    saveProviderAccount({
+      id: "account-router",
+      provider: "claude",
+      label: "Work router",
+      mode: "router",
+      baseUrl: "https://router.example/anthropic/",
+    });
+    const stored = localStorage.getItem("monocode.providerAccounts.v1") ?? "";
+    expect(stored).not.toContain("sk-live");
+    expect(stored).not.toContain("secret");
+    const saved = providerAccounts("claude").find(
+      (account) => account.id === "account-router",
+    );
+    expect(saved).toMatchObject({
+      mode: "router",
+      baseUrl: "https://router.example/anthropic",
+    });
+    expect(saved && providerAccountChoiceLabel(saved)).toBe(
+      "Work router · router.example",
+    );
+    expect(cleanRouterBaseUrl("https://user:key@router.example")).toBe("");
+    expect(cleanRouterBaseUrl("javascript:alert(1)")).toBe("");
   });
 });

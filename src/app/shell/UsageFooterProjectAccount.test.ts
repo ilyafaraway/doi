@@ -107,7 +107,13 @@ async function renderFooter(
 }
 
 async function openAccountPicker() {
-  await act(async () => button("Claude Code usage details").click());
+  const usage = [
+    ...document.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((item) =>
+    (item.getAttribute("aria-label") ?? "").startsWith("Claude Code usage"),
+  );
+  expect(usage).toBeDefined();
+  await act(async () => usage!.click());
   await act(async () => button("Switch Claude Code account").click());
 }
 

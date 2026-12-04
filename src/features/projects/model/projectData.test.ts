@@ -12,6 +12,12 @@ import {
   loadProjectChatBackgroundSettings,
   saveProjectChatBackgroundSettings,
 } from "./projectChatBackground";
+import {
+  saveProviderAccount,
+  selectProviderAccount,
+  selectedProviderAccountId,
+  explicitProviderAccountId,
+} from "../../providers/model/providerAccounts";
 import { rebaseProjectData } from "./projectData";
 import {
   loadProjectSidebarTab,
@@ -72,6 +78,12 @@ describe("rebaseProjectData", () => {
         collapsed: false,
       },
     ]);
+    saveProviderAccount({
+      id: "account-work",
+      provider: "codex",
+      label: "Work",
+    });
+    selectProviderAccount("codex", from, "account-work");
 
     rebaseProjectData(from, to);
 
@@ -86,5 +98,7 @@ describe("rebaseProjectData", () => {
     expect(loadSessionFolders(to)[0]?.name).toBe("Active");
     expect(loadProjectSidebarTab(to)).toBe("changes");
     expect(loadProjectSidebarTab(from)).toBe("sessions");
+    expect(selectedProviderAccountId("codex", to)).toBe("account-work");
+    expect(explicitProviderAccountId("codex", from)).toBeUndefined();
   });
 });

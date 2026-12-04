@@ -237,18 +237,31 @@ import {
   subscribeProjectProviders,
 } from "../../sessions/model/projectProviders";
 import {
+  DEFAULT_PROVIDER_ACCOUNT_ID,
+  FOLDER_ACCOUNT_INHERIT,
+  GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+  clearProviderAccountSelection,
+  explicitProviderAccountId,
   newProviderAccount,
+  providerAccountChoiceLabel,
+  providerAccountLabel,
   providerAccounts,
+  cleanRouterBaseUrl,
   PROVIDER_ACCOUNT_PROVIDERS,
   removeProviderAccount,
   renameProviderAccount,
   saveProviderAccount,
+  selectProviderAccount,
+  selectedProviderAccountId,
   subscribeProviderAccounts,
   supportsAccountProfiles,
   type ProviderAccount,
   type ProviderAccountProvider,
 } from "../../providers/model/providerAccounts";
-import { removeProviderAccountCredentials } from "../../providers/model/providerAccountCredentials";
+import {
+  removeProviderAccountCredentials,
+  saveProviderRouterAccount,
+} from "../../providers/model/providerAccountCredentials";
 import {
   identityKey,
   identityOrganizationTag,
@@ -3512,6 +3525,7 @@ function ProvidersPage({
             : "A provider is listed as installed once its CLI is found on your PATH. Uninstalled CLIs stay listed but are left out of the model picker, as are installed ones with Show in picker off. The model beside a provider is what its new conversations start with; Use by default picks the provider itself. CLI paths are global for MonoCode and apply to every project."
         }
       >
+        <FolderAccountRows project={project} />
         {HARNESSES.map((harness) => {
           const inPicker = project
             ? !(projectSettings.hidden ?? []).includes(harness) &&
@@ -3585,6 +3599,98 @@ function ProvidersPage({
   );
 }
 
+function FolderAccountRows({ project }: { project: string | null }) {
+  const [version, setVersion] = useState(0);
+  useEffect(
+    () => subscribeProviderAccounts(() => setVersion((value) => value + 1)),
+    [],
+  );
+  void version;
+
+  const providers = PROVIDER_ACCOUNT_PROVIDERS.filter(
+    (provider) =>
+      supportsAccountProfiles(provider) &&
+      providerAccounts(provider).length > 1,
+  );
+  if (providers.length === 0) return null;
+
+  return (
+    <>
+      {providers.map((provider, index) => {
+        const accounts = providerAccounts(provider);
+        const scope = project ?? GLOBAL_PROVIDER_ACCOUNT_SCOPE;
+        const explicit = explicitProviderAccountId(provider, scope);
+        const globalId = selectedProviderAccountId(
+          provider,
+          GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+        );
+        const globalAccount = accounts.find(
+          (account) => account.id === globalId,
+        );
+        const globalLabel = globalAccount
+          ? providerAccountChoiceLabel(globalAccount)
+          : providerAccountLabel(provider, globalId);
+        const value = project
+          ? (explicit ?? FOLDER_ACCOUNT_INHERIT)
+          : (explicit ?? DEFAULT_PROVIDER_ACCOUNT_ID);
+        return (
+          <Row
+            key={provider}
+            label={
+              project
+                ? `${HARNESS_TITLE[provider]} account`
+                : `${HARNESS_TITLE[provider]} default account`
+            }
+            description={
+              index === 0
+                ? project
+                  ? "New chats in this folder use this sign-in. Existing conversations stay on the account that started them. Extra accounts keep their own config directory."
+                  : "Folders that do not pick an account start new chats with this sign-in. Extra accounts keep their own config directory, so two subscriptions can stay signed in."
+                : project
+                  ? "New chats in this folder use this sign-in."
+                  : "Folders that do not pick an account start new chats with this sign-in."
+            }
+          >
+            <Select
+              label={`${HARNESS_TITLE[provider]} account`}
+              value={value}
+              options={[
+                ...(project
+                  ? [
+                      {
+                        value: FOLDER_ACCOUNT_INHERIT,
+                        label: `Use global default (${globalLabel})`,
+                      },
+                    ]
+                  : []),
+                ...accounts.map((account) => ({
+                  value: account.id,
+                  label: providerAccountChoiceLabel(account),
+                })),
+              ]}
+              onChange={(next) => {
+                if (!project) {
+                  selectProviderAccount(
+                    provider,
+                    GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+                    next,
+                  );
+                  return;
+                }
+                if (next === FOLDER_ACCOUNT_INHERIT) {
+                  clearProviderAccountSelection(provider, project);
+                  return;
+                }
+                selectProviderAccount(provider, project, next);
+              }}
+            />
+          </Row>
+        );
+      })}
+    </>
+  );
+}
+
 function UsageDisplaySettings() {
   const showRemainingUsage = useShowRemainingUsage();
   const maskEmails = useMaskEmails();
@@ -3620,6 +3726,9 @@ type AccountEditor = {
   provider: ProviderAccountProvider;
   accountId?: string;
   label: string;
+  mode: "login" | "router";
+  baseUrl: string;
+  secret: string;
 };
 
 function ProviderAccountsSettings() {
@@ -3635,7 +3744,13 @@ function ProviderAccountsSettings() {
 
   const startAdd = (provider: ProviderAccountProvider) => {
     setError(null);
-    setEditor({ provider, label: "" });
+    setEditor({
+      provider,
+      label: "",
+      mode: "login",
+      baseUrl: "",
+      secret: "",
+    });
   };
 
   const startRename = (account: ProviderAccount) => {
@@ -3644,6 +3759,9 @@ function ProviderAccountsSettings() {
       provider: account.provider,
       accountId: account.id,
       label: account.label,
+      mode: account.mode === "router" ? "router" : "login",
+      baseUrl: account.baseUrl ?? "",
+      secret: "",
     });
   };
 
@@ -3656,7 +3774,35 @@ function ProviderAccountsSettings() {
     setWorking(key);
     setError(null);
     try {
-      if (editor.accountId) {
+      if (editor.mode === "router") {
+        const baseUrl = cleanRouterBaseUrl(editor.baseUrl);
+        if (!baseUrl) {
+          throw new Error("Base URL must start with https:// or http://");
+        }
+        if (!editor.accountId && !editor.secret.trim()) {
+          throw new Error("API key is required");
+        }
+        const account = editor.accountId
+          ? {
+              id: editor.accountId,
+              provider: editor.provider,
+              label: editor.label,
+              mode: "router" as const,
+              baseUrl,
+            }
+          : {
+              ...newProviderAccount(editor.provider, editor.label),
+              mode: "router" as const,
+              baseUrl,
+            };
+        await saveProviderRouterAccount(
+          account.provider,
+          account.id,
+          baseUrl,
+          editor.secret,
+        );
+        saveProviderAccount(account);
+      } else if (editor.accountId) {
         renameProviderAccount(editor.provider, editor.accountId, editor.label);
       } else {
         const account = newProviderAccount(editor.provider, editor.label);
@@ -3721,7 +3867,7 @@ function ProviderAccountsSettings() {
     <Group
       id="provider-accounts"
       title="Accounts"
-      description="Create isolated sign-ins for providers that support account profiles. Account switching stays available from the usage control in the footer."
+      description="Claude Code and Codex accounts. A subscription is its own sign-in. A router account is a base URL plus an API key kept in the system keychain. Each account has its own config directory, so its MCP connectors stay with it. Choose a folder's account from the project menu or from Agent CLIs. The footer shows which account a chat is using."
       action={<AccountUsageRefresh usage={usage} />}
     >
       {PROVIDER_ACCOUNT_PROVIDERS.map((provider) => {
@@ -3773,9 +3919,9 @@ function ProviderAccountsSettings() {
                     key={account.id}
                     editor={editor}
                     working={Boolean(working)}
-                    onLabel={(label) =>
+                    onChange={(patch) =>
                       setEditor((current) =>
-                        current ? { ...current, label } : current,
+                        current ? { ...current, ...patch } : current,
                       )
                     }
                     onCancel={() => setEditor(null)}
@@ -3791,6 +3937,11 @@ function ProviderAccountsSettings() {
                         <span className="truncate text-[12px] text-content/85">
                           {account.label}
                         </span>
+                        {account.mode === "router" ? (
+                          <span className="shrink-0 rounded bg-content/[0.07] px-1 text-[9px] leading-4 text-content/50">
+                            Router
+                          </span>
+                        ) : null}
                         {orgTag ? (
                           <span className="max-w-[8rem] shrink-0 truncate rounded bg-content/[0.07] px-1 text-[9px] leading-4 text-content/50">
                             {orgTag}
@@ -3807,7 +3958,9 @@ function ProviderAccountsSettings() {
                           fallback={
                             account.isDefault
                               ? "Provider CLI profile"
-                              : "Isolated profile"
+                              : account.mode === "router"
+                                ? providerAccountChoiceLabel(account)
+                                : "Isolated profile"
                           }
                           className="truncate text-content/30"
                         />
@@ -3854,9 +4007,9 @@ function ProviderAccountsSettings() {
                 <ProviderAccountEditor
                   editor={editor}
                   working={Boolean(working)}
-                  onLabel={(label) =>
+                  onChange={(patch) =>
                     setEditor((current) =>
-                      current ? { ...current, label } : current,
+                      current ? { ...current, ...patch } : current,
                     )
                   }
                   onCancel={() => setEditor(null)}
@@ -3882,25 +4035,61 @@ function ProviderAccountsSettings() {
 function ProviderAccountEditor({
   editor,
   working,
-  onLabel,
+  onChange,
   onCancel,
   onSubmit,
 }: {
   editor: AccountEditor;
   working: boolean;
-  onLabel: (label: string) => void;
+  onChange: (patch: Partial<AccountEditor>) => void;
   onCancel: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const adding = !editor.accountId;
+  const router = editor.mode === "router";
+  const submitDisabled =
+    working ||
+    !editor.label.trim() ||
+    (router && !cleanRouterBaseUrl(editor.baseUrl)) ||
+    (router && adding && !editor.secret.trim());
   return (
     <form
-      className="flex h-12 items-center border-b border-content/5 px-4 py-2 last:border-b-0"
+      className="border-b border-content/5 px-4 py-2 last:border-b-0"
       onSubmit={onSubmit}
     >
+      {adding ? (
+        <div className="mb-2 flex gap-1">
+          <button
+            type="button"
+            disabled={working}
+            onClick={() => onChange({ mode: "login", secret: "" })}
+            aria-pressed={!router}
+            className={`rounded-md px-2 py-1 text-[11px] ${
+              router
+                ? "text-content/45 hover:bg-content/10"
+                : "bg-content/10 text-content"
+            }`}
+          >
+            Subscription
+          </button>
+          <button
+            type="button"
+            disabled={working}
+            onClick={() => onChange({ mode: "router" })}
+            aria-pressed={router}
+            className={`rounded-md px-2 py-1 text-[11px] ${
+              router
+                ? "bg-content/10 text-content"
+                : "text-content/45 hover:bg-content/10"
+            }`}
+          >
+            Router
+          </button>
+        </div>
+      ) : null}
       <div
         data-provider-account-editor-field
-        className="flex items-center pr-1 h-8 min-w-0 flex-1 overflow-hidden rounded-md border border-content/10 bg-content/[0.04] focus-within:border-accent/45"
+        className="flex items-center pr-1 h-8 min-w-0 overflow-hidden rounded-md border border-content/10 bg-content/[0.04] focus-within:border-accent/45"
       >
         <label className="h-full min-w-0 flex-1">
           <span className="sr-only">Account name</span>
@@ -3912,7 +4101,7 @@ function ProviderAccountEditor({
             disabled={working}
             placeholder="Work or Personal"
             aria-label={`${adding ? "New" : "Rename"} ${HARNESS_TITLE[editor.provider]} account`}
-            onChange={(event) => onLabel(event.target.value)}
+            onChange={(event) => onChange({ label: event.target.value })}
             className="h-full w-full bg-transparent px-2.5 text-[12px] text-content outline-none placeholder:text-content/25 disabled:opacity-50"
           />
         </label>
@@ -3926,17 +4115,51 @@ function ProviderAccountEditor({
         </button>
         <button
           type="submit"
-          disabled={working || !editor.label.trim()}
+          disabled={submitDisabled}
           className="ml-1 flex h-6 shrink-0 items-center gap-1.5 rounded-[4.5px] bg-content px-2.5 text-[11px] font-medium text-background-base transition-transform duration-150 hover:bg-content/85 active:scale-[0.97] disabled:cursor-default disabled:opacity-40"
         >
           {working ? <Loader className="size-3 animate-spin" /> : null}
-          {adding
-            ? working
-              ? "Waiting for browser…"
-              : "Sign in and add"
-            : "Save"}
+          {router
+            ? "Save router"
+            : adding
+              ? working
+                ? "Waiting for browser…"
+                : "Sign in and add"
+              : "Save"}
         </button>
       </div>
+      {router ? (
+        <div className="mt-2 flex flex-col gap-1.5">
+          <input
+            type="url"
+            inputMode="url"
+            maxLength={200}
+            value={editor.baseUrl}
+            disabled={working}
+            placeholder="https://router.example"
+            aria-label="Router base URL"
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => onChange({ baseUrl: event.target.value })}
+            className="h-8 rounded-md border border-content/10 bg-content/[0.04] px-2.5 text-[12px] text-content outline-none placeholder:text-content/25 focus:border-accent/45 disabled:opacity-50"
+          />
+          <input
+            type="password"
+            maxLength={2000}
+            value={editor.secret}
+            disabled={working}
+            placeholder={adding ? "API key" : "New API key, or leave blank"}
+            aria-label="Router API key"
+            autoComplete="new-password"
+            onChange={(event) => onChange({ secret: event.target.value })}
+            className="h-8 rounded-md border border-content/10 bg-content/[0.04] px-2.5 text-[12px] text-content outline-none placeholder:text-content/25 focus:border-accent/45 disabled:opacity-50"
+          />
+          <p className="text-[10px] leading-4 text-content/40">
+            The key is saved in the system keychain. MCP servers already in this
+            profile stay with it.
+          </p>
+        </div>
+      ) : null}
     </form>
   );
 }

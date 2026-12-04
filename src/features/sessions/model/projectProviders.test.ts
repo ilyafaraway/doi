@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  clearProjectDefaultProvider,
   clearProjectProviders,
   loadProjectProviderSettings,
   projectProvidersRevision,
@@ -58,6 +59,15 @@ describe("project provider settings", () => {
   it("treats trailing slashes as the same project", () => {
     setProjectProviderHidden("/repo/a/", "cursor", true);
     expect(loadProjectProviderSettings("/repo/a").hidden).toEqual(["cursor"]);
+  });
+
+  it("clears only the default provider and keeps other overrides", () => {
+    setProjectDefaultProvider("/repo/a", "claude", "claude:opus-5");
+    setProjectProviderHidden("/repo/a", "cursor", true);
+    clearProjectDefaultProvider("/repo/a");
+    expect(loadProjectProviderSettings("/repo/a")).toEqual({
+      hidden: ["cursor"],
+    });
   });
 
   it("drops the project entry once nothing is overridden", () => {

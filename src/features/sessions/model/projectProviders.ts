@@ -58,6 +58,16 @@ export function setProjectDefaultProvider(
   }));
 }
 
+/** Drop the folder's provider so new chats follow the global default again. */
+export function clearProjectDefaultProvider(project: string): void {
+  update(project, (current) => {
+    const next = { ...current };
+    delete next.defaultHarness;
+    delete next.defaultModel;
+    return next;
+  });
+}
+
 export function setProjectDefaultModel(
   project: string,
   harness: HarnessId,

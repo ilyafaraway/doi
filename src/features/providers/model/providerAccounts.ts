@@ -8,6 +8,15 @@ const CHANGE_EVENT = "monocode-provider-accounts-changed";
 export const DEFAULT_PROVIDER_ACCOUNT_ID = "default";
 const DEFAULT_PROVIDER_ACCOUNT_LABEL = "Default account";
 
+/**
+ * Selection key for the account a folder uses when that folder has not chosen
+ * one. Not a filesystem path. The same key is read by the native app.
+ */
+export const GLOBAL_PROVIDER_ACCOUNT_SCOPE = "*";
+
+/** Select value for "follow the global account". Never stored. */
+export const FOLDER_ACCOUNT_INHERIT = "inherit";
+
 /** Legacy sessions predate persisted account ids and belong to the default profile. */
 export function sameProviderAccountId(
   left: string | undefined,
@@ -52,11 +61,17 @@ export function supportsAccountProfiles(
   return PROFILE_PROVIDERS.some((candidate) => candidate === provider);
 }
 
+export type ProviderAccountMode = "login" | "router";
+
 export type ProviderAccount = {
   id: string;
   provider: ProviderAccountProvider;
   label: string;
   isDefault?: boolean;
+  /** Absent means a subscription login. */
+  mode?: ProviderAccountMode;
+  /** Router base URL. The API key is never stored here. */
+  baseUrl?: string;
 };
 
 type StoredAccounts = Partial<
@@ -89,7 +104,13 @@ export function providerAccounts(
       return [];
     }
     seen.add(id);
-    return [{ id, provider, label }];
+    const profile: ProviderAccount = { id, provider, label };
+    if (account?.mode === "router") {
+      profile.mode = "router";
+      const baseUrl = cleanRouterBaseUrl(account.baseUrl);
+      if (baseUrl) profile.baseUrl = baseUrl;
+    }
+    return [profile];
   });
   return [
     {
@@ -128,10 +149,17 @@ export function saveProviderAccount(account: ProviderAccount): void {
   const next = providerAccounts(account.provider).filter(
     (entry) => entry.id !== account.id,
   );
-  stored[account.provider] = serializeProviderAccounts([
-    ...next,
-    { id: account.id, provider: account.provider, label },
-  ]);
+  const saved: ProviderAccount = {
+    id: account.id,
+    provider: account.provider,
+    label,
+  };
+  if (account.mode === "router") {
+    saved.mode = "router";
+    const baseUrl = cleanRouterBaseUrl(account.baseUrl);
+    if (baseUrl) saved.baseUrl = baseUrl;
+  }
+  stored[account.provider] = serializeProviderAccounts([...next, saved]);
   writeJson(ACCOUNTS_KEY, stored);
   announceChange();
 }
@@ -198,8 +226,49 @@ function serializeProviderAccounts(
     ) {
       return [];
     }
-    return [{ id: account.id, provider: account.provider, label }];
+    const baseUrl =
+      account.mode === "router" ? cleanRouterBaseUrl(account.baseUrl) : "";
+    return [
+      {
+        id: account.id,
+        provider: account.provider,
+        label,
+        ...(account.mode === "router"
+          ? { mode: "router" as const, ...(baseUrl ? { baseUrl } : {}) }
+          : {}),
+      },
+    ];
   });
+}
+
+/** http(s) address with no embedded user or password. Empty when unusable. */
+export function cleanRouterBaseUrl(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const url = value.trim().replace(/\/+$/, "");
+  if (
+    url.length === 0 ||
+    url.length > 200 ||
+    /[\s"'\\]/.test(url) ||
+    !/^https?:\/\//.test(url)
+  ) {
+    return "";
+  }
+  const rest = url.replace(/^https?:\/\//, "");
+  if (!rest || rest.includes("@") || rest.startsWith("/")) return "";
+  return url;
+}
+
+/** Picker label. Router accounts include the host so a folder's choice is obvious. */
+export function providerAccountChoiceLabel(account: ProviderAccount): string {
+  if (account.mode !== "router") return account.label;
+  const host = routerHost(account.baseUrl);
+  return host ? `${account.label} · ${host}` : `${account.label} · router`;
+}
+
+function routerHost(baseUrl: string | undefined): string {
+  const url = cleanRouterBaseUrl(baseUrl);
+  if (!url) return "";
+  return url.replace(/^https?:\/\//, "").split(/[/?#]/)[0] ?? "";
 }
 
 export function providerAccountExists(
@@ -209,15 +278,36 @@ export function providerAccountExists(
   return providerAccounts(provider).some((account) => account.id === accountId);
 }
 
+/** A folder's own choice, when one is stored and the account still exists. */
+export function explicitProviderAccountId(
+  provider: ProviderAccountProvider,
+  project: string | undefined,
+): string | undefined {
+  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
+  const id = selections[selectionKey(project)]?.[provider];
+  return providerAccounts(provider).some((account) => account.id === id)
+    ? id
+    : undefined;
+}
+
+/**
+ * Account new chats in `project` should start with. A folder override wins,
+ * then the global default, then the provider CLI's own login.
+ */
 export function selectedProviderAccountId(
   provider: ProviderAccountProvider,
   project: string | undefined,
 ): string {
-  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
-  const id = selections[selectionKey(project)]?.[provider];
-  return providerAccounts(provider).some((account) => account.id === id)
-    ? id!
-    : DEFAULT_PROVIDER_ACCOUNT_ID;
+  const explicit = explicitProviderAccountId(provider, project);
+  if (explicit) return explicit;
+  if (selectionKey(project) !== GLOBAL_PROVIDER_ACCOUNT_SCOPE) {
+    const global = explicitProviderAccountId(
+      provider,
+      GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+    );
+    if (global) return global;
+  }
+  return DEFAULT_PROVIDER_ACCOUNT_ID;
 }
 
 export function selectProviderAccount(
@@ -228,9 +318,63 @@ export function selectProviderAccount(
   if (!providerAccounts(provider).some((account) => account.id === accountId)) {
     return;
   }
+  // The global scope's "default" means "no override", not a stored stamp.
+  // A folder can still store the default id to opt out of a global account.
+  if (
+    selectionKey(project) === GLOBAL_PROVIDER_ACCOUNT_SCOPE &&
+    accountId === DEFAULT_PROVIDER_ACCOUNT_ID
+  ) {
+    clearProviderAccountSelection(provider, project);
+    return;
+  }
   const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
   const key = selectionKey(project);
   selections[key] = { ...selections[key], [provider]: accountId };
+  writeJson(SELECTIONS_KEY, selections);
+  announceChange();
+}
+
+/** Drop a folder's choice so it follows the global default again. */
+export function clearProviderAccountSelection(
+  provider: ProviderAccountProvider,
+  project: string | undefined,
+): void {
+  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
+  const key = selectionKey(project);
+  const current = selections[key];
+  if (!current || current[provider] == null) return;
+  const next = { ...current };
+  delete next[provider];
+  if (Object.keys(next).length === 0) delete selections[key];
+  else selections[key] = next;
+  writeJson(SELECTIONS_KEY, selections);
+  announceChange();
+}
+
+/** Drop every account choice stored for a removed project. */
+export function clearProviderAccountSelections(project: string): void {
+  const key = selectionKey(project);
+  if (key === GLOBAL_PROVIDER_ACCOUNT_SCOPE) return;
+  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
+  if (!selections[key]) return;
+  delete selections[key];
+  writeJson(SELECTIONS_KEY, selections);
+  announceChange();
+}
+
+/** Follow a project rename so its account choices are not orphaned. */
+export function rebaseProviderAccountSelections(
+  from: string,
+  to: string,
+): void {
+  const fromKey = selectionKey(from);
+  const toKey = selectionKey(to);
+  if (fromKey === toKey || fromKey === GLOBAL_PROVIDER_ACCOUNT_SCOPE) return;
+  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
+  const moved = selections[fromKey];
+  if (!moved) return;
+  selections[toKey] = { ...selections[toKey], ...moved };
+  delete selections[fromKey];
   writeJson(SELECTIONS_KEY, selections);
   announceChange();
 }
@@ -259,6 +403,9 @@ export function subscribeProviderAccounts(listener: () => void): () => void {
 }
 
 function selectionKey(project: string | undefined): string {
+  if (project === GLOBAL_PROVIDER_ACCOUNT_SCOPE) {
+    return GLOBAL_PROVIDER_ACCOUNT_SCOPE;
+  }
   return pathKey(project?.trim() || "~");
 }
 

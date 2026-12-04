@@ -1145,6 +1145,7 @@ pub fn provider_account_remove(
     if provider == "claude" {
         crate::rate_limits::delete_claude_keychain_credentials(&dir)?;
     }
+    crate::provider_router::delete_secret(&provider, &account_id);
 
     let metadata = match std::fs::symlink_metadata(&dir) {
         Ok(metadata) => metadata,
@@ -1180,11 +1181,15 @@ fn apply_provider_account(
     let Some(dir) = provider_account_dir(app, &account.provider, Some(&account.id))? else {
         return Ok(());
     };
+    if crate::provider_router::apply_if_present(cmd, &account.provider, &account.id, &dir)? {
+        return Ok(());
+    }
     match account.provider.as_str() {
         "claude" => {
             // Claude scopes both its ordinary config and its macOS Keychain
             // credential to these exact strings. Setting both keeps profiles
-            // isolated on every supported platform.
+            // isolated on every supported platform. User and local MCP servers
+            // in this directory stay with this profile.
             cmd.env("CLAUDE_CONFIG_DIR", &dir)
                 .env("CLAUDE_SECURESTORAGE_CONFIG_DIR", &dir)
                 .env_remove("ANTHROPIC_API_KEY")
