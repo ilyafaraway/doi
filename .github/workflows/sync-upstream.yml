@@ -1,0 +1,89 @@
+name: Обновления автора
+
+on:
+  schedule:
+    # Monday 06:17 UTC, off the hour so the runner queue is quieter.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+# Default to read-only. The job below is the only place that can write,
+# and it writes only in this repository (the fork).
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Проверить обновления автора
+    if: github.repository != 'hardbeat920/monocode'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Guard repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REPOSITORY" == "hardbeat920/monocode" ]]; then
+            echo "This workflow must not run on the upstream repository." >&2
+            exit 1
+          fi
+
+      - name: Find an open sync pull request
+        id: open-pr
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          branch="$(gh pr list --repo "$REPO" --base main --state open --limit 50 \
+            --json headRefName \
+            --jq '[.[] | select(.headRefName | startswith("sync/upstream-"))] | if length == 0 then "" else .[0].headRefName end')"
+          if [[ -n "$branch" && ! "$branch" =~ ^sync/upstream-[A-Za-z0-9._/-]+$ ]]; then
+            echo "Unexpected open sync branch." >&2
+            exit 1
+          fi
+          if [[ "$branch" == *..* ]]; then
+            echo "Unexpected open sync branch." >&2
+            exit 1
+          fi
+          echo "branch=${branch}" >>"$GITHUB_OUTPUT"
+
+      - name: Merge upstream and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SYNC_BRANCH: ${{ steps.open-pr.outputs.branch }}
+          SYNC_STATUS_FILE: ${{ runner.temp }}/sync-status.env
+          SYNC_CONFLICTS_FILE: ${{ runner.temp }}/sync-conflicts.txt
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [[ -z "${SYNC_BRANCH}" ]]; then
+            unset SYNC_BRANCH
+          fi
+          set +e
+          ./scripts/sync-upstream.sh
+          rc=$?
+          set -e
+          case "$rc" in
+            0 | 2) ./scripts/sync-upstream-publish.sh "$rc" ;;
+            *) exit "$rc" ;;
+          esac
