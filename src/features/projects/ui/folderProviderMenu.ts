@@ -4,6 +4,7 @@ import {
   GLOBAL_PROVIDER_ACCOUNT_SCOPE,
   clearProviderAccountSelection,
   explicitProviderAccountId,
+  providerAccountChoiceLabel,
   providerAccountLabel,
   providerAccounts,
   selectProviderAccount,
@@ -72,9 +73,15 @@ export function folderProviderMenuItems(
   for (const provider of profileProviders()) {
     const explicit = explicitProviderAccountId(provider, project);
     const resolved = selectedProviderAccountId(provider, project);
-    const resolvedLabel = providerAccountLabel(provider, resolved);
-    const globalLabel = providerAccountLabel(
-      provider,
+    const accounts = providerAccounts(provider);
+    const labelFor = (accountId: string) => {
+      const account = accounts.find((item) => item.id === accountId);
+      return account
+        ? providerAccountChoiceLabel(account)
+        : providerAccountLabel(provider, accountId);
+    };
+    const resolvedLabel = labelFor(resolved);
+    const globalLabel = labelFor(
       selectedProviderAccountId(provider, GLOBAL_PROVIDER_ACCOUNT_SCOPE),
     );
     items.push({
@@ -91,10 +98,10 @@ export function folderProviderMenuItems(
           label: `Use global default (${globalLabel})`,
           checked: explicit == null,
         },
-        ...providerAccounts(provider).map((account) => ({
+        ...accounts.map((account) => ({
           kind: "item" as const,
           id: `${ACCOUNT_PREFIX}${provider}:${account.id}`,
-          label: account.label,
+          label: providerAccountChoiceLabel(account),
           checked: explicit === account.id,
         })),
       ],

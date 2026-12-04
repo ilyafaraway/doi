@@ -315,6 +315,10 @@ impl Accounts {
                     .unwrap_or_else(|| {
                         if account.is_default() {
                             "Provider CLI profile".into()
+                        } else if let Some(host) = account.router_host() {
+                            format!("Router · {host}")
+                        } else if account.is_router() {
+                            "Router profile".into()
                         } else {
                             "Isolated profile".into()
                         }

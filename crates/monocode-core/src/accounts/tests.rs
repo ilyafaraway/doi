@@ -100,6 +100,68 @@ fn isolated_profiles_override_environment_and_cannot_escape_their_root() {
 }
 
 #[test]
+fn router_profile_sets_the_base_url_and_keeps_mcp_config() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = Profile::new("account-router", root.path());
+    let dir = profile.directory(Kind::Codex).unwrap().unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("config.toml"),
+        "[mcp_servers.linear]\ncommand = \"linear\"\n",
+    )
+    .unwrap();
+    router::save_for_test(
+        &dir,
+        Kind::Codex,
+        "account-router",
+        "https://router.example/v1",
+        "super-secret-value",
+    )
+    .unwrap();
+    let mut command = Command::new("codex");
+    command.env("OPENAI_API_KEY", "parent");
+    profile.apply(Kind::Codex, &mut command).unwrap();
+    let env: HashMap<_, _> = command.get_envs().collect();
+    assert_eq!(
+        env[std::ffi::OsStr::new("OPENAI_API_KEY")],
+        Some(std::ffi::OsStr::new("super-secret-value"))
+    );
+    assert_eq!(
+        env[std::ffi::OsStr::new("CODEX_HOME")],
+        Some(dir.as_os_str())
+    );
+    let config = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+    assert!(config.contains("[mcp_servers.linear]"));
+    assert!(config.contains("base_url = \"https://router.example/v1\""));
+    assert!(!config.contains("super-secret-value"));
+    let stored = std::fs::read_to_string(dir.join("router.json")).unwrap();
+    assert!(!stored.contains("super-secret-value"));
+
+    let claude = profile.directory(Kind::Claude).unwrap().unwrap();
+    router::save_for_test(
+        &claude,
+        Kind::Claude,
+        "account-router",
+        "http://127.0.0.1:4000",
+        "router-token",
+    )
+    .unwrap();
+    let mut command = Command::new("claude");
+    command.env("CLAUDE_CODE_OAUTH_TOKEN", "parent");
+    profile.apply(Kind::Claude, &mut command).unwrap();
+    let env: HashMap<_, _> = command.get_envs().collect();
+    assert_eq!(
+        env[std::ffi::OsStr::new("ANTHROPIC_BASE_URL")],
+        Some(std::ffi::OsStr::new("http://127.0.0.1:4000"))
+    );
+    assert_eq!(
+        env[std::ffi::OsStr::new("ANTHROPIC_AUTH_TOKEN")],
+        Some(std::ffi::OsStr::new("router-token"))
+    );
+    assert_eq!(env[std::ffi::OsStr::new("CLAUDE_CODE_OAUTH_TOKEN")], None);
+}
+
+#[test]
 fn removing_a_private_codex_profile_preserves_other_accounts() {
     let root = tempfile::tempdir().unwrap();
     let first = Profile::new("first", root.path());

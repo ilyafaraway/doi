@@ -61,11 +61,17 @@ export function supportsAccountProfiles(
   return PROFILE_PROVIDERS.some((candidate) => candidate === provider);
 }
 
+export type ProviderAccountMode = "login" | "router";
+
 export type ProviderAccount = {
   id: string;
   provider: ProviderAccountProvider;
   label: string;
   isDefault?: boolean;
+  /** Absent means a subscription login. */
+  mode?: ProviderAccountMode;
+  /** Router base URL. The API key is never stored here. */
+  baseUrl?: string;
 };
 
 type StoredAccounts = Partial<
@@ -98,7 +104,13 @@ export function providerAccounts(
       return [];
     }
     seen.add(id);
-    return [{ id, provider, label }];
+    const profile: ProviderAccount = { id, provider, label };
+    if (account?.mode === "router") {
+      profile.mode = "router";
+      const baseUrl = cleanRouterBaseUrl(account.baseUrl);
+      if (baseUrl) profile.baseUrl = baseUrl;
+    }
+    return [profile];
   });
   return [
     {
@@ -137,10 +149,17 @@ export function saveProviderAccount(account: ProviderAccount): void {
   const next = providerAccounts(account.provider).filter(
     (entry) => entry.id !== account.id,
   );
-  stored[account.provider] = serializeProviderAccounts([
-    ...next,
-    { id: account.id, provider: account.provider, label },
-  ]);
+  const saved: ProviderAccount = {
+    id: account.id,
+    provider: account.provider,
+    label,
+  };
+  if (account.mode === "router") {
+    saved.mode = "router";
+    const baseUrl = cleanRouterBaseUrl(account.baseUrl);
+    if (baseUrl) saved.baseUrl = baseUrl;
+  }
+  stored[account.provider] = serializeProviderAccounts([...next, saved]);
   writeJson(ACCOUNTS_KEY, stored);
   announceChange();
 }
@@ -207,8 +226,49 @@ function serializeProviderAccounts(
     ) {
       return [];
     }
-    return [{ id: account.id, provider: account.provider, label }];
+    const baseUrl =
+      account.mode === "router" ? cleanRouterBaseUrl(account.baseUrl) : "";
+    return [
+      {
+        id: account.id,
+        provider: account.provider,
+        label,
+        ...(account.mode === "router"
+          ? { mode: "router" as const, ...(baseUrl ? { baseUrl } : {}) }
+          : {}),
+      },
+    ];
   });
+}
+
+/** http(s) address with no embedded user or password. Empty when unusable. */
+export function cleanRouterBaseUrl(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const url = value.trim().replace(/\/+$/, "");
+  if (
+    url.length === 0 ||
+    url.length > 200 ||
+    /[\s"'\\]/.test(url) ||
+    !/^https?:\/\//.test(url)
+  ) {
+    return "";
+  }
+  const rest = url.replace(/^https?:\/\//, "");
+  if (!rest || rest.includes("@") || rest.startsWith("/")) return "";
+  return url;
+}
+
+/** Picker label. Router accounts include the host so a folder's choice is obvious. */
+export function providerAccountChoiceLabel(account: ProviderAccount): string {
+  if (account.mode !== "router") return account.label;
+  const host = routerHost(account.baseUrl);
+  return host ? `${account.label} · ${host}` : `${account.label} · router`;
+}
+
+function routerHost(baseUrl: string | undefined): string {
+  const url = cleanRouterBaseUrl(baseUrl);
+  if (!url) return "";
+  return url.replace(/^https?:\/\//, "").split(/[/?#]/)[0] ?? "";
 }
 
 export function providerAccountExists(

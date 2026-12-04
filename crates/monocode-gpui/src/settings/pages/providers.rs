@@ -421,7 +421,7 @@ impl SettingsView {
                 let label = accounts
                     .iter()
                     .find(|account| account.id == fallback)
-                    .map(|account| account.label.clone())
+                    .map(|account| account.choice_label())
                     .unwrap_or_else(|| "Default account".into());
                 options.push((
                     "inherit".into(),
@@ -432,7 +432,7 @@ impl SettingsView {
             options.extend(accounts.iter().map(|account| {
                 (
                     account.id.clone(),
-                    SharedString::from(account.label.clone()),
+                    SharedString::from(account.choice_label()),
                     None,
                 )
             }));

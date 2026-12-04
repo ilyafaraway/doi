@@ -7,8 +7,10 @@ import {
   clearProviderAccountSelections,
   explicitProviderAccountId,
   newProviderAccount,
+  providerAccountChoiceLabel,
   providerAccountLabel,
   providerAccountExists,
+  cleanRouterBaseUrl,
   providerAccounts,
   rebaseProviderAccountSelections,
   removeProviderAccount,
@@ -277,5 +279,30 @@ describe("provider accounts", () => {
     removeProviderAccount("claude", "account-work");
 
     expect(providerAccounts("claude")[0]?.label).toBe("Primary");
+  });
+
+  it("stores a router address and never an API key", () => {
+    saveProviderAccount({
+      id: "account-router",
+      provider: "claude",
+      label: "Work router",
+      mode: "router",
+      baseUrl: "https://router.example/anthropic/",
+    });
+    const stored = localStorage.getItem("monocode.providerAccounts.v1") ?? "";
+    expect(stored).not.toContain("sk-live");
+    expect(stored).not.toContain("secret");
+    const saved = providerAccounts("claude").find(
+      (account) => account.id === "account-router",
+    );
+    expect(saved).toMatchObject({
+      mode: "router",
+      baseUrl: "https://router.example/anthropic",
+    });
+    expect(saved && providerAccountChoiceLabel(saved)).toBe(
+      "Work router · router.example",
+    );
+    expect(cleanRouterBaseUrl("https://user:key@router.example")).toBe("");
+    expect(cleanRouterBaseUrl("javascript:alert(1)")).toBe("");
   });
 });

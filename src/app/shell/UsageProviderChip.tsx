@@ -14,9 +14,15 @@ import {
   type RateLimitWindow,
 } from "../../features/providers/model/rateLimits";
 import type { CodexRateLimitResetOutcome } from "../../features/providers/model/rateLimitsFetch";
-import { mascotPath, projectMascot } from "../../features/projects/model/projectMascots";
+import {
+  mascotPath,
+  projectMascot,
+} from "../../features/projects/model/projectMascots";
 import { projectKey, projectName } from "../../shared/lib/paths";
-import { HARNESS_TITLE, type HarnessId } from "../../features/sessions/model/session";
+import {
+  HARNESS_TITLE,
+  type HarnessId,
+} from "../../features/sessions/model/session";
 import {
   loadTabGroupColors,
   loadTabGroupCustomColors,
@@ -25,13 +31,20 @@ import {
   resolveTabGroupMascot,
 } from "../../features/workspace/model/tabGroups";
 import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
-import { ArrowLeft, Check, ChevronRight, Plus, RefreshCw } from "../../shared/ui/icons";
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Plus,
+  RefreshCw,
+} from "../../shared/ui/icons";
 import { Popover, type PopoverDismissReason } from "../../shared/ui/Popover";
 import {
   ProviderSignInPanel,
   type ProviderSignInState,
 } from "../../features/sessions/ui/ProviderSignInPanel";
 import {
+  providerAccountChoiceLabel,
   supportsProviderAccounts,
   type ProviderAccount,
 } from "../../features/providers/model/providerAccounts";
@@ -152,8 +165,14 @@ export function UsageProviderChip({
   const providerLabel = presentation?.label ?? HARNESS_TITLE[limits.provider];
   const iconHarness = presentation?.harness ?? limits.provider;
   const activeAccount = accounts.find((account) => account.id === accountId);
+  const accountMark =
+    accounts.length > 1 && activeAccount
+      ? providerAccountChoiceLabel(activeAccount)
+      : null;
   const canManageAccounts = Boolean(onSelectAccount && onAddAccount);
-  const activeAccountLabel = activeAccount?.label ?? "Removed account";
+  const activeAccountLabel = activeAccount
+    ? providerAccountChoiceLabel(activeAccount)
+    : "Removed account";
   const identities = useProviderAccountIdentities(
     accounts,
     `${open}:${limits.updatedAt}:${reconnectState}`,
@@ -251,12 +270,15 @@ export function UsageProviderChip({
         ref={trigger}
         type="button"
         className={USAGE_CHIP_CLASSES[variant]}
-        aria-label={`${providerLabel} usage details`}
+        aria-label={
+          accountMark
+            ? `${providerLabel} usage, ${accountMark}`
+            : `${providerLabel} usage details`
+        }
         aria-expanded={open}
         aria-haspopup="dialog"
         title={
-          tooltip ||
-          limits.error ||
+          [accountMark, tooltip || limits.error].filter(Boolean).join(" · ") ||
           (disconnected
             ? "Not connected"
             : loading
@@ -269,14 +291,28 @@ export function UsageProviderChip({
         {loading ? (
           <span className="animate-pulse text-content/35">···</span>
         ) : disconnected ? (
-          <span className="text-content/35">not connected</span>
+          <>
+            {accountMark ? (
+              <span className="max-w-36 truncate text-content/70">
+                {accountMark}
+              </span>
+            ) : null}
+            <span className="text-content/35">not connected</span>
+          </>
         ) : windows.length === 0 ? (
-          <span className="text-content/35">{emptyUsageLabel(limits)}</span>
+          <>
+            {accountMark ? (
+              <span className="max-w-36 truncate text-content/70">
+                {accountMark}
+              </span>
+            ) : null}
+            <span className="text-content/35">{emptyUsageLabel(limits)}</span>
+          </>
         ) : (
           <>
-            {accounts.length > 1 && activeAccount ? (
-              <span className="max-w-24 truncate text-content/45">
-                {activeAccount.label}
+            {accountMark ? (
+              <span className="max-w-36 truncate text-content/70">
+                {accountMark}
               </span>
             ) : null}
             {tightest ? <MiniBar usedPct={tightest.usedPercent} /> : null}
@@ -382,9 +418,7 @@ export function UsageProviderChip({
                     </p>
                   ) : null}
                   {canManageAccounts ? (
-                    <div
-                      className="pointer-events-none relative mt-1 -ml-1 inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 text-[10px] text-content/55"
-                    >
+                    <div className="pointer-events-none relative mt-1 -ml-1 inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 text-[10px] text-content/55">
                       {/* Keep account switching separate from email revelation. */}
                       <button
                         type="button"
@@ -569,6 +603,7 @@ function ProviderAccountPicker({
       >
         {accounts.map((account) => {
           const selected = account.id === accountId;
+          const choice = providerAccountChoiceLabel(account);
           const identity = identities[identityKey(account)];
           const orgTag = identityOrganizationTag(identity);
           const usage = usageFor(account);
@@ -586,14 +621,14 @@ function ProviderAccountPicker({
               <button
                 type="button"
                 aria-pressed={selected}
-                aria-label={account.label}
+                aria-label={choice}
                 aria-describedby={`${statusId}-${account.id}`}
                 className="pointer-events-auto absolute inset-0 rounded-lg hover:bg-content/[0.04] focus-visible:outline-2 focus-visible:outline-accent"
                 onClick={() => onSelect(account.id)}
               />
               <span className="min-w-0 flex-1 py-0.5">
                 <span className="flex min-w-0 items-baseline gap-1.5">
-                  <span className="shrink-0 truncate">{account.label}</span>
+                  <span className="shrink-0 truncate">{choice}</span>
                   <ProviderAccountSubtitle
                     identity={identity}
                     className="text-[10px] text-content/35"
@@ -685,7 +720,9 @@ function SwitchSuggestion({
           {exhausted ? "Out of usage" : "Running low"} · switch to
         </p>
         <p className="mt-0.5 flex min-w-0 items-center gap-2 text-[11px]">
-          <span className="min-w-0 truncate font-medium">{account.label}</span>
+          <span className="min-w-0 truncate font-medium">
+            {providerAccountChoiceLabel(account)}
+          </span>
           <AccountStatusLabel
             status={accountStatus(limits, now)}
             className="text-[10px]"
@@ -813,11 +850,11 @@ function UsageWindowCard({
       ? "Daily limit"
       : kind === "session"
       ? "5-hour limit"
-      : kind === "weekly"
-        ? "Weekly limit"
-        : kind === "monthly"
-          ? "Monthly limit"
-          : `${formatWindowLabel(window.windowMinutes)} limit`;
+        : kind === "weekly"
+          ? "Weekly limit"
+          : kind === "monthly"
+            ? "Monthly limit"
+            : `${formatWindowLabel(window.windowMinutes)} limit`;
   return (
     <section className="rounded-lg bg-content/[0.045] px-3 py-2.5 ring-1 ring-inset ring-content/[0.06]">
       <div className="flex items-baseline justify-between gap-3">

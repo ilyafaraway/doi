@@ -38,10 +38,23 @@ impl Book {
                 {
                     continue;
                 }
+                let mode = if value["mode"].as_str() == Some("router") {
+                    "router"
+                } else {
+                    ""
+                };
+                let base_url = if mode == "router" {
+                    super::router::normalize_base_url(value["baseUrl"].as_str().unwrap_or(""))
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
                 book.accounts.push(Account {
                     id: id.into(),
                     provider: kind.id().into(),
                     label,
+                    mode: mode.into(),
+                    base_url,
                 });
             }
         }

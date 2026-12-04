@@ -316,7 +316,15 @@ describe("UsageProviderChip", () => {
       ),
     );
 
-    await act(async () => button("Codex usage details").click());
+    const usage = [
+      ...document.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((item) =>
+      (item.getAttribute("aria-label") ?? "").startsWith("Codex usage"),
+    );
+    expect(usage?.getAttribute("aria-label")).toBe(
+      "Codex usage, Default account",
+    );
+    await act(async () => usage!.click());
     await act(async () => button("Switch Codex account").click());
     expect(document.body.textContent).toContain("Codex accounts");
     expect(document.body.textContent).toContain("Default account");

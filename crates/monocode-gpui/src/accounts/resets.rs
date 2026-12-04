@@ -225,6 +225,8 @@ mod tests {
                 id: "other".into(),
                 provider: "codex".into(),
                 label: "Other".into(),
+                mode: String::new(),
+                base_url: String::new(),
             });
             accounts
                 .usage

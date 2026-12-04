@@ -74,6 +74,25 @@ describe("folder provider menu", () => {
     expect(applyFolderProviderAction("/repo/work", "background")).toBe(false);
   });
 
+  it("shows a router host on the folder account row", () => {
+    saveProviderAccount({
+      id: "account-router",
+      provider: "claude",
+      label: "Work router",
+      mode: "router",
+      baseUrl: "https://router.example/anthropic",
+    });
+    const account = folderProviderMenuItems("/repo/work").find(
+      (item) => item.id === "folder-account-claude",
+    );
+    const row = account?.submenu?.find(
+      (entry) => entry.kind === "item" && entry.id.endsWith("account-router"),
+    );
+    expect(row && "label" in row ? row.label : "").toBe(
+      "Work router · router.example",
+    );
+  });
+
   it("hides account rows until a provider has a second sign-in", () => {
     const items = folderProviderMenuItems("/repo/a");
     expect(items.map((item) => item.id)).toEqual(["folder-agent"]);

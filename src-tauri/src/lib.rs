@@ -40,6 +40,7 @@ mod notifications;
 mod pasteboard;
 mod pi_usage;
 mod project_logo;
+mod provider_router;
 mod provider_session_transfer;
 mod pty;
 #[cfg(target_os = "macos")]
@@ -519,6 +520,7 @@ pub fn run() {
             harness_updates::harness_update_check_claim,
             harness_updates::harness_update,
             harness::provider_account_remove,
+            provider_router::provider_account_router_save,
             account_identity::provider_account_identity,
             pi_usage::fetch_pi_usage,
             rate_limits::fetch_claude_usage,

@@ -1,6 +1,7 @@
 //! Provider-owned sign-ins. Metadata never contains credentials.
 mod desktop;
 mod identity;
+mod router;
 pub(crate) use desktop::DesktopOverrides;
 pub(crate) mod login;
 mod transfer;
@@ -129,6 +130,9 @@ impl Profile {
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
                 .map_err(|e| e.to_string())?;
         }
+        if router::apply_if_present(command, kind, &self.id, &dir)? {
+            return Ok(());
+        }
         match kind {
             Kind::Claude => {
                 command
@@ -159,6 +163,7 @@ impl Profile {
         let dir = self
             .directory(kind)?
             .ok_or("The default provider account cannot be removed")?;
+        router::delete_secret(kind, &self.id);
         #[cfg(target_os = "macos")]
         if kind == Kind::Claude {
             crate::usage::claude::delete_keychain(&dir)?;
@@ -212,10 +217,42 @@ pub struct Account {
     pub id: String,
     pub provider: String,
     pub label: String,
+    /// `"router"` for an API base URL. Empty means a subscription login.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode: String,
+    /// Not a secret. The API key stays in the OS keychain.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub base_url: String,
 }
 impl Account {
     pub fn is_default(&self) -> bool {
         self.id == DEFAULT
+    }
+    pub fn is_router(&self) -> bool {
+        self.mode == "router"
+    }
+    pub fn router_host(&self) -> Option<&str> {
+        if !self.is_router() {
+            return None;
+        }
+        let rest = self
+            .base_url
+            .strip_prefix("https://")
+            .or_else(|| self.base_url.strip_prefix("http://"))?;
+        let host = rest.split(['/', '?', '#']).next()?.trim();
+        if host.is_empty() {
+            None
+        } else {
+            Some(host)
+        }
+    }
+    /// Name shown in folder pickers. Router rows include the host.
+    pub fn choice_label(&self) -> String {
+        match self.router_host() {
+            Some(host) => format!("{} · {host}", self.label),
+            None if self.is_router() => format!("{} · router", self.label),
+            None => self.label.clone(),
+        }
     }
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -240,6 +277,8 @@ impl Book {
             id: DEFAULT.into(),
             provider: kind.id().into(),
             label,
+            mode: String::new(),
+            base_url: String::new(),
         }];
         if supports_profiles(kind) {
             for a in self
@@ -271,6 +310,8 @@ impl Book {
             } else {
                 label
             },
+            mode: String::new(),
+            base_url: String::new(),
         };
         self.accounts.push(account.clone());
         Ok(account)
@@ -291,6 +332,8 @@ impl Book {
                 id: id.into(),
                 provider: kind.id().into(),
                 label,
+                mode: String::new(),
+                base_url: String::new(),
             });
         }
         Ok(())
