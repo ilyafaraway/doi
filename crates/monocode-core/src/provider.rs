@@ -220,18 +220,23 @@ pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
     })
 }
 fn executable(path: &Path) -> bool {
-    let Ok(meta) = path.metadata() else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    match path.metadata() {
+        Ok(meta) if meta.is_file() => executable_mode(&meta),
+        _ => false,
     }
-    #[cfg(not(unix))]
-    {
-        meta.is_file()
-    }
+}
+
+#[cfg(unix)]
+fn executable_mode(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o111 != 0
+}
+
+/// Windows reports a file as runnable once it exists. The caller still
+/// tries `.exe`, `.cmd`, `.bat`, and `.com`.
+#[cfg(not(unix))]
+fn executable_mode(_: &std::fs::Metadata) -> bool {
+    true
 }
 
 /// On resume, Claude Code replays a background-task notification from the
