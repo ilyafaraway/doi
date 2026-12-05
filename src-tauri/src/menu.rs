@@ -119,6 +119,8 @@ fn menu_item(
 
 pub fn dispatch(app: &AppHandle, id: &str) {
     match id {
+        "help_website" | "help_github" | "help_report_bug" | "help_request_feature"
+            if crate::local_only::enabled() => {}
         "help_website" => {
             let _ = open::that("https://usemono.dev");
         }
@@ -534,6 +536,10 @@ fn build(
             .minimize()
             .maximize()
             .build()?;
+        if crate::local_only::enabled() {
+            // Help only opened the author's site and issue tracker.
+            return Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window_menu]);
+        }
         let website = MenuItemBuilder::with_id("help_website", "MonoCode Website").build(app)?;
         let github = MenuItemBuilder::with_id("help_github", "View on GitHub").build(app)?;
         let report_bug = MenuItemBuilder::with_id("help_report_bug", "Report a Bug…").build(app)?;

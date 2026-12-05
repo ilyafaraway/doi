@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { localOnly } from "../../../shared/localOnly";
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { Plus, SmartPhone, Trash2 } from "../../../shared/ui/icons";
@@ -157,9 +158,11 @@ export function MobileSettings() {
             Check on projects and conversations from the MonoCode mobile
             app. Your phone connects straight to this desktop.
           </p>
-          <p className="mt-1 text-[12px] leading-relaxed text-content/45">
-            The iPhone app currently requires a TestFlight invitation.
-          </p>
+          {!localOnly() && (
+            <p className="mt-1 text-[12px] leading-relaxed text-content/45">
+              The iPhone app currently requires a TestFlight invitation.
+            </p>
+          )}
         </div>
         <button
           className={`${button} flex shrink-0 items-center gap-2`}

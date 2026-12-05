@@ -22,7 +22,11 @@ pub(crate) fn bind(cx: &mut App) {
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
-    cx.on_action(|action: &OpenUrl, cx| cx.open_url(action.0));
+    cx.on_action(|action: &OpenUrl, cx| {
+        if !monocode_core::local_only::enabled() {
+            cx.open_url(action.0);
+        }
+    });
     if cfg!(target_os = "macos") {
         cx.bind_keys([
             KeyBinding::new("cmd-h", Hide, None),
@@ -50,7 +54,7 @@ pub(crate) fn install(prefs: &crate::settings::Preferences, cx: &mut App) {
     if !cx.has_global::<MenuReady>() {
         return;
     }
-    cx.set_menus(vec![
+    let mut menus = vec![
         Menu::new("Monocode Native").items([
             MenuItem::action("About Monocode Native", About),
             MenuItem::separator(),
@@ -140,7 +144,9 @@ pub(crate) fn install(prefs: &crate::settings::Preferences, cx: &mut App) {
             MenuItem::action("Minimize", MinimizeWindow),
             MenuItem::action("Zoom", ZoomWindow),
         ]),
-        Menu::new("Help").items([
+    ];
+    if !monocode_core::local_only::enabled() {
+        menus.push(Menu::new("Help").items([
             MenuItem::action("MonoCode Website", OpenUrl("https://usemono.dev")),
             MenuItem::action("View on GitHub", OpenUrl(REPO)),
             MenuItem::separator(),
@@ -158,6 +164,7 @@ pub(crate) fn install(prefs: &crate::settings::Preferences, cx: &mut App) {
                     "/issues/new?template=feature_request.yml"
                 )),
             ),
-        ]),
-    ]);
+        ]));
+    }
+    cx.set_menus(menus);
 }
