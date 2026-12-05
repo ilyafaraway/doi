@@ -3527,7 +3527,6 @@ function ProvidersPage({
             : "A provider is listed as installed once its CLI is found on your PATH. Uninstalled CLIs stay listed but are left out of the model picker, as are installed ones with Show in picker off. The model beside a provider is what its new conversations start with; Use by default picks the provider itself. CLI paths are global for MonoCode and apply to every project."
         }
       >
-        <FolderAccountRows project={project} />
         {HARNESSES.map((harness) => {
           const inPicker = project
             ? !(projectSettings.hidden ?? []).includes(harness) &&
@@ -3564,6 +3563,9 @@ function ProvidersPage({
               onDefault={onDefault}
               onModelChange={onModelChange}
               onPickerVisible={(visible) => onPickerVisible(harness, visible)}
+              account={
+                <FolderAccountSelect provider={harness} project={project} />
+              }
             />
           );
         })}
@@ -3601,7 +3603,14 @@ function ProvidersPage({
   );
 }
 
-function FolderAccountRows({ project }: { project: string | null }) {
+/** Account picker shown inside a provider's row when it has 2+ accounts. */
+function FolderAccountSelect({
+  provider,
+  project,
+}: {
+  provider: HarnessId;
+  project: string | null;
+}) {
   const [version, setVersion] = useState(0);
   useEffect(
     () => subscribeProviderAccounts(() => setVersion((value) => value + 1)),
@@ -3609,87 +3618,57 @@ function FolderAccountRows({ project }: { project: string | null }) {
   );
   void version;
 
-  const providers = PROVIDER_ACCOUNT_PROVIDERS.filter(
-    (provider) =>
-      supportsAccountProfiles(provider) &&
-      providerAccounts(provider).length > 1,
-  );
-  if (providers.length === 0) return null;
+  if (
+    !supportsAccountProfiles(provider) ||
+    providerAccounts(provider).length < 2
+  ) {
+    return null;
+  }
 
+  const accounts = providerAccounts(provider);
+  const scope = project ?? GLOBAL_PROVIDER_ACCOUNT_SCOPE;
+  const explicit = explicitProviderAccountId(provider, scope);
+  const globalId = selectedProviderAccountId(
+    provider,
+    GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+  );
+  const globalAccount = accounts.find((account) => account.id === globalId);
+  const globalLabel = globalAccount
+    ? providerAccountChoiceLabel(globalAccount)
+    : providerAccountLabel(provider, globalId);
+  const value = project
+    ? (explicit ?? FOLDER_ACCOUNT_INHERIT)
+    : (explicit ?? DEFAULT_PROVIDER_ACCOUNT_ID);
   return (
-    <>
-      {providers.map((provider, index) => {
-        const accounts = providerAccounts(provider);
-        const scope = project ?? GLOBAL_PROVIDER_ACCOUNT_SCOPE;
-        const explicit = explicitProviderAccountId(provider, scope);
-        const globalId = selectedProviderAccountId(
-          provider,
-          GLOBAL_PROVIDER_ACCOUNT_SCOPE,
-        );
-        const globalAccount = accounts.find(
-          (account) => account.id === globalId,
-        );
-        const globalLabel = globalAccount
-          ? providerAccountChoiceLabel(globalAccount)
-          : providerAccountLabel(provider, globalId);
-        const value = project
-          ? (explicit ?? FOLDER_ACCOUNT_INHERIT)
-          : (explicit ?? DEFAULT_PROVIDER_ACCOUNT_ID);
-        return (
-          <Row
-            key={provider}
-            label={
-              project
-                ? `${HARNESS_TITLE[provider]} account`
-                : `${HARNESS_TITLE[provider]} default account`
-            }
-            description={
-              index === 0
-                ? project
-                  ? "New chats in this folder use this sign-in. Existing conversations stay on the account that started them. Extra accounts keep their own config directory."
-                  : "Folders that do not pick an account start new chats with this sign-in. Extra accounts keep their own config directory, so two subscriptions can stay signed in."
-                : project
-                  ? "New chats in this folder use this sign-in."
-                  : "Folders that do not pick an account start new chats with this sign-in."
-            }
-          >
-            <Select
-              label={`${HARNESS_TITLE[provider]} account`}
-              value={value}
-              options={[
-                ...(project
-                  ? [
-                      {
-                        value: FOLDER_ACCOUNT_INHERIT,
-                        label: `Use global default (${globalLabel})`,
-                      },
-                    ]
-                  : []),
-                ...accounts.map((account) => ({
-                  value: account.id,
-                  label: providerAccountChoiceLabel(account),
-                })),
-              ]}
-              onChange={(next) => {
-                if (!project) {
-                  selectProviderAccount(
-                    provider,
-                    GLOBAL_PROVIDER_ACCOUNT_SCOPE,
-                    next,
-                  );
-                  return;
-                }
-                if (next === FOLDER_ACCOUNT_INHERIT) {
-                  clearProviderAccountSelection(provider, project);
-                  return;
-                }
-                selectProviderAccount(provider, project, next);
-              }}
-            />
-          </Row>
-        );
-      })}
-    </>
+    <Select
+      label={`${HARNESS_TITLE[provider]} account`}
+      value={value}
+      options={[
+        ...(project
+          ? [
+              {
+                value: FOLDER_ACCOUNT_INHERIT,
+                label: `Use global default (${globalLabel})`,
+              },
+            ]
+          : []),
+        ...accounts.map((account) => ({
+          value: account.id,
+          label: providerAccountChoiceLabel(account),
+        })),
+      ]}
+      onChange={(next) => {
+        if (!project) {
+          selectProviderAccount(provider, GLOBAL_PROVIDER_ACCOUNT_SCOPE, next);
+          return;
+        }
+        if (next === FOLDER_ACCOUNT_INHERIT) {
+          clearProviderAccountSelection(provider, project);
+          return;
+        }
+        selectProviderAccount(provider, project, next);
+      }}
+    />
   );
 }
 
@@ -4203,6 +4182,7 @@ function ProviderRow({
   onDefault,
   onModelChange,
   onPickerVisible,
+  account,
 }: {
   harness: HarnessId;
   selectedModel: string;
@@ -4213,6 +4193,8 @@ function ProviderRow({
   onDefault: (harness: HarnessId, model: string) => void;
   onModelChange: (harness: HarnessId, model: string) => void;
   onPickerVisible: (visible: boolean) => void;
+  /** Folder or global account picker, when the provider has 2+ accounts. */
+  account?: ReactNode;
 }) {
   const models = modelsFor(harness);
   const available = isHarnessAvailable(harness);
@@ -4244,6 +4226,7 @@ function ProviderRow({
           : harnessUnavailableHint(harness)
       }
     >
+      {account}
       {current ? (
         <Select
           label={`${HARNESS_TITLE[harness]} model`}

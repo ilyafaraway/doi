@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "MonoCode",
+  "productName": "doi",
   "version": "0.16.0",
   "identifier": "com.monocode.desktop",
   "build": {
@@ -50,9 +50,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": {
-      "macos/Assets.car": "Assets.car"
-    },
+    "resources": {},
     "macOS": {
       "entitlements": "Entitlements.plist",
       "signingIdentity": "-"
