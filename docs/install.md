@@ -1,5 +1,7 @@
 # Linux installation
 
+This fork is built from source. See the [README](../README.md). The steps below are the original author's packages, downloaded from their GitHub releases.
+
 Download the x86_64 `.deb`, `.rpm`, or AppImage from [GitHub Releases](https://github.com/hardbeat920/monocode/releases/latest). Install and sign in to at least one [supported provider](providers.md) before starting a session.
 
 ## Ubuntu / Debian packages
@@ -87,4 +89,4 @@ GDK_BACKEND=x11 ./MonoCode_*.AppImage
 
 Older AppImages that bundled Ubuntu-built libraries aborted with `Could not create default EGL display: EGL_BAD_PARAMETER`; current builds do not.
 
-Return to the [README](../README.md) for macOS and Windows downloads.
+This fork is built from source: [README](../README.md). The author's original install page is [UPSTREAM_README.md](UPSTREAM_README.md).
