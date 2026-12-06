@@ -2381,6 +2381,7 @@ function SidebarComponent({
         {contextsMode ? (
           <ContextHeaderButton
             context={projectContexts.active}
+            cwd={cwd}
             open={contextPickerOpen}
             onToggle={() => setContextPickerOpen((open) => !open)}
           />

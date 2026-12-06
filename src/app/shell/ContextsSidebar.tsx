@@ -100,23 +100,34 @@ export function contextEntryProject(
   );
 }
 
-/** The sidebar title: the active context's name; opens the context picker. */
+/** The sidebar title: the active context's name, and the open project's;
+ * opens the context picker. */
 export function ContextHeaderButton({
   context,
+  cwd,
   open,
   onToggle,
 }: {
   context?: ProjectContext;
+  cwd: string;
   open: boolean;
   onToggle: () => void;
 }) {
   const group = context?.group;
   const name = group?.name ?? "Projects";
+  const projectLabel = useProjectLabel(cwd);
+  const showProject = looksLikeProject(cwd) && cwd !== "~";
   return (
     <button
       type="button"
       aria-expanded={open}
-      aria-label={open ? "Close group picker" : `${name}: switch group`}
+      aria-label={
+        open
+          ? "Close group picker"
+          : showProject
+            ? `${name} / ${projectLabel}: switch group`
+            : `${name}: switch group`
+      }
       title={open ? "Back to sessions" : "Switch group"}
       data-tauri-drag-region="false"
       onClick={onToggle}
@@ -134,7 +145,17 @@ export function ContextHeaderButton({
           <Folder className="size-3.5 text-content/55" strokeWidth={1.75} />
         )}
       </span>
-      <span className="min-w-0 truncate">{name}</span>
+      <span className="min-w-0 truncate">
+        {showProject ? (
+          <>
+            <span className="text-content/50">{name}</span>
+            <span className="text-content/50"> / </span>
+            {projectLabel}
+          </>
+        ) : (
+          name
+        )}
+      </span>
       <ChevronDown
         className={`size-3.5 shrink-0 text-content/45 transition-transform ${open ? "rotate-180" : ""}`}
         strokeWidth={1.75}
