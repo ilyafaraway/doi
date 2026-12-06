@@ -59,6 +59,7 @@
 | Кнопка запущенных сессий | `src/features/notifications/ui/ResourcePressureNotice.tsx` | Серая иконка внизу вместо жёлтой плашки High usage, открывает список сессий. |
 | HTML как сайт, PDF как документ | `src-tauri/src/file_preview.rs`, `src/features/files/ui/WebFilePreview.tsx`, правки `doi fork` в `FileEditor.tsx`, `FilePane.tsx`, `filePreview.ts`, `tauri.conf.json` (`frame-src`) | В эксплорере `.html` открывается страницей (кнопка Source для кода), `.pdf` — встроенным просмотрщиком macOS. |
 | Вкладки по тредам | `src/features/workspace/model/threadTabs.ts`, пометки `doi fork` в `src/app/App.tsx`, `SettingsView.tsx`, `settings.ts` | Сверху только открытый тред и то, что из него открыто. Settings → General → Top tabs per thread. |
+| Токены Inbox в Keychain | `src-tauri/src/integration_secrets.rs`, пометки `doi fork` в `linear.rs`, `gitlab.rs`, `jira.rs`, `azure_devops.rs`, `lib.rs` | Ключи Linear, GitLab, Jira, Azure DevOps лежат в связке ключей macOS (`com.doi.desktop.integrations`), в файлах только адреса и почта. Старые файлы переносятся сами при запуске. |
 
 ## Текст для агента
 

@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -26,6 +26,8 @@ pub struct JiraStatus {
 struct JiraConfig {
     site: String,
     email: String,
+    // doi fork: the token lives in the keychain, never in the JSON file.
+    #[serde(default, skip_serializing)]
     token: String,
 }
 
@@ -892,13 +894,22 @@ fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 fn read_config(app: &AppHandle) -> Result<Option<JiraConfig>, String> {
     let path = config_path(app)?;
-    match fs::read_to_string(path) {
+    match fs::read_to_string(&path) {
         Ok(raw) => {
             let mut config: JiraConfig =
                 serde_json::from_str(&raw).map_err(|_| "Jira settings are invalid".to_string())?;
             config.site = normalize_jira_site(&config.site)?;
             config.email = config.email.trim().to_string();
-            config.token = config.token.trim().to_string();
+            // doi fork: move an old plaintext token to the keychain once.
+            config.token = match crate::integration_secrets::take_legacy_json_token(
+                crate::integration_secrets::JIRA,
+                &path,
+                &raw,
+            ) {
+                Some(token) => token,
+                None => crate::integration_secrets::read(crate::integration_secrets::JIRA)?
+                    .unwrap_or_default(),
+            };
             if config.token.is_empty() || config.email.is_empty() {
                 Ok(None)
             } else {
@@ -919,39 +930,24 @@ fn write_config(app: &AppHandle, config: &JiraConfig) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
+    // doi fork: secret to the keychain first, then the file without it.
+    crate::integration_secrets::write(crate::integration_secrets::JIRA, &config.token)?;
     let value = serde_json::to_string(config).map_err(|error| error.to_string())?;
-    write_secret_file(&path, &value)
+    crate::integration_secrets::write_private_file(&path, &value).map_err(|error| error.to_string())
+}
+
+pub(crate) fn migrate_legacy_secret(app: &AppHandle) {
+    let _ = read_config(app);
 }
 
 fn delete_config(app: &AppHandle) -> Result<(), String> {
     let path = config_path(app)?;
     match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.to_string()),
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
     }
-}
-
-fn write_secret_file(path: &Path, value: &str) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut file = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(|error| error.to_string())?;
-        file.write_all(value.as_bytes())
-            .map_err(|error| error.to_string())?;
-        Ok(())
-    }
-    #[cfg(not(unix))]
-    {
-        fs::write(path, value).map_err(|error| error.to_string())
-    }
+    crate::integration_secrets::delete(crate::integration_secrets::JIRA)
 }
 
 #[cfg(test)]

@@ -22,6 +22,7 @@ mod gitlab;
 mod harness;
 mod harness_updates;
 mod inbox_media;
+mod integration_secrets; // doi fork
 mod jira;
 mod jsonc;
 mod linear;
@@ -299,6 +300,7 @@ pub fn run() {
             mobile_access::init(app.handle())?;
             phone_remote::init(app.handle())?;
             reminders::init(app.handle());
+            integration_secrets::migrate_on_startup(app.handle()); // doi fork
             checkpoint::init(app.handle())?;
             menu::install(app.handle())?;
             #[cfg(target_os = "windows")]

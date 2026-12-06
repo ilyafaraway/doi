@@ -673,20 +673,17 @@ fn token_path(app: &AppHandle) -> Result<PathBuf, String> {
         .join("linear-token"))
 }
 
+// doi fork: the key lives in the keychain; `linear-token` is only read once
+// to move an old plaintext key there.
 fn read_token(app: &AppHandle) -> Result<Option<String>, String> {
-    let path = token_path(app)?;
-    match fs::read_to_string(&path) {
-        Ok(raw) => {
-            let token = raw.trim().to_string();
-            if token.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(token))
-            }
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.to_string()),
-    }
+    crate::integration_secrets::read_with_legacy_file(
+        crate::integration_secrets::LINEAR,
+        &token_path(app)?,
+    )
+}
+
+pub(crate) fn migrate_legacy_secret(app: &AppHandle) {
+    let _ = read_token(app);
 }
 
 fn require_token(app: &AppHandle) -> Result<String, String> {
@@ -694,41 +691,21 @@ fn require_token(app: &AppHandle) -> Result<String, String> {
 }
 
 fn write_token(app: &AppHandle, token: &str) -> Result<(), String> {
-    let path = token_path(app)?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    write_secret_file(&path, token)
+    crate::integration_secrets::write(crate::integration_secrets::LINEAR, token)?;
+    remove_legacy_file(app)
 }
 
 fn delete_token(app: &AppHandle) -> Result<(), String> {
+    remove_legacy_file(app)?;
+    crate::integration_secrets::delete(crate::integration_secrets::LINEAR)
+}
+
+fn remove_legacy_file(app: &AppHandle) -> Result<(), String> {
     let path = token_path(app)?;
     match fs::remove_file(&path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.to_string()),
-    }
-}
-
-fn write_secret_file(path: &std::path::Path, token: &str) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut file = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(|error| error.to_string())?;
-        file.write_all(token.as_bytes())
-            .map_err(|error| error.to_string())?;
-        Ok(())
-    }
-    #[cfg(not(unix))]
-    {
-        fs::write(path, token).map_err(|error| error.to_string())
     }
 }
 

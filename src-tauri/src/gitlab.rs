@@ -23,6 +23,8 @@ pub struct GitlabStatus {
 #[derive(Serialize, Deserialize, Clone)]
 struct GitlabConfig {
     url: String,
+    // doi fork: the token lives in the keychain, never in the JSON file.
+    #[serde(default, skip_serializing)]
     token: String,
 }
 
@@ -1064,12 +1066,21 @@ fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 fn read_config(app: &AppHandle) -> Result<Option<GitlabConfig>, String> {
     let path = config_path(app)?;
-    match fs::read_to_string(path) {
+    match fs::read_to_string(&path) {
         Ok(raw) => {
             let mut config: GitlabConfig = serde_json::from_str(&raw)
                 .map_err(|_| "GitLab settings are invalid".to_string())?;
             config.url = normalize_gitlab_url(&config.url)?;
-            config.token = config.token.trim().to_string();
+            // doi fork: move an old plaintext token to the keychain once.
+            config.token = match crate::integration_secrets::take_legacy_json_token(
+                crate::integration_secrets::GITLAB,
+                &path,
+                &raw,
+            ) {
+                Some(token) => token,
+                None => crate::integration_secrets::read(crate::integration_secrets::GITLAB)?
+                    .unwrap_or_default(),
+            };
             if config.token.is_empty() {
                 Ok(None)
             } else {
@@ -1090,39 +1101,24 @@ fn write_config(app: &AppHandle, config: &GitlabConfig) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
+    // doi fork: secret to the keychain first, then the file without it.
+    crate::integration_secrets::write(crate::integration_secrets::GITLAB, &config.token)?;
     let value = serde_json::to_string(config).map_err(|error| error.to_string())?;
-    write_secret_file(&path, &value)
+    crate::integration_secrets::write_private_file(&path, &value).map_err(|error| error.to_string())
+}
+
+pub(crate) fn migrate_legacy_secret(app: &AppHandle) {
+    let _ = read_config(app);
 }
 
 fn delete_config(app: &AppHandle) -> Result<(), String> {
     let path = config_path(app)?;
     match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.to_string()),
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
     }
-}
-
-fn write_secret_file(path: &Path, value: &str) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut file = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(|error| error.to_string())?;
-        file.write_all(value.as_bytes())
-            .map_err(|error| error.to_string())?;
-        Ok(())
-    }
-    #[cfg(not(unix))]
-    {
-        fs::write(path, value).map_err(|error| error.to_string())
-    }
+    crate::integration_secrets::delete(crate::integration_secrets::GITLAB)
 }
 
 fn expand_home(input: &str) -> PathBuf {
