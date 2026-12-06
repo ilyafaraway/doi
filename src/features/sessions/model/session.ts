@@ -453,6 +453,8 @@ export type Session = {
   quickLaunchAccepted?: boolean;
   /** Internal worker: displayed in its lead's panel rather than a workspace tab. */
   orchestrationLeadId?: string;
+  /** Session this one was manually split off from; nests under it in the sidebar. */
+  subThreadParentId?: string;
   /** Temporary Inbox conversation: shares the runtime, never saved as a session. */
   inboxAsk?: InboxAskContext;
   id: string;
@@ -697,6 +699,24 @@ export function newSessionLike(
     seed?.runtimeMode,
     seed?.modelSettings,
   );
+}
+
+/** New sub-thread split off from `parent`: same project, harness and model, nested under it in the sidebar. */
+export function newSubThreadSession(
+  parent: Pick<Session, "id" | "harness" | "cwd" | "model" | "runtimeMode"> & {
+    modelSettings?: Record<string, string>;
+  },
+): Session {
+  return {
+    ...newSession(
+      parent.harness,
+      parent.cwd,
+      parent.model,
+      parent.runtimeMode,
+      parent.modelSettings,
+    ),
+    subThreadParentId: parent.id,
+  };
 }
 
 /** First line of a prompt, truncated for the tab strip. */

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { groupStartedSessions, startedSessionCaller } from "./Sidebar";
+import {
+  groupStartedSessions,
+  groupSubThreads,
+  mergeStartedGroups,
+  startedSessionCaller,
+} from "./Sidebar";
 
 const rows = (...ids: string[]) => ids.map((id) => ({ id }));
 
@@ -49,5 +54,64 @@ describe("groupStartedSessions", () => {
     );
     expect(startedSessionCaller("app-mono-1-task", ids)).toBeUndefined();
     expect(startedSessionCaller("plain", ids)).toBeUndefined();
+  });
+});
+
+const withParents = (
+  ...entries: [id: string, parentId?: string][]
+) =>
+  entries.map(([id, subThreadParentId]) => ({ id, subThreadParentId }));
+
+describe("groupSubThreads", () => {
+  it("nests a session split off from another under it", () => {
+    const { byParent, childIds } = groupSubThreads(
+      withParents(["parent", undefined], ["child", "parent"], ["other"]),
+    );
+    expect(byParent.get("parent")?.map((row) => row.id)).toEqual(["child"]);
+    expect([...childIds]).toEqual(["child"]);
+  });
+
+  it("leaves a sub-thread whose parent is not listed where it is", () => {
+    const { byParent, childIds } = groupSubThreads(
+      withParents(["child", "missing-parent"]),
+    );
+    expect(byParent.size).toBe(0);
+    expect(childIds.size).toBe(0);
+  });
+
+  it("ignores a session that names itself as its own parent", () => {
+    const { byParent, childIds } = groupSubThreads(
+      withParents(["loop", "loop"]),
+    );
+    expect(byParent.size).toBe(0);
+    expect(childIds.size).toBe(0);
+  });
+});
+
+describe("mergeStartedGroups", () => {
+  it("combines an operator's launches with a session's sub-threads under the same parent", () => {
+    const operator = groupStartedSessions(
+      rows("lead", "app-lead-task"),
+    );
+    const subThreads = groupSubThreads(
+      withParents(["lead", undefined], ["split", "lead"]),
+    );
+    const merged = mergeStartedGroups(operator, subThreads);
+    expect(merged.byParent.get("lead")?.map((row) => row.id)).toEqual([
+      "app-lead-task",
+      "split",
+    ]);
+    expect([...merged.childIds].sort()).toEqual(["app-lead-task", "split"]);
+  });
+
+  it("returns the non-empty side untouched when the other has nothing", () => {
+    const subThreads = groupSubThreads(
+      withParents(["lead", undefined], ["split", "lead"]),
+    );
+    const merged = mergeStartedGroups(
+      { byParent: new Map(), childIds: new Set() },
+      subThreads,
+    );
+    expect(merged).toBe(subThreads);
   });
 });

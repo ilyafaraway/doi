@@ -193,6 +193,9 @@ pub struct SessionUpsert {
     pub linked_work_item: Option<Value>,
     #[serde(default)]
     pub automation_id: Option<String>,
+    /// Session this one was manually split off from, to nest under it in the sidebar.
+    #[serde(default)]
+    pub sub_thread_parent_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -234,6 +237,8 @@ pub struct SessionSummary {
     pub linked_work_item: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub automation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub_thread_parent_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -273,6 +278,8 @@ pub struct SessionRecord {
     pub linked_work_item: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub automation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub_thread_parent_id: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -299,6 +306,11 @@ pub fn session_upsert(
     if let Some(automation_id) = &session.automation_id {
         if !automation_id.is_empty() {
             validate_id(automation_id, "automation")?;
+        }
+    }
+    if let Some(sub_thread_parent_id) = &session.sub_thread_parent_id {
+        if !sub_thread_parent_id.is_empty() {
+            validate_id(sub_thread_parent_id, "sub-thread parent")?;
         }
     }
     if !session.model_settings.is_object() {
@@ -862,6 +874,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         ("worktree_removed", "INTEGER NOT NULL DEFAULT 0"),
         ("is_draft", "INTEGER NOT NULL DEFAULT 0"),
         ("automation_id", "TEXT"),
+        ("sub_thread_parent_id", "TEXT"),
         ("queued_messages_json", "TEXT NOT NULL DEFAULT '[]'"),
         ("queue_status", "TEXT"),
         ("sidebar_hidden", "INTEGER NOT NULL DEFAULT 0"),
@@ -1236,6 +1249,11 @@ pub(crate) fn upsert_session(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty());
+    let sub_thread_parent_id = session
+        .sub_thread_parent_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
     let provider_session_id = session
         .provider_session_id
         .as_ref()
@@ -1304,8 +1322,9 @@ pub(crate) fn upsert_session(
            provider_session_id, blocks_json, created_at, updated_at, branch,
            context_used, context_window, worktree_cwd, has_user_message,
            linked_work_item_json, provider_account_id, worktree_removed, is_draft,
-           automation_id, queued_messages_json, queue_status, sidebar_hidden
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
+           automation_id, queued_messages_json, queue_status, sidebar_hidden,
+           sub_thread_parent_id
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
          ON CONFLICT(id) DO UPDATE SET
            cwd = excluded.cwd,
            harness = excluded.harness,
@@ -1328,7 +1347,8 @@ pub(crate) fn upsert_session(
            automation_id = excluded.automation_id,
            queued_messages_json = excluded.queued_messages_json,
            queue_status = excluded.queue_status,
-           sidebar_hidden = excluded.sidebar_hidden",
+           sidebar_hidden = excluded.sidebar_hidden,
+           sub_thread_parent_id = excluded.sub_thread_parent_id",
         params![
             session.id,
             session.cwd,
@@ -1354,6 +1374,7 @@ pub(crate) fn upsert_session(
             queued_messages_json,
             session.queue_status,
             i64::from(session.sidebar_hidden),
+            sub_thread_parent_id,
         ],
     )?;
 
@@ -1382,6 +1403,7 @@ pub(crate) fn upsert_session(
         draft: is_draft,
         linked_work_item: session.linked_work_item.clone(),
         automation_id: automation_id.map(str::to_owned),
+        sub_thread_parent_id: sub_thread_parent_id.map(str::to_owned),
     })
 }
 
@@ -1729,7 +1751,7 @@ fn list_by_project(conn: &Connection, cwd: &str) -> rusqlite::Result<Vec<Session
                 created_at, updated_at, branch, archived, pinned,
                 linked_work_item_json,
                 (SELECT summary FROM orchestration_sidebar WHERE lead_id = sessions.id), worktree_cwd,
-                worktree_removed, is_draft, automation_id, sidebar_hidden
+                worktree_removed, is_draft, automation_id, sidebar_hidden, sub_thread_parent_id
          FROM sessions
          WHERE cwd = ?1
            AND has_user_message = 1
@@ -1770,6 +1792,7 @@ fn list_by_project(conn: &Connection, cwd: &str) -> rusqlite::Result<Vec<Session
             draft: row.get::<_, i64>(16)? != 0,
             linked_work_item,
             automation_id: nonempty(row.get(17)?),
+            sub_thread_parent_id: nonempty(row.get(19)?),
         })
     })?;
     rows.collect()
@@ -1781,7 +1804,7 @@ fn list_linked(conn: &Connection) -> rusqlite::Result<Vec<SessionSummary>> {
                 created_at, updated_at, branch, archived, pinned,
                 linked_work_item_json,
                 (SELECT summary FROM orchestration_sidebar WHERE lead_id = sessions.id), worktree_cwd,
-                worktree_removed, is_draft, automation_id, sidebar_hidden
+                worktree_removed, is_draft, automation_id, sidebar_hidden, sub_thread_parent_id
          FROM sessions
          WHERE has_user_message = 1
            AND linked_work_item_json IS NOT NULL
@@ -1816,6 +1839,7 @@ fn list_linked(conn: &Connection) -> rusqlite::Result<Vec<SessionSummary>> {
             draft: row.get::<_, i64>(16)? != 0,
             linked_work_item: optional_json(row.get(12)?),
             automation_id: nonempty(row.get(17)?),
+            sub_thread_parent_id: nonempty(row.get(19)?),
         })
     })?;
     rows.collect()
@@ -2017,7 +2041,8 @@ fn get_session_record(
                 provider_session_id, {blocks}, created_at, updated_at,
                 context_used, context_window, branch, worktree_cwd,
                 linked_work_item_json, provider_account_id, worktree_removed,
-                automation_id, queued_messages_json, queue_status, sidebar_hidden
+                automation_id, queued_messages_json, queue_status, sidebar_hidden,
+                sub_thread_parent_id
          FROM sessions
          WHERE id = ?1 AND inbox_ask IS NULL"
         ),
@@ -2067,6 +2092,7 @@ fn get_session_record(
                 linked_work_item: optional_json(row.get(15)?),
                 provider_account_id: row.get(16)?,
                 automation_id: nonempty(row.get(18)?),
+                sub_thread_parent_id: nonempty(row.get(22)?),
                 created_at: row.get(9)?,
                 updated_at: row.get(10)?,
             })
@@ -2393,6 +2419,7 @@ mod tests {
             worktree_removed: false,
             linked_work_item: None,
             automation_id: None,
+            sub_thread_parent_id: None,
         }
     }
 
@@ -2821,6 +2848,23 @@ mod tests {
         assert_eq!(listed[0].automation_id.as_deref(), Some("automation-id"));
         let stored = get_session(&conn, "s1").unwrap().unwrap();
         assert_eq!(stored.automation_id.as_deref(), Some("automation-id"));
+    }
+
+    #[test]
+    fn sub_thread_parent_id_round_trips() {
+        let store = SessionStore::open_in_memory().unwrap();
+        let conn = store.conn.lock().unwrap();
+        upsert_session(&conn, &sample("parent", "/tmp/a", "Product Designer")).unwrap();
+        let mut row = sample("child", "/tmp/a", "Fintech");
+        row.sub_thread_parent_id = Some("parent".into());
+
+        let summary = upsert_session(&conn, &row).unwrap();
+        assert_eq!(summary.sub_thread_parent_id.as_deref(), Some("parent"));
+        let listed = list_by_project(&conn, "/tmp/a").unwrap();
+        let child = listed.iter().find(|s| s.id == "child").unwrap();
+        assert_eq!(child.sub_thread_parent_id.as_deref(), Some("parent"));
+        let stored = get_session(&conn, "child").unwrap().unwrap();
+        assert_eq!(stored.sub_thread_parent_id.as_deref(), Some("parent"));
     }
 
     #[test]

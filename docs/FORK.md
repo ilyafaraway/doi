@@ -64,6 +64,7 @@
 | Вкладки по тредам | `src/features/workspace/model/threadTabs.ts`, пометки `doi fork` в `src/app/App.tsx`, `SettingsView.tsx`, `settings.ts` | Сверху только открытый тред и то, что из него открыто. Settings → General → Top tabs per thread. |
 | Токены Inbox в Keychain | `src-tauri/src/integration_secrets.rs`, пометки `doi fork` в `linear.rs`, `gitlab.rs`, `jira.rs`, `azure_devops.rs`, `lib.rs` | Ключи Linear, GitLab, Jira, Azure DevOps лежат в связке ключей macOS (`com.doi.desktop.integrations`), в файлах только адреса и почта. Старые файлы переносятся сами при запуске. |
 | Один список агентов и аккаунтов | `src/features/settings/ui/SettingsView.tsx` (`ProviderAccountsSettings`, `ProvidersPage`, пометки `doi fork`), `src/features/settings/model/settings.ts` | Settings → Providers: одна карточка на агента (модель, показ в списке, аккаунты внутри). Неустановленные спрятаны под «Show N more». Нет «Use by default» и переключателя Global/проект. |
+| Суб-треды | `src/features/sessions/model/session.ts` (`subThreadParentId`, `newSubThreadSession`), `src/features/sessions/data/sessionStore.ts`, `src-tauri/src/session_store.rs`, пометки в `src/app/shell/Sidebar.tsx` (`groupSubThreads`, `mergeStartedGroups`), `src/app/App.tsx` (`onCreateSubThread`) | Пункт меню треда «Split into sub-thread»: создаёт дочерний тред того же проекта/агента, он виден в сайдбаре с отступом под родителем и архивируется отдельно. |
 
 ## Текст для агента
 

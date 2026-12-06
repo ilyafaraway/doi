@@ -344,6 +344,7 @@ type Props = {
   onCancelReminders?: (sessionIds: readonly string[]) => void;
   onDeleteSession?: (sessionId: string) => void;
   onDeleteSessions?: (sessionIds: readonly string[]) => void;
+  onCreateSubThread?: (sessionId: string) => void;
   onOpenFile: OpenFileFn;
   onOpenTerminal?: (cwd: string) => void;
   onFileMoved?: (from: string, to: string) => void;
@@ -458,6 +459,7 @@ function SidebarComponent({
   onCancelReminders,
   onDeleteSession: onDeleteLocalSession,
   onDeleteSessions: onDeleteLocalSessions,
+  onCreateSubThread,
   onOpenFile,
   onOpenTerminal,
   onFileMoved,
@@ -833,9 +835,13 @@ function SidebarComponent({
   ].sort(compareSessionSummaries);
   // The inset list hangs the sessions an /operator thread started under it,
   // like an orchestrator's agents, rather than listing them on their own.
-  const startedSessions = inset
+  const operatorStarted = inset
     ? groupStartedSessions(visibleSessions)
     : NO_STARTED_SESSIONS;
+  // Sessions manually split off from another nest under it everywhere, not
+  // only in the inset layout.
+  const subThreads = groupSubThreads(visibleSessions);
+  const startedSessions = mergeStartedGroups(operatorStarted, subThreads);
   // Launches the sidebar has already shown for this project. Anything newer
   // grows in under its caller; what is there when a project opens does not.
   const knownStarted = useRef<{ cwd: string; ids: Set<string> } | null>(null);
@@ -1563,6 +1569,16 @@ function SidebarComponent({
       disabled: !onSetReminders,
       submenu: sessionReminderPresets(),
     },
+    ...(!multipleMenuSessions && onCreateSubThread
+      ? [
+          { kind: "sep" as const },
+          {
+            kind: "item" as const,
+            id: "sub-thread",
+            label: "Split into sub-thread",
+          },
+        ]
+      : []),
     { kind: "sep" as const },
     { kind: "item" as const, id: "folder-new", label: "New folder" },
     ...(sessionFolders.length > 0 ? [{ kind: "sep" as const }] : []),
@@ -1696,6 +1712,10 @@ function SidebarComponent({
     }
     if (id === "link-work-item") {
       setLinkingSession(menuSessions[0] ?? null);
+      return;
+    }
+    if (id === "sub-thread") {
+      onCreateSubThread?.(sessionId);
       return;
     }
     if (id === "folder-new") {
@@ -1905,8 +1925,15 @@ function SidebarComponent({
       id === highlightedSessionId ||
       selectedSessionIds.has(id) ||
       listedBusySessionIds.has(id);
+    // A sub-thread was split off on purpose, so it stays visible until its
+    // own archive, not just while it is active.
+    const hasSubThread = started.some(
+      (child) => child.subThreadParentId === session.id,
+    );
     const open =
-      inPlay(session.id) || started.some((child) => inPlay(child.id));
+      hasSubThread ||
+      inPlay(session.id) ||
+      started.some((child) => inPlay(child.id));
     const card = renderSessionRow(session, compact, {
       startedCount: started.length,
       startedOpen: open,
@@ -4309,6 +4336,45 @@ export function groupStartedSessions<T extends { id: string }>(
     else byParent.set(root, [session]);
   }
   return { byParent, childIds };
+}
+
+/**
+ * Sessions manually split off from another one ("Split into sub-thread")
+ * nest under their parent the same way an operator's launches do, but by an
+ * explicit `subThreadParentId` rather than a naming convention, and in every
+ * sidebar layout, not only the inset one.
+ */
+export function groupSubThreads<
+  T extends { id: string; subThreadParentId?: string },
+>(
+  sessions: readonly T[],
+): { byParent: ReadonlyMap<string, T[]>; childIds: ReadonlySet<string> } {
+  const ids = new Set(sessions.map((session) => session.id));
+  const byParent = new Map<string, T[]>();
+  const childIds = new Set<string>();
+  for (const session of sessions) {
+    const parentId = session.subThreadParentId;
+    if (!parentId || !ids.has(parentId) || parentId === session.id) continue;
+    childIds.add(session.id);
+    const list = byParent.get(parentId);
+    if (list) list.push(session);
+    else byParent.set(parentId, [session]);
+  }
+  return { byParent, childIds };
+}
+
+export function mergeStartedGroups<T>(
+  a: { byParent: ReadonlyMap<string, T[]>; childIds: ReadonlySet<string> },
+  b: { byParent: ReadonlyMap<string, T[]>; childIds: ReadonlySet<string> },
+): { byParent: ReadonlyMap<string, T[]>; childIds: ReadonlySet<string> } {
+  if (b.childIds.size === 0) return a;
+  if (a.childIds.size === 0) return b;
+  const byParent = new Map(a.byParent);
+  for (const [parent, list] of b.byParent) {
+    const existing = byParent.get(parent);
+    byParent.set(parent, existing ? [...existing, ...list] : list);
+  }
+  return { byParent, childIds: new Set([...a.childIds, ...b.childIds]) };
 }
 
 /** A quiet heading over a group in the inset sidebar, actions at its end. */

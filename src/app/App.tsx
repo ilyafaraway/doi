@@ -527,6 +527,7 @@ import {
   sessionNeedsInput,
   newDefaultSession,
   newSession,
+  newSubThreadSession,
   retargetSessionToProject,
   removeSessionDraft,
   sessionDisplayTitle,
@@ -12219,6 +12220,25 @@ function Workspace({
     sidebarHistoryRows,
     sameSessionSummaries,
   );
+  const onCreateSubThread = useCallback(
+    (sessionId: string) => {
+      const parent = sidebarHistory.find(
+        (session) => session.id === sessionId,
+      );
+      if (!parent) return;
+      setSearchViewOpen(false);
+      setInboxViewOpen(false);
+      setNotesViewOpen(false);
+      setAutomationsViewOpen(false);
+      const session = newSubThreadSession(parent);
+      const tab = newTab(session.id);
+      setSessions((prev) => [...prev, session]);
+      appendTab(tab, parent.cwd);
+      setActiveTabId(tab.id);
+      setComposerFocused(true);
+    },
+    [appendTab, sidebarHistory],
+  );
   const {
     unseen: inboxUnseen,
     linkedSessionUpdateIds,
@@ -14246,6 +14266,7 @@ function Workspace({
       onPinSession={onPinHistorySession}
       onPinSessions={onPinHistorySessions}
       onSetSessionLinkedWorkItem={onSetHistorySessionLinkedWorkItem}
+      onCreateSubThread={onCreateSubThread}
       reminders={sessionReminders.reminders}
       onSetReminders={sessionReminders.schedule}
       onCancelReminders={sessionReminders.cancel}

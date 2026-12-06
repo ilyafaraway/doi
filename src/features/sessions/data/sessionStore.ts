@@ -76,6 +76,7 @@ export type SessionSummary = {
   draft?: boolean;
   linkedWorkItem?: LinkedWorkItem;
   automationId?: string;
+  subThreadParentId?: string;
 };
 
 type SessionRecord = {
@@ -101,6 +102,7 @@ type SessionRecord = {
   worktreeRemoved?: boolean;
   linkedWorkItem?: LinkedWorkItem | null;
   automationId?: string | null;
+  subThreadParentId?: string | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -126,6 +128,7 @@ type SessionUpsertPayload = {
   worktreeRemoved?: boolean;
   linkedWorkItem?: LinkedWorkItem;
   automationId?: string;
+  subThreadParentId?: string;
 };
 
 /** Only real chats belong in project history — blank tabs stay ephemeral. */
@@ -185,6 +188,9 @@ function persistableMeta(
     ...(linkedWorkItem ? { linkedWorkItem } : {}),
     ...(session.automationId && isPersistableId(session.automationId)
       ? { automationId: session.automationId }
+      : {}),
+    ...(session.subThreadParentId && isPersistableId(session.subThreadParentId)
+      ? { subThreadParentId: session.subThreadParentId }
       : {}),
   };
 }
@@ -1475,6 +1481,10 @@ function normalizeSummary(summary: SessionSummary): SessionSummary {
     isPersistableId(summary.automationId)
       ? { automationId: summary.automationId }
       : {}),
+    ...(typeof summary.subThreadParentId === "string" &&
+    isPersistableId(summary.subThreadParentId)
+      ? { subThreadParentId: summary.subThreadParentId }
+      : {}),
   };
 }
 
@@ -1523,6 +1533,9 @@ function recordToSession(record: SessionRecord): Session {
     ...(linkedWorkItem ? { linkedWorkItem } : {}),
     ...(record.automationId && isPersistableId(record.automationId)
       ? { automationId: record.automationId }
+      : {}),
+    ...(record.subThreadParentId && isPersistableId(record.subThreadParentId)
+      ? { subThreadParentId: record.subThreadParentId }
       : {}),
     ...(contextFromRecord(record) ?? {}),
   };
