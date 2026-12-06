@@ -17,7 +17,7 @@
 - Репозиторий: `ilyafaraway/doi`, приватный, на GitHub не считается форком. Старого `ilyafaraway/monocode` больше нет.
 - Репозиторий автора (`hardbeat920/monocode`) только для чтения: туда ничего не пушим и там ничего не открываем. Remote `upstream` локально может не быть, команды для его добавления есть в `docs/FORK.md`.
 - Приложение ставится в `/Applications/doi.app`.
-- Данные приложения: `~/Library/Application Support/com.doi.desktop` (чаты, привязки аккаунтов к папкам, моносы). Старая папка `com.monocode.desktop` осталась резервной копией, при первом запуске doi копирует её в новую (`src-tauri/src/bundle_migration.rs`).
+- Данные приложения: `~/Library/Application Support/com.doi.desktop` (чаты, привязки аккаунтов к папкам, моносы). Старая папка `com.monocode.desktop` удалена 2026-12-06 (переложена в Корзину). Код переезда остался в `src-tauri/src/bundle_migration.rs`. Вход Claude в Keychain привязан к пути папки аккаунта: при переименовании папки данных входы надо переносить.
 
 ## Устройство кода
 
