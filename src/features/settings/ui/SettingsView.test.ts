@@ -101,6 +101,14 @@ async function render(
   );
 }
 
+// doi fork: agents that are not installed sit behind "Show N more".
+async function showMoreAgents() {
+  const more = Array.from(
+    container.querySelectorAll<HTMLButtonElement>("button"),
+  ).find((button) => /^Show \d+ more/.test(button.textContent?.trim() ?? ""));
+  if (more) await act(async () => more.click());
+}
+
 function renderedSettingIds(): string[] {
   return Array.from(
     container.querySelectorAll<HTMLElement>("[data-setting-id]"),
@@ -166,6 +174,7 @@ describe("settings pages", () => {
       return undefined;
     });
     await render("providers");
+    await showMoreAgents();
 
     const emails = container.querySelectorAll<HTMLButtonElement>(
       '[aria-label="Reveal email"]',
@@ -187,6 +196,7 @@ describe("settings pages", () => {
     await act(async () => emails[0].click());
     await render("general");
     await render("providers");
+    await showMoreAgents();
     expect(container.querySelector('[aria-label="Hide email"]')).toBeNull();
     expect(
       container.querySelectorAll('[aria-label="Reveal email"]'),
@@ -505,6 +515,7 @@ describe("settings pages", () => {
       return undefined;
     });
     await render("providers");
+    await showMoreAgents();
 
     const details = container.querySelector<HTMLButtonElement>(
       '[aria-label="Show Codex CLI details"]',
@@ -623,6 +634,7 @@ describe("settings pages", () => {
       return undefined;
     });
     await render("providers");
+    await showMoreAgents();
     await act(async () =>
       container
         .querySelector<HTMLButtonElement>(
@@ -857,6 +869,7 @@ describe("settings pages", () => {
 
   it("shows path details for every Agent CLI", async () => {
     await render("providers");
+    await showMoreAgents();
     expect(
       vi.mocked(invoke).mock.calls.some(([command]) => command === "harness_exec"),
     ).toBe(false);
@@ -871,6 +884,7 @@ describe("settings pages", () => {
 
   it("returns focus to the CLI trigger when the details popover closes", async () => {
     await render("providers");
+    await showMoreAgents();
     const trigger = container.querySelector<HTMLButtonElement>(
       '[aria-label="Show Codex CLI details"]',
     )!;
@@ -892,6 +906,7 @@ describe("settings pages", () => {
       return undefined;
     });
     await render("providers");
+    await showMoreAgents();
     await act(async () =>
       container
         .querySelector<HTMLButtonElement>(
@@ -1180,58 +1195,52 @@ describe("settings search", () => {
   });
 });
 
-describe("providers scope inheritance", () => {
-  async function selectScope(label: string) {
-    const trigger = container.querySelector<HTMLButtonElement>(
-      '[aria-label^="Provider defaults scope"]',
-    )!;
-    await act(async () => trigger.click());
-    const option = Array.from(
-      document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-    ).find((node) => node.textContent?.trim() === label);
-    expect(option).toBeTruthy();
-    await act(async () => option!.click());
-  }
-
-  it("inherits the global default provider and picker visibility in project scope", async () => {
-    localStorage.setItem(
-      "monocode.lastModel",
-      JSON.stringify({ harness: "claude", model: "claude:opus-5" }),
-    );
+describe("agents and accounts", () => {
+  // doi fork: one card per agent, accounts inside, no global default and no
+  // Global/project scope switch.
+  it("lists installed agents and hides the rest behind Show more", async () => {
     localStorage.setItem(
       "monocode.hiddenPickerProviders",
       JSON.stringify(["cursor"]),
     );
     await render("providers");
 
-    await selectScope("repo");
-
-    // A project with no overrides shows the inherited global default provider.
-    const claudeRow = container
-      .querySelector('[aria-label^="Claude Code model"]')!
-      .closest(".settings-row")!;
-    const claudeDefault = Array.from(
-      claudeRow.querySelectorAll<HTMLButtonElement>("button"),
-    ).find((node) => node.textContent?.trim() === "Default");
-    expect(claudeDefault).toBeTruthy();
-
-    // Picker visibility also inherits the global setting.
+    const card = container.querySelector('[data-setting-id="provider-accounts"]')!;
+    expect(card.textContent).toContain("Claude Code");
+    expect(card.textContent).toContain("Cursor");
+    const codexDetails = '[aria-label="Show Codex CLI details"]';
+    expect(card.querySelector(codexDetails)).toBeNull();
+    expect(card.textContent).not.toContain("Use by default");
     expect(
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Show Claude Code in the model picker"]',
-        )!
-        .getAttribute("aria-checked"),
-    ).toBe("true");
+      container.querySelector('[aria-label^="Provider defaults scope"]'),
+    ).toBeNull();
+    // Claude's accounts sit inside its card, with no separate account picker.
+    expect(card.textContent).toContain("Add account");
+    expect(
+      card.querySelector('[aria-label^="Claude Code account:"]'),
+    ).toBeNull();
+
     const cursorToggle = container.querySelector<HTMLButtonElement>(
       '[aria-label="Show Cursor in the model picker"]',
     )!;
     expect(cursorToggle.getAttribute("aria-checked")).toBe("false");
-    // Global precedence: the project toggle cannot turn a globally hidden
-    // provider back on, so it is locked and explained.
-    expect(cursorToggle.hasAttribute("disabled")).toBe(true);
-    expect(cursorToggle.closest(".settings-row")?.textContent).toContain(
-      "Hidden globally",
-    );
+    await act(async () => cursorToggle.click());
+    expect(
+      JSON.parse(localStorage.getItem("monocode.hiddenPickerProviders") ?? "[]"),
+    ).not.toContain("cursor");
+
+    await showMoreAgents();
+    expect(card.querySelector(codexDetails)).not.toBeNull();
+    expect(card.textContent).toContain("Hide agents that are not installed");
+  });
+
+  it("shows an agent with added accounts even when its CLI is missing", async () => {
+    saveProviderAccount({ id: "account-work", provider: "codex", label: "Work" });
+    await render("providers");
+    const card = container.querySelector('[data-setting-id="provider-accounts"]')!;
+    expect(
+      card.querySelector('[aria-label="Show Codex CLI details"]'),
+    ).not.toBeNull();
+    expect(card.textContent).toContain("Work");
   });
 });

@@ -453,19 +453,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     label: "Empty session games",
     keywords: "pacman snake arcade grid fun",
   },
-  {
-    id: "agent-clis",
-    section: "providers",
-    label: "Agent CLIs",
-    keywords:
-      "codex opencode cursor grok pi omp fx hermes antigravity devin binary path",
-  },
+  // doi fork: Agent CLIs and Accounts are one card list now.
   {
     id: "provider-accounts",
     section: "providers",
-    label: "Provider accounts",
+    label: "Agents and accounts",
     keywords:
-      "account sign in login rename remove delete credentials profile usage limit quota exhausted",
+      "agent cli claude codex opencode cursor grok pi omp fx hermes antigravity devin binary path install model picker account sign in login rename remove delete credentials profile usage limit quota exhausted",
   },
   {
     id: "show-remaining-usage",

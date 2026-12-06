@@ -50,7 +50,7 @@
 | Синхронизация с автором | `.github/workflows/sync-upstream.yml`, `scripts/sync-upstream.sh` | Раз в неделю на GitHub, не на Mac. Сейчас выключена вместе с Actions. |
 | Имя и иконка doi | `src-tauri/tauri.conf.json`, `src-tauri/Info.plist`, `src-tauri/icons/` | Своё название и иконка в Dock. Каталог `Assets.car` автора отключён. |
 | Облачная сборка | `.github/workflows/doi-build.yml`, `scripts/doi-cloud-build.sh` | Собирает doi.app на Маке GitHub по кнопке «Газ». Остальные workflow выключены поштучно. |
-| Аккаунт в строке провайдера | `src/features/settings/ui/SettingsView.tsx` (`FolderAccountSelect`) | Выбор личного или рабочего аккаунта прямо в Settings → Agent CLIs. |
+| Аккаунт в строке провайдера | `src/features/settings/ui/SettingsView.tsx` (`FolderAccountSelect`) | Выбор личного или рабочего аккаунта на группу или проект в Settings → Providers → Project accounts. |
 | Аккаунт на группу проектов | `src/features/providers/model/providerAccounts.ts`, `src/features/projects/ui/groupProviderMenu.ts`, `src/features/projects/ui/folderProviderMenu.ts`, `src/app/shell/useProjectMenu.tsx`, `src/features/settings/ui/SettingsView.tsx` | Группе можно назначить аккаунт (правой кнопкой по группе, или в Settings → Providers → Project accounts, где видны сразу все группы и проекты). Новый проект без своего выбора наследует его, а не глобальный дефолт. |
 | Без глобального дефолта | `src/features/providers/model/providerAccounts.ts`, `src/features/sessions/model/projectProviders.ts`, `src/features/projects/ui/groupProviderMenu.ts`, `src/features/projects/ui/folderProviderMenu.ts`, `src/app/App.tsx` (`doi fork`) | Агент и аккаунт выбираются на группу/проект, в списке только установленные агенты. Проект без выбора не запускает чат. Глобальный аккаунт остался только для `~` (моносы). |
 | Свой идентификатор | `src-tauri/tauri.conf.json`, `src-tauri/src/bundle_migration.rs`, `DEV_BUNDLE_ID` в `src-tauri/src/macos.rs` | `com.doi.desktop` вместо `com.monocode.desktop`. При первом запуске копирует старые данные. |
@@ -60,6 +60,7 @@
 | HTML как сайт, PDF как документ | `src-tauri/src/file_preview.rs`, `src/features/files/ui/WebFilePreview.tsx`, правки `doi fork` в `FileEditor.tsx`, `FilePane.tsx`, `filePreview.ts`, `tauri.conf.json` (`frame-src`) | В эксплорере `.html` открывается страницей (кнопка Source для кода), `.pdf` — встроенным просмотрщиком macOS. |
 | Вкладки по тредам | `src/features/workspace/model/threadTabs.ts`, пометки `doi fork` в `src/app/App.tsx`, `SettingsView.tsx`, `settings.ts` | Сверху только открытый тред и то, что из него открыто. Settings → General → Top tabs per thread. |
 | Токены Inbox в Keychain | `src-tauri/src/integration_secrets.rs`, пометки `doi fork` в `linear.rs`, `gitlab.rs`, `jira.rs`, `azure_devops.rs`, `lib.rs` | Ключи Linear, GitLab, Jira, Azure DevOps лежат в связке ключей macOS (`com.doi.desktop.integrations`), в файлах только адреса и почта. Старые файлы переносятся сами при запуске. |
+| Один список агентов и аккаунтов | `src/features/settings/ui/SettingsView.tsx` (`ProviderAccountsSettings`, `ProvidersPage`, пометки `doi fork`), `src/features/settings/model/settings.ts` | Settings → Providers: одна карточка на агента (модель, показ в списке, аккаунты внутри). Неустановленные спрятаны под «Show N more». Нет «Use by default» и переключателя Global/проект. |
 
 ## Текст для агента
 

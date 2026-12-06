@@ -21,7 +21,6 @@ import {
   ChevronDown,
   ExternalLink,
   FolderOpen,
-  Globe,
   ImagePlus,
   Loader,
   Pencil,
@@ -205,7 +204,6 @@ import {
 import { loginHarness } from "../../../integrations/harness/core/auth";
 import {
   defaultModelId,
-  firstEnabledHarness,
   getModelSnapshot,
   hasLiveCatalog,
   loadDefaultModels,
@@ -219,7 +217,6 @@ import {
   subscribeModels,
 } from "../../sessions/model/models";
 import {
-  pathKey,
   prettyCwd,
   projectKey,
   projectName,
@@ -247,14 +244,6 @@ import {
   type HarnessId,
 } from "../../sessions/model/session";
 import {
-  loadProjectProviderSettings,
-  projectProvidersRevision,
-  setProjectDefaultModel,
-  setProjectDefaultProvider,
-  setProjectProviderHidden,
-  subscribeProjectProviders,
-} from "../../sessions/model/projectProviders";
-import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   FOLDER_ACCOUNT_INHERIT,
   GLOBAL_PROVIDER_ACCOUNT_SCOPE,
@@ -277,6 +266,7 @@ import {
   selectProviderAccount,
   subscribeProviderAccounts,
   supportsAccountProfiles,
+  supportsProviderAccounts,
   type ProviderAccount,
   type ProviderAccountProvider,
 } from "../../providers/model/providerAccounts";
@@ -346,17 +336,9 @@ import {
   type LinearTeam,
 } from "../../inbox/model/linear";
 import {
-  loadTabGroupColors,
-  loadTabGroupCustomColors,
   loadTabGroupLabels,
-  loadTabGroupMascots,
-  resolveTabGroupColor,
   resolveTabGroupLabel,
-  resolveTabGroupLogo,
-  resolveTabGroupMascot,
 } from "../../workspace/model/tabGroups";
-import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
-import { ProjectLogoIcon } from "../../projects/ui/ProjectLogoIcon";
 import { ProjectMascot } from "../../projects/ui/ProjectMascot";
 import { PixelMascot } from "../../projects/ui/PixelMascot";
 import {
@@ -3070,8 +3052,6 @@ function KeybindingsPage() {
   );
 }
 
-const GLOBAL_PROVIDER_SCOPE = "global";
-
 function binaryInspectionError(
   provider: ConfigurableBinaryProvider,
   inspection: HarnessBinaryInspection,
@@ -3410,7 +3390,6 @@ function ProviderBinaryControl({
 }
 
 function ProvidersPage({
-  cwd,
   recents,
 }: {
   cwd?: string;
@@ -3422,70 +3401,22 @@ function ProvidersPage({
     getHarnessAvailabilitySnapshot,
     getHarnessAvailabilitySnapshot,
   );
-  const providersRevision = useSyncExternalStore(
-    subscribeProjectProviders,
-    projectProvidersRevision,
-    projectProvidersRevision,
-  );
-  void providersRevision;
   const [choice, setChoice] = useState(loadLastModelChoice);
   const [defaultModels, setDefaultModels] = useState(loadDefaultModels);
   const [claudeHooks, setClaudeHooks] = useState(loadClaudeHooks);
   const [idleAgentLimit, setIdleAgentLimit] =
     useState<IdleAgentLimit>(loadIdleAgentLimit);
-  const [scope, setScope] = useState<string>(GLOBAL_PROVIDER_SCOPE);
+  // doi fork: no Global/project scope switch and no "Use by default" here —
+  // the agent and account are chosen per group or project (sidebar menus and
+  // Project accounts below). Per-project model/hidden overrides stay in
+  // projectProviders.ts and keep applying; this page edits the global ones.
   const [hiddenGlobally, setHiddenGlobally] = useState(
     loadHiddenPickerProviders,
   );
 
-  const scopeOptions = useMemo(() => {
-    const options: { value: string; label: string; icon?: ReactNode }[] = [
-      {
-        value: GLOBAL_PROVIDER_SCOPE,
-        label: "Global",
-        icon: (
-          <Globe
-            className="size-3.5 shrink-0 text-content/60"
-            strokeWidth={1.75}
-          />
-        ),
-      },
-    ];
-    const seen = new Set<string>();
-    for (const path of [cwd, ...(recents ?? []).map((entry) => entry.path)]) {
-      if (!path || !looksLikeProject(path)) continue;
-      const key = pathKey(path);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      options.push({
-        value: path,
-        label: projectName(path),
-        icon: <ProjectScopeIcon path={path} />,
-      });
-    }
-    return options;
-  }, [cwd, recents]);
-
-  const project = scope === GLOBAL_PROVIDER_SCOPE ? null : scope;
-  const projectSettings = project ? loadProjectProviderSettings(project) : {};
-  // A project without overrides inherits the global default provider, the same
-  // way `defaultSessionChoice` resolves it for new conversations.
-  const effectiveDefaultHarness = project
-    ? firstEnabledHarness(
-        project,
-        projectSettings.defaultHarness ?? choice?.harness ?? "cursor",
-      )
-    : (choice?.harness ?? null);
-
   useEffect(() => {
     void probeHarnessAvailability();
   }, []);
-
-  useEffect(() => {
-    if (!scopeOptions.some((option) => option.value === scope)) {
-      setScope(GLOBAL_PROVIDER_SCOPE);
-    }
-  }, [scope, scopeOptions]);
 
   const onClaudeHooks = (next: boolean) => {
     saveClaudeHooks(next);
@@ -3501,10 +3432,6 @@ function ProvidersPage({
   };
 
   const onModelChange = (harness: HarnessId, model: string) => {
-    if (project) {
-      setProjectDefaultModel(project, harness, model);
-      return;
-    }
     saveDefaultModel(harness, model);
     setDefaultModels((prev) => ({ ...prev, [harness]: model }));
     if (choice?.harness === harness) {
@@ -3513,21 +3440,7 @@ function ProvidersPage({
     }
   };
 
-  const onDefault = (harness: HarnessId, model: string) => {
-    if (project) {
-      setProjectDefaultProvider(project, harness, model);
-      return;
-    }
-    saveLastModelChoice(harness, model);
-    setDefaultModels((prev) => ({ ...prev, [harness]: model }));
-    setChoice({ harness, model });
-  };
-
   const onPickerVisible = (harness: HarnessId, visible: boolean) => {
-    if (project) {
-      setProjectProviderHidden(project, harness, !visible);
-      return;
-    }
     savePickerProviderVisible(harness, visible);
     setHiddenGlobally((prev) =>
       visible
@@ -3538,72 +3451,27 @@ function ProvidersPage({
 
   return (
     <>
-      <ProviderAccountsSettings />
+      <ProviderAccountsSettings
+        renderAgentRow={(harness, accountAction) => (
+          <ProviderRow
+            harness={harness}
+            selectedModel={
+              defaultModels[harness] ??
+              (choice?.harness === harness
+                ? choice.model
+                : defaultModelId(harness))
+            }
+            inPicker={!hiddenGlobally.includes(harness)}
+            onModelChange={onModelChange}
+            onPickerVisible={(visible) => onPickerVisible(harness, visible)}
+            accountAction={accountAction}
+          />
+        )}
+      />
 
       <ProjectAccountAssignments recents={recents} />
 
       <UsageDisplaySettings />
-
-      <Group
-        id="agent-clis"
-        title="Agent CLIs"
-        action={
-          <Select
-            label="Provider defaults scope"
-            value={scope}
-            options={scopeOptions}
-            onChange={setScope}
-          />
-        }
-        description={
-          project
-            ? `These defaults apply to ${projectName(project)} only. A provider with Show in picker off is also kept out of new conversations started in this project. CLI paths remain global for MonoCode.`
-            : "A provider is listed as installed once its CLI is found on your PATH. Uninstalled CLIs stay listed but are left out of the model picker, as are installed ones with Show in picker off. The model beside a provider is what its new conversations start with; Use by default picks the provider itself. CLI paths are global for MonoCode and apply to every project."
-        }
-      >
-        {HARNESSES.map((harness) => {
-          const inPicker = project
-            ? !(projectSettings.hidden ?? []).includes(harness) &&
-              !hiddenGlobally.includes(harness)
-            : !hiddenGlobally.includes(harness);
-          // A globally hidden provider stays out of every project's picker, so
-          // the project toggle is shown locked rather than appearing to work.
-          const pickerLocked =
-            project != null && hiddenGlobally.includes(harness);
-          const selectedModel = project
-            ? (projectSettings.models?.[harness] ??
-              (projectSettings.defaultHarness === harness
-                ? projectSettings.defaultModel
-                : undefined) ??
-              defaultModels[harness] ??
-              (choice?.harness === harness
-                ? choice.model
-                : defaultModelId(harness)))
-            : (defaultModels[harness] ??
-              (choice?.harness === harness
-                ? choice.model
-                : defaultModelId(harness)));
-          const isDefault = project
-            ? effectiveDefaultHarness === harness
-            : choice?.harness === harness;
-          return (
-            <ProviderRow
-              key={harness}
-              harness={harness}
-              selectedModel={selectedModel}
-              isDefault={isDefault}
-              inPicker={inPicker}
-              pickerLocked={pickerLocked}
-              onDefault={onDefault}
-              onModelChange={onModelChange}
-              onPickerVisible={(visible) => onPickerVisible(harness, visible)}
-              account={
-                <FolderAccountSelect provider={harness} project={project} />
-              }
-            />
-          );
-        })}
-      </Group>
 
       <Group title="Advanced">
         <Row
@@ -3901,8 +3769,18 @@ type AccountEditor = {
   secret: string;
 };
 
-function ProviderAccountsSettings() {
+/**
+ * doi fork: one card per agent CLI — install status, model and picker toggle
+ * from `renderAgentRow`, then its sign-ins for Claude Code and Codex. Agents
+ * that are not installed (and have no added accounts) sit behind "Show more".
+ */
+function ProviderAccountsSettings({
+  renderAgentRow,
+}: {
+  renderAgentRow: (harness: HarnessId, accountAction: ReactNode) => ReactNode;
+}) {
   const [version, setVersion] = useState(0);
+  const [showMore, setShowMore] = useState(false);
   const [editor, setEditor] = useState<AccountEditor | null>(null);
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -4033,153 +3911,55 @@ function ProviderAccountsSettings() {
   );
   const usage = useProviderAccountUsage(version);
   // doi fork: Devin can never sign in in this local-only build, so listing
-  // it here is just a dead entry nobody asked for.
-  const visibleProviders = PROVIDER_ACCOUNT_PROVIDERS.filter(
-    (provider) => provider !== "devin" || !localOnly(),
-  );
+  // its accounts here is just a dead entry nobody asked for.
+  const hasAccounts = (
+    harness: HarnessId,
+  ): harness is ProviderAccountProvider =>
+    supportsProviderAccounts(harness) &&
+    (harness !== "devin" || !localOnly());
+  // Installed, or already holding an added account: that counts as connected.
+  const connected = (harness: HarnessId) =>
+    isHarnessAvailable(harness) ||
+    (hasAccounts(harness) && providerAccounts(harness).length > 1);
+  const shown = HARNESSES.filter(connected);
+  const more = HARNESSES.filter((harness) => !connected(harness));
 
-  return (
-    <Group
-      id="provider-accounts"
-      title="Accounts"
-      description="Claude Code and Codex accounts. A subscription is its own sign-in. A router account is a base URL plus an API key kept in the system keychain. Each account has its own config directory, so its MCP connectors stay with it. Choose a folder's account from the project menu or from Agent CLIs. The footer shows which account a chat is using."
-      action={<AccountUsageRefresh usage={usage} />}
-    >
-      {visibleProviders.map((provider) => {
-        const accounts = providerAccounts(provider);
-        const adding = editor?.provider === provider && !editor.accountId;
-        return (
-          <div
-            key={provider}
-            className="border-b border-content/5 last:border-b-0"
-          >
-            <div className="flex items-center gap-4 px-4 py-3.5">
-              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-content/[0.05] ring-1 ring-inset ring-content/[0.06]">
-                  <HarnessIcon harness={provider} className="size-4" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[13px] font-medium text-content">
-                    {HARNESS_TITLE[provider]}
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-content/40">
-                    {accounts.length}{" "}
-                    {accounts.length === 1 ? "account" : "accounts"}
-                  </div>
-                </div>
-              </div>
-              {supportsAccountProfiles(provider) ? (
-                <button
-                  type="button"
-                  disabled={Boolean(working)}
-                  onClick={() => startAdd(provider)}
-                  className="flex shrink-0 items-center gap-1.5 rounded-md border border-content/10 px-2.5 py-1 text-[12px] text-content/70 transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.97] disabled:cursor-default disabled:opacity-40"
-                >
-                  <Plus className="size-3.5" strokeWidth={1.75} aria-hidden />
-                  Add account
-                </button>
-              ) : null}
-            </div>
-            <div className="border-t border-content/5 bg-content/[0.015] pl-10">
-              {accounts.map((account) => {
-                const editing =
-                  editor?.provider === provider &&
-                  editor.accountId === account.id;
-                const removing = working === `remove:${provider}:${account.id}`;
-                const identity = identities[identityKey(account)];
-                const orgTag = identityOrganizationTag(identity);
-                const limits = usage.usage[accountUsageKey(account)];
-                return editing ? (
-                  <ProviderAccountEditor
-                    key={account.id}
-                    editor={editor}
-                    working={Boolean(working)}
-                    onChange={(patch) =>
-                      setEditor((current) =>
-                        current ? { ...current, ...patch } : current,
-                      )
-                    }
-                    onCancel={() => setEditor(null)}
-                    onSubmit={submitEditor}
-                  />
-                ) : (
-                  <div
-                    key={account.id}
-                    className="flex h-12 items-center gap-3 border-b border-content/5 px-4 py-2 last:border-b-0"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate text-[12px] text-content/85">
-                          {account.label}
-                        </span>
-                        {account.mode === "router" ? (
-                          <span className="shrink-0 rounded bg-content/[0.07] px-1 text-[9px] leading-4 text-content/50">
-                            Router
-                          </span>
-                        ) : null}
-                        {orgTag ? (
-                          <span className="max-w-[8rem] shrink-0 truncate rounded bg-content/[0.07] px-1 text-[9px] leading-4 text-content/50">
-                            {orgTag}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="mt-0.5 flex min-w-0 items-center gap-2.5 text-[10px]">
-                        <AccountStatusLabel
-                          status={accountStatus(limits, usage.now)}
-                          className="shrink-0"
-                        />
-                        <ProviderAccountSubtitle
-                          identity={identity}
-                          fallback={
-                            account.isDefault
-                              ? "Provider CLI profile"
-                              : account.mode === "router"
-                                ? providerAccountChoiceLabel(account)
-                                : "Isolated profile"
-                          }
-                          className="truncate text-content/30"
-                        />
-                      </div>
-                    </div>
-                    <AccountUsageMeters limits={limits} now={usage.now} />
-                    <div className="flex w-24 shrink-0 items-center justify-end gap-1">
-                      {account.isDefault ? (
-                        <span className="mr-1 text-[10px] font-medium uppercase tracking-wide text-content/30">
-                          Default
-                        </span>
-                      ) : null}
-                      <button
-                        type="button"
-                        disabled={Boolean(working)}
-                        aria-label={`Rename ${account.label}`}
-                        title="Rename account"
-                        onClick={() => startRename(account)}
-                        className="grid size-7 place-items-center rounded-md text-content/40 transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96] disabled:opacity-35"
-                      >
-                        <Pencil className="size-3.5" strokeWidth={1.75} />
-                      </button>
-                      {!account.isDefault ? (
-                        <button
-                          type="button"
-                          disabled={Boolean(working)}
-                          aria-label={`Remove ${account.label}`}
-                          title="Remove account"
-                          onClick={() => void removeAccount(account)}
-                          className="grid size-7 place-items-center rounded-md text-content/35 transition-transform duration-150 hover:bg-red-400/10 hover:text-red-400 active:scale-[0.96] disabled:opacity-35"
-                        >
-                          {removing ? (
-                            <Loader className="size-3.5 animate-spin" />
-                          ) : (
-                            <Trash2 className="size-3.5" strokeWidth={1.75} />
-                          )}
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
-              {adding && editor ? (
+  const renderCard = (harness: HarnessId) => {
+    const provider = hasAccounts(harness) ? harness : null;
+    const accounts = provider ? providerAccounts(provider) : [];
+    const adding = provider != null && editor?.provider === provider && !editor.accountId;
+    return (
+      <div
+        key={harness}
+        className="border-b border-content/5 last:border-b-0"
+      >
+        {renderAgentRow(
+          harness,
+          provider && supportsAccountProfiles(provider) ? (
+            <button
+              type="button"
+              disabled={Boolean(working)}
+              onClick={() => startAdd(provider)}
+              className="flex shrink-0 items-center gap-1.5 rounded-md border border-content/10 px-2.5 py-1 text-[12px] text-content/70 transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.97] disabled:cursor-default disabled:opacity-40"
+            >
+              <Plus className="size-3.5" strokeWidth={1.75} aria-hidden />
+              Add account
+            </button>
+          ) : null,
+        )}
+        {provider ? (
+          <div className="bg-content/[0.015] pl-10">
+            {accounts.map((account) => {
+              const editing =
+                editor?.provider === provider &&
+                editor.accountId === account.id;
+              const removing = working === `remove:${provider}:${account.id}`;
+              const identity = identities[identityKey(account)];
+              const orgTag = identityOrganizationTag(identity);
+              const limits = usage.usage[accountUsageKey(account)];
+              return editing ? (
                 <ProviderAccountEditor
+                  key={account.id}
                   editor={editor}
                   working={Boolean(working)}
                   onChange={(patch) =>
@@ -4190,11 +3970,127 @@ function ProviderAccountsSettings() {
                   onCancel={() => setEditor(null)}
                   onSubmit={submitEditor}
                 />
-              ) : null}
-            </div>
+              ) : (
+                <div
+                  key={account.id}
+                  className="flex h-12 items-center gap-3 border-b border-content/5 px-4 py-2 last:border-b-0"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate text-[12px] text-content/85">
+                        {account.label}
+                      </span>
+                      {account.mode === "router" ? (
+                        <span className="shrink-0 rounded bg-content/[0.07] px-1 text-[9px] leading-4 text-content/50">
+                          Router
+                        </span>
+                      ) : null}
+                      {orgTag ? (
+                        <span className="max-w-[8rem] shrink-0 truncate rounded bg-content/[0.07] px-1 text-[9px] leading-4 text-content/50">
+                          {orgTag}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mt-0.5 flex min-w-0 items-center gap-2.5 text-[10px]">
+                      <AccountStatusLabel
+                        status={accountStatus(limits, usage.now)}
+                        className="shrink-0"
+                      />
+                      <ProviderAccountSubtitle
+                        identity={identity}
+                        fallback={
+                          account.isDefault
+                            ? "Provider CLI profile"
+                            : account.mode === "router"
+                              ? providerAccountChoiceLabel(account)
+                              : "Isolated profile"
+                        }
+                        className="truncate text-content/30"
+                      />
+                    </div>
+                  </div>
+                  <AccountUsageMeters limits={limits} now={usage.now} />
+                  <div className="flex w-24 shrink-0 items-center justify-end gap-1">
+                    {account.isDefault ? (
+                      <span className="mr-1 text-[10px] font-medium uppercase tracking-wide text-content/30">
+                        Default
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={Boolean(working)}
+                      aria-label={`Rename ${account.label}`}
+                      title="Rename account"
+                      onClick={() => startRename(account)}
+                      className="grid size-7 place-items-center rounded-md text-content/40 transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96] disabled:opacity-35"
+                    >
+                      <Pencil className="size-3.5" strokeWidth={1.75} />
+                    </button>
+                    {!account.isDefault ? (
+                      <button
+                        type="button"
+                        disabled={Boolean(working)}
+                        aria-label={`Remove ${account.label}`}
+                        title="Remove account"
+                        onClick={() => void removeAccount(account)}
+                        className="grid size-7 place-items-center rounded-md text-content/35 transition-transform duration-150 hover:bg-red-400/10 hover:text-red-400 active:scale-[0.96] disabled:opacity-35"
+                      >
+                        {removing ? (
+                          <Loader className="size-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="size-3.5" strokeWidth={1.75} />
+                        )}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+            {adding && editor ? (
+              <ProviderAccountEditor
+                editor={editor}
+                working={Boolean(working)}
+                onChange={(patch) =>
+                  setEditor((current) =>
+                    current ? { ...current, ...patch } : current,
+                  )
+                }
+                onCancel={() => setEditor(null)}
+                onSubmit={submitEditor}
+              />
+            ) : null}
           </div>
-        );
-      })}
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <Group
+      id="provider-accounts"
+      title="Agents and accounts"
+      description="Installed agent CLIs. The model is what new conversations start with; Show in picker keeps an agent in the model picker. Claude Code and Codex list their accounts: a subscription is its own sign-in, a router account is a base URL plus an API key kept in the system keychain, and each account has its own config directory with its MCP connectors. Which agent and account a project uses is chosen per group or project (project menu, or Project accounts below). CLI paths are global."
+      action={<AccountUsageRefresh usage={usage} />}
+    >
+      {shown.map(renderCard)}
+      {more.length > 0 ? (
+        <button
+          type="button"
+          aria-expanded={showMore}
+          onClick={() => setShowMore((value) => !value)}
+          className="flex w-full items-center gap-1.5 border-b border-content/5 px-4 py-2.5 text-left text-[12px] text-content/50 last:border-b-0 hover:bg-content/[0.03] hover:text-content"
+        >
+          <ChevronDown
+            className={`size-3.5 transition-transform ${showMore ? "rotate-180" : ""}`}
+            strokeWidth={1.75}
+            aria-hidden
+          />
+          {showMore
+            ? "Hide agents that are not installed"
+            : `Show ${more.length} more (not installed)`}
+        </button>
+      ) : null}
+      {showMore ? more.map(renderCard) : null}
       {error ? (
         <p
           className="border-t border-content/5 px-4 py-2.5 text-[11px] leading-4 text-red-400"
@@ -4339,56 +4235,21 @@ function ProviderAccountEditor({
   );
 }
 
-/** The icon the project rail shows: custom logo, else the project mascot. */
-function ProjectScopeIcon({ path }: { path: string }) {
-  const logos = useTabGroupLogos();
-  const [colors] = useState(loadTabGroupColors);
-  const [customColors] = useState(loadTabGroupCustomColors);
-  const [mascots] = useState(loadTabGroupMascots);
-  const key = projectKey(path);
-  const name = projectName(path);
-  const logoPath = resolveTabGroupLogo(key, logos);
-  if (logoPath) {
-    return (
-      <ProjectLogoIcon
-        path={logoPath}
-        className="size-4 rounded-sm"
-        imageClassName="size-4"
-      />
-    );
-  }
-  return (
-    <ProjectMascot
-      project={name}
-      color={resolveTabGroupColor(key, colors, customColors, name)}
-      name={resolveTabGroupMascot(key, mascots)}
-      className="size-3.5"
-    />
-  );
-}
-
 function ProviderRow({
   harness,
   selectedModel,
-  isDefault,
   inPicker,
-  pickerLocked = false,
-  onDefault,
   onModelChange,
   onPickerVisible,
-  account,
+  accountAction,
 }: {
   harness: HarnessId;
   selectedModel: string;
-  isDefault: boolean;
   inPicker: boolean;
-  /** Globally hidden providers cannot be turned on per project. */
-  pickerLocked?: boolean;
-  onDefault: (harness: HarnessId, model: string) => void;
   onModelChange: (harness: HarnessId, model: string) => void;
   onPickerVisible: (visible: boolean) => void;
-  /** Folder or global account picker, when the provider has 2+ accounts. */
-  account?: ReactNode;
+  /** doi fork: "Add account" for providers with sign-ins. */
+  accountAction?: ReactNode;
 }) {
   const models = modelsFor(harness);
   const available = isHarnessAvailable(harness);
@@ -4407,11 +4268,6 @@ function ProviderRow({
           <HarnessIcon harness={harness} className="size-4 shrink-0" />
           {HARNESS_TITLE[harness]}
           <ProviderBinaryControl provider={harness} />
-          {isDefault ? (
-            <span className="rounded-full bg-content/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-content/60">
-              Default
-            </span>
-          ) : null}
         </span>
       }
       description={
@@ -4420,8 +4276,7 @@ function ProviderRow({
           : harnessUnavailableHint(harness)
       }
     >
-      {account}
-      {current ? (
+      {available && current ? (
         <Select
           label={`${HARNESS_TITLE[harness]} model`}
           value={current.id}
@@ -4440,25 +4295,17 @@ function ProviderRow({
           }))}
         />
       ) : null}
-      <SecondaryButton
-        onClick={() => current && onDefault(harness, current.id)}
-        disabled={isDefault || !current}
-      >
-        {isDefault ? "Default" : "Use by default"}
-      </SecondaryButton>
       {available ? (
         <div className="flex items-center gap-2">
-          <span className="text-[12px] text-content/50">
-            {pickerLocked ? "Hidden globally" : "Show in picker"}
-          </span>
+          <span className="text-[12px] text-content/50">Show in picker</span>
           <Toggle
             label={`Show ${HARNESS_TITLE[harness]} in the model picker`}
             on={inPicker}
             onChange={onPickerVisible}
-            disabled={pickerLocked}
           />
         </div>
       ) : null}
+      {accountAction}
     </Row>
   );
 }
