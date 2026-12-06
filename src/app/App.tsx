@@ -1,10 +1,16 @@
 import { recoverMobileUsage } from "../features/mobile/model/mobileUsageLimit";
 import { loadContextsLayout } from "../features/settings/model/contextsLayout";
-// doi fork: auto-close idle chat tabs.
+// doi fork: top tabs per thread.
 import {
-  staleTabIds,
-  tabAgentAtWork,
-} from "../features/workspace/model/staleTabs";
+  currentThreadTabId,
+  filterThreadTabs,
+  isChatTab,
+  isPlainChatTab,
+  loadTabOwners,
+  saveTabOwners,
+  stampTabOwners,
+  useThreadTabs,
+} from "../features/workspace/model/threadTabs";
 import {
   loadProjectGroupAssignments,
   projectGroupIdForPath,
@@ -3677,49 +3683,6 @@ function Workspace({
     [activateTab, persistSession, refreshHistory, sidebarCwd],
   );
 
-  // doi fork: a chat tab not opened for 15 minutes closes by itself. The
-  // chat stays in the sidebar. The active tab, each project's last opened
-  // tab and tabs with a working agent, split, file or terminal stay.
-  const tabVisitedAt = useRef(new Map<string, number>());
-  const tabBusyAt = useRef(new Map<string, number>());
-  useEffect(() => {
-    tabVisitedAt.current.set(activeTabId, Date.now());
-  }, [activeTabId]);
-  useEffect(() => {
-    const tick = () => {
-      const now = Date.now();
-      const current = tabsRef.current;
-      const sessions = sessionsRef.current;
-      const activeId = activeTabIdRef.current;
-      const visited = tabVisitedAt.current;
-      const busy = tabBusyAt.current;
-      const open = new Set(current.map((tab) => tab.id));
-      for (const map of [visited, busy]) {
-        for (const id of [...map.keys()]) if (!open.has(id)) map.delete(id);
-      }
-      visited.set(activeId, now);
-      for (const tab of current) {
-        if (!visited.has(tab.id)) visited.set(tab.id, now);
-        if (tabAgentAtWork(tab, sessions)) busy.set(tab.id, now);
-      }
-      if (!open.has(activeId)) return;
-      const stale = staleTabIds({
-        tabs: current,
-        sessions,
-        activeTabId: activeId,
-        visitedAt: visited,
-        busyAt: busy,
-        now,
-        isMono: isMonoSession,
-        groupOf: (tab) =>
-          `${workspaceTabCwd(tab, sessions) ?? "~"}|${tabWorkspace(tab, sessions) ?? ""}`,
-      });
-      if (stale.length > 0) onCloseTabs(stale, activeId, { confirmed: true });
-    };
-    const timer = window.setInterval(tick, 60_000);
-    return () => window.clearInterval(timer);
-  }, [onCloseTabs, tabWorkspace]);
-
   const onCloseOtherTabs = useCallback(() => {
     const current = tabsRef.current;
     const activeId = activeTabIdRef.current;
@@ -4350,7 +4313,7 @@ function Workspace({
     }
     return stats;
   }, [tabs, sessions, sidebarCwd, tabWorkspace, workspaceNavigation.revision]);
-  const deckProjectTabs = useMemo(() => {
+  const projectDeckTabs = useMemo(() => {
     // A projectless session belongs to no project, so it stands on its own
     // rather than trailing the last project's tabs.
     const active = tabs.find((tab) => tab.id === activeTabId);
@@ -4371,6 +4334,66 @@ function Workspace({
     tabWorkspace,
     workspaceNavigation.revision,
   ]);
+
+  // doi fork: top tabs per thread. The top bar shows the current chat and
+  // the file, site and terminal tabs opened from it; other chats stay in the
+  // sidebar. See features/workspace/model/threadTabs.ts.
+  const threadTabsOn = useThreadTabs();
+  const [tabOwners, setTabOwners] = useState(loadTabOwners);
+  const [lastChatTabId, setLastChatTabId] = useState<string | null>(null);
+  useEffect(() => {
+    const active = tabs.find((tab) => tab.id === activeTabId);
+    if (active && isChatTab(active)) setLastChatTabId(active.id);
+  }, [tabs, activeTabId]);
+  const threadTabId = currentThreadTabId({
+    tabs: projectDeckTabs,
+    activeTabId,
+    lastChatTabId,
+    owners: tabOwners,
+  });
+  useEffect(() => {
+    setTabOwners((prev) =>
+      stampTabOwners(tabs, prev, threadTabId, projectDeckTabs),
+    );
+  }, [tabs, threadTabId, projectDeckTabs]);
+  useEffect(() => saveTabOwners(tabOwners), [tabOwners]);
+  // Moving to another chat in the same project closes the one left behind
+  // when nothing was opened from it; it is still in the sidebar.
+  const previousChatTabId = useRef<string | null>(null);
+  useEffect(() => {
+    const left = previousChatTabId.current;
+    previousChatTabId.current = lastChatTabId;
+    if (!threadTabsOn || !left || !lastChatTabId || left === lastChatTabId)
+      return;
+    const current = tabsRef.current;
+    const sessions = sessionsRef.current;
+    const old = current.find((tab) => tab.id === left);
+    const now = current.find((tab) => tab.id === lastChatTabId);
+    if (!old || !now || old.id === activeTabIdRef.current) return;
+    const oldCwd = workspaceTabCwd(old, sessions) ?? "~";
+    const nowCwd = workspaceTabCwd(now, sessions) ?? "~";
+    if (!sameProjectPath(oldCwd, nowCwd)) return;
+    if (!isPlainChatTab(old, tabOwners)) return;
+    const session = sessions.find((entry) => entry.id === old.focusedId);
+    if (
+      !session ||
+      session.busy ||
+      session.ephemeral ||
+      session.inboxAsk ||
+      session.worktreePreparing ||
+      session.backgroundTasks?.length ||
+      session.queuedMessages?.length
+    )
+      return;
+    onCloseTabs([old.id], activeTabIdRef.current, { confirmed: true });
+  }, [lastChatTabId, threadTabsOn, tabOwners, onCloseTabs]);
+  const deckProjectTabs = useMemo(
+    () =>
+      threadTabsOn
+        ? filterThreadTabs(projectDeckTabs, activeTabId, threadTabId, tabOwners)
+        : projectDeckTabs,
+    [threadTabsOn, projectDeckTabs, activeTabId, threadTabId, tabOwners],
+  );
 
   const onNext = useCallback(() => {
     if (monoViewIdRef.current) {

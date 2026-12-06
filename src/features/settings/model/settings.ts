@@ -276,6 +276,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     label: "Tab animations",
     keywords: "motion open close resize transition",
   },
+  // doi fork: top tabs per thread.
+  {
+    id: "thread-tabs",
+    section: "general",
+    label: "Top tabs per thread",
+    keywords: "tabs thread chat top bar sites files clutter",
+  },
   ...(IS_WIN
     ? [
         {

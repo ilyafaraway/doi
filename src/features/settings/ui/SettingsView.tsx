@@ -1,4 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
+// doi fork: top tabs per thread.
+import {
+  saveThreadTabs,
+  useThreadTabs,
+} from "../../workspace/model/threadTabs";
 import {
   saveContextsLayout,
   useContextsLayout,
@@ -1007,6 +1012,8 @@ function GeneralPage({
             onChange={onTabAnimationsEnabled}
           />
         </Row>
+        {/* doi fork: top tabs per thread. */}
+        <ThreadTabsRow />
         <Row
           id="notes"
           label="Notes"
@@ -5079,5 +5086,19 @@ function Select({
         </Popover>
       ) : null}
     </div>
+  );
+}
+
+// doi fork: top tabs per thread. See features/workspace/model/threadTabs.ts.
+function ThreadTabsRow() {
+  const on = useThreadTabs();
+  return (
+    <Row
+      id="thread-tabs"
+      label="Top tabs per thread"
+      description="The top bar shows only the open chat and the files, sites and terminals opened from it. Other chats stay in the sidebar. Drag a chat from the sidebar onto the screen edge to open it beside the current one."
+    >
+      <Toggle label="Top tabs per thread" on={on} onChange={saveThreadTabs} />
+    </Row>
   );
 }

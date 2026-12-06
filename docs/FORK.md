@@ -56,7 +56,7 @@
 | Вид Contexts | `src/features/settings/model/contextsLayout.ts`, `src/app/shell/ContextsSidebar.tsx` | Focused с переключением по группам проектов. Settings → Layout → Contexts. |
 | Кнопка запущенных сессий | `src/features/notifications/ui/ResourcePressureNotice.tsx` | Серая иконка внизу вместо жёлтой плашки High usage, открывает список сессий. |
 | HTML как сайт, PDF как документ | `src-tauri/src/file_preview.rs`, `src/features/files/ui/WebFilePreview.tsx`, правки `doi fork` в `FileEditor.tsx`, `FilePane.tsx`, `filePreview.ts`, `tauri.conf.json` (`frame-src`) | В эксплорере `.html` открывается страницей (кнопка Source для кода), `.pdf` — встроенным просмотрщиком macOS. |
-| Автоуборка вкладок | `src/features/workspace/model/staleTabs.ts`, пометка `doi fork` в `src/app/App.tsx` | Вкладка с чатом, куда не заходили 15 минут, закрывается сама. Чат остаётся слева. |
+| Вкладки по тредам | `src/features/workspace/model/threadTabs.ts`, пометки `doi fork` в `src/app/App.tsx`, `SettingsView.tsx`, `settings.ts` | Сверху только открытый тред и то, что из него открыто. Settings → General → Top tabs per thread. |
 
 ## Текст для агента
 
