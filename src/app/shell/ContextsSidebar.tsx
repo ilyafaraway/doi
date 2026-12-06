@@ -12,8 +12,11 @@ import {
   loadProjectGroups,
   projectGroupColor,
   projectGroupIdForPath,
+  reorderProjectGroups,
+  updateProjectGroup,
   type ProjectGroup,
 } from "../../features/projects/model/projectGroups";
+import { useAnimatedReorder } from "../../shared/hooks/useAnimatedReorder";
 import {
   looksLikeProject,
   projectRailItems,
@@ -179,64 +182,117 @@ export function ContextPicker({
   );
   // Groups first, in their saved order; loose projects last.
   ordered.sort((a, b) => Number(!a.group) - Number(!b.group));
+  const groupIds = ordered.flatMap((context) =>
+    context.group ? [context.group.id] : [],
+  );
+  const groupSortable = useAnimatedReorder(groupIds, reorderProjectGroups, "y");
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-none px-2 pb-2 pt-1">
       {ordered.map((context) => {
         const group = context.group;
         const active = context.id === activeId;
+        const expanded = !group || !group.collapsed;
         return (
-          <section key={context.id || "unassigned"} aria-label={group?.name ?? "Unassigned"}>
-            <button
-              type="button"
-              title={
-                context.projects.length
-                  ? `Switch to ${group?.name ?? "Unassigned"}`
-                  : "No projects in this group yet"
+          <section
+            key={context.id || "unassigned"}
+            aria-label={group?.name ?? "Unassigned"}
+            ref={
+              group
+                ? (el) => groupSortable.setItemRef(group.id, el)
+                : undefined
+            }
+            className={group ? "reorder-item" : undefined}
+          >
+            <div
+              className="flex h-7 items-stretch"
+              onPointerDown={
+                group
+                  ? (event) => groupSortable.onItemPointerDown(group.id, event)
+                  : undefined
               }
-              onClick={() => onActivate(context.id)}
-              onContextMenu={(event) => {
-                if (!group) return;
-                event.preventDefault();
-                onGroupContextMenu(group.id, event.clientX, event.clientY);
-              }}
-              className={`flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-[12px] font-semibold hover:bg-content/6 ${
-                active ? "text-content" : "text-content/50"
-              }`}
             >
-              <span className="grid size-4 shrink-0 place-items-center">
-                {group ? (
-                  <ProjectMascot
-                    project={group.id}
-                    color={projectGroupColor(group)}
-                    name={group.mascot ?? null}
-                    className="size-3"
+              <button
+                type="button"
+                title={
+                  context.projects.length
+                    ? `Switch to ${group?.name ?? "Unassigned"}`
+                    : "No projects in this group yet"
+                }
+                onClick={() => {
+                  if (group && groupSortable.consumeClick()) return;
+                  onActivate(context.id);
+                }}
+                onContextMenu={(event) => {
+                  if (!group) return;
+                  event.preventDefault();
+                  onGroupContextMenu(group.id, event.clientX, event.clientY);
+                }}
+                className={`flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-[12px] font-semibold hover:bg-content/6 ${
+                  active ? "text-content" : "text-content/50"
+                }`}
+              >
+                <span className="grid size-4 shrink-0 place-items-center">
+                  {group ? (
+                    <ProjectMascot
+                      project={group.id}
+                      color={projectGroupColor(group)}
+                      name={group.mascot ?? null}
+                      className="size-3"
+                    />
+                  ) : (
+                    <Folder className="size-3.5" strokeWidth={1.75} />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1 truncate">
+                  {group?.name ?? "Unassigned"}
+                </span>
+              </button>
+              {group ? (
+                <button
+                  type="button"
+                  data-no-drag
+                  aria-expanded={expanded}
+                  aria-label={
+                    expanded ? `Collapse ${group.name}` : `Expand ${group.name}`
+                  }
+                  title={expanded ? "Collapse" : "Expand"}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    updateProjectGroup(group.id, (current) => ({
+                      ...current,
+                      collapsed: !current.collapsed,
+                    }));
+                  }}
+                  className="grid size-7 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/8 hover:text-content"
+                >
+                  <ChevronDown
+                    className={`size-3.5 transition-transform ${expanded ? "" : "-rotate-90"}`}
+                    strokeWidth={1.75}
                   />
-                ) : (
-                  <Folder className="size-3.5" strokeWidth={1.75} />
-                )}
-              </span>
-              <span className="min-w-0 flex-1 truncate">
-                {group?.name ?? "Unassigned"}
-              </span>
-            </button>
-            {context.projects.length === 0 ? (
-              <p className="pl-8 text-[11px] leading-6 text-content/35">
-                Empty. Right-click a project → Move to group
-              </p>
-            ) : (
-              <div className="flex flex-col gap-px">
-                {context.projects.map((path) => (
-                  <PickerProjectRow
-                    key={path}
-                    path={path}
-                    current={sameProjectPath(path, cwd)}
-                    busy={isBusy(path)}
-                    onSelect={onSelectProject}
-                    onContextMenu={onProjectContextMenu}
-                  />
-                ))}
-              </div>
-            )}
+                </button>
+              ) : null}
+            </div>
+            {expanded ? (
+              context.projects.length === 0 ? (
+                <p className="pl-8 text-[11px] leading-6 text-content/35">
+                  Empty. Right-click a project → Move to group
+                </p>
+              ) : (
+                <div className="flex flex-col gap-px">
+                  {context.projects.map((path) => (
+                    <PickerProjectRow
+                      key={path}
+                      path={path}
+                      current={sameProjectPath(path, cwd)}
+                      busy={isBusy(path)}
+                      onSelect={onSelectProject}
+                      onContextMenu={onProjectContextMenu}
+                    />
+                  ))}
+                </div>
+              )
+            ) : null}
           </section>
         );
       })}
