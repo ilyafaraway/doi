@@ -1192,7 +1192,7 @@ function ChatPage() {
         <Row
           id="follow-up"
           label="Follow-up behavior"
-          description="Queue follow-ups until the active turn finishes, or steer the active turn immediately."
+          description="Default for Send and other non-keyboard follow-ups. From the composer, Enter always queues and Cmd/Ctrl+Enter always steers, regardless of this setting."
         >
           <Segmented
             label="Follow-up behavior"

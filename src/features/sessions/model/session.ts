@@ -14,6 +14,7 @@ import {
   resolveModel,
 } from "./models";
 import { loadProjectProviderSettings } from "./projectProviders";
+import type { FollowUpBehavior } from "../../settings/model/settings";
 
 export type HarnessId =
   | "claude"
@@ -95,6 +96,8 @@ export type ComposerTurnOptions = {
   onResendRejected?: (recovery: EditedResendRejection) => void;
   /** Promote an existing unsent transcript block instead of appending a turn. */
   draftBlockId?: string;
+  /** Overrides the saved Settings default for this one turn, when sent mid-turn. */
+  followUpBehavior?: FollowUpBehavior;
 };
 
 export type PlanStatus = "streaming" | "ready" | "building" | "built";

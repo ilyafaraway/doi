@@ -130,6 +130,7 @@ import {
   loadNotesEnabled,
   subscribeModelControls,
   subscribeNotesEnabled,
+  type FollowUpBehavior,
 } from "../../settings/model/settings";
 import {
   isNoteMentionPath,
@@ -1288,14 +1289,17 @@ export function Composer({
     onRecallLastTurnReady(recallLastTurn);
   }, [editLastTurnSupported, onRecallLastTurnReady, recallLastTurn]);
 
-  const submit = (value: string) => {
+  const submit = (value: string, followUpBehavior?: FollowUpBehavior) => {
     if (disabled || worktreeRemoved || submitLockRef.current) return;
     submitLockRef.current = true;
-    void completeSubmit(value).finally(() => {
+    void completeSubmit(value, followUpBehavior).finally(() => {
       submitLockRef.current = false;
     });
   };
-  const completeSubmit = async (submittedValue: string) => {
+  const completeSubmit = async (
+    submittedValue: string,
+    followUpBehavior?: FollowUpBehavior,
+  ) => {
     let pending = pasteFlightRef.current;
     const generation = pasteGenerationRef.current;
     while (pending) {
@@ -1437,6 +1441,7 @@ export function Composer({
             : orchestrationSelected || orchestratorCommand.matched
               ? "orchestrate"
               : "default",
+        ...(followUpBehavior ? { followUpBehavior } : {}),
         ...(resendEdited
           ? {
               resendEdited: true,
@@ -1618,7 +1623,12 @@ export function Composer({
 
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      submit(e.currentTarget.value);
+      // doi fork: Enter always queues a mid-turn follow-up; Cmd/Ctrl+Enter
+      // steers it into the active turn right away.
+      submit(
+        e.currentTarget.value,
+        e.metaKey || e.ctrlKey ? "steer" : "queue",
+      );
     }
   };
 

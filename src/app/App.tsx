@@ -818,7 +818,6 @@ import {
   subscribeNotesEnabled,
   type CollapsedProjectRailMode,
   type SettingsSectionId,
-  type FollowUpBehavior,
 } from "../features/settings/model/settings";
 import {
   handleEditorFindKey,
@@ -920,7 +919,6 @@ type SubmitOptions = ComposerTurnOptions & {
   /** Saved alongside the user turn; does not replace the submitted prompt. */
   ciContext?: string;
   secondOpinion?: SecondOpinionMeta;
-  followUpBehavior?: FollowUpBehavior;
   noteCard?: NoteComposerCard;
   handoffCard?: HandoffComposerCard;
   queuedMessageId?: string;
