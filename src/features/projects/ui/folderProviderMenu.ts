@@ -5,6 +5,7 @@ import {
   explicitProviderAccountId,
   groupIdForProject,
   inheritedProviderAccountId,
+  multiAccountProviders,
   providerAccountChoiceLabel,
   providerAccountLabel,
   providerAccounts,
@@ -28,14 +29,6 @@ import type { TabGroupMenuExtraItem } from "../../workspace/ui/TabGroupMenu";
 
 const AGENT_PREFIX = "folder-agent:";
 const ACCOUNT_PREFIX = "folder-account:";
-
-function profileProviders(): ProviderAccountProvider[] {
-  return (["claude", "codex"] as const).filter(
-    (provider) =>
-      supportsAccountProfiles(provider) &&
-      providerAccounts(provider).length > 1,
-  );
-}
 
 function isHarness(value: string): value is HarnessId {
   return (HARNESSES as readonly string[]).includes(value);
@@ -74,7 +67,7 @@ export function folderProviderMenuItems(
   // doi fork: a grouped project without its own pick follows the group's, if
   // the group has one, so the "inherit" row names that instead of global.
   const groupId = groupIdForProject(project);
-  for (const provider of profileProviders()) {
+  for (const provider of multiAccountProviders()) {
     const explicit = explicitProviderAccountId(provider, project);
     const resolved = selectedProviderAccountId(provider, project);
     const accounts = providerAccounts(provider);

@@ -8,6 +8,7 @@ import {
   GLOBAL_PROVIDER_ACCOUNT_SCOPE,
   clearGroupProviderAccountSelection,
   explicitGroupProviderAccountId,
+  multiAccountProviders,
   providerAccountChoiceLabel,
   providerAccountLabel,
   providerAccounts,
@@ -22,16 +23,8 @@ import type { TabGroupMenuExtraItem } from "../../workspace/ui/TabGroupMenu";
 const ACCOUNT_PREFIX = "group-account:";
 const INHERIT = "inherit";
 
-function profileProviders(): ProviderAccountProvider[] {
-  return (["claude", "codex"] as const).filter(
-    (provider) =>
-      supportsAccountProfiles(provider) &&
-      providerAccounts(provider).length > 1,
-  );
-}
-
 export function groupProviderMenuItems(groupId: string): TabGroupMenuExtraItem[] {
-  return profileProviders().map((provider) => {
+  return multiAccountProviders().map((provider) => {
     const explicit = explicitGroupProviderAccountId(provider, groupId);
     const accounts = providerAccounts(provider);
     const labelFor = (accountId: string) => {

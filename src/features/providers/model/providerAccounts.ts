@@ -67,6 +67,11 @@ export function supportsAccountProfiles(
   return PROFILE_PROVIDERS.some((candidate) => candidate === provider);
 }
 
+/** doi fork: providers worth showing an account picker for — a second sign-in exists. */
+export function multiAccountProviders(): ProfileAccountProvider[] {
+  return PROFILE_PROVIDERS.filter((provider) => providerAccounts(provider).length > 1);
+}
+
 export type ProviderAccountMode = "login" | "router";
 
 export type ProviderAccount = {

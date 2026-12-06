@@ -15,9 +15,15 @@ import {
 } from "../model/settings";
 import { loadInsetLayout } from "../model/appearance";
 import {
+  explicitGroupProviderAccountId,
+  explicitProviderAccountId,
   providerAccounts,
   saveProviderAccount,
 } from "../../providers/model/providerAccounts";
+import {
+  saveProjectGroups,
+  setProjectGroupAssignment,
+} from "../../projects/model/projectGroups";
 import {
   clearCachedRateLimits,
   setCachedRateLimits,
@@ -400,6 +406,80 @@ describe("settings pages", () => {
       accountId: "account-work",
     });
     expect(providerAccounts("codex")).toHaveLength(1);
+  });
+
+  it("hides Devin from Accounts, since it never signs in in this local-only build", async () => {
+    await render("providers");
+    const accounts = container.querySelector(
+      '[data-setting-id="provider-accounts"]',
+    )!;
+    expect(accounts.textContent).toContain("Claude Code");
+    expect(accounts.textContent).toContain("Codex");
+    expect(accounts.textContent).not.toContain("Devin");
+  });
+
+  it("applies a project group's account to its projects, overridable per project", async () => {
+    saveProviderAccount({ id: "account-work", provider: "claude", label: "Work" });
+    saveProjectGroups([{ id: "group-1", name: "Brawe", collapsed: false }]);
+    setProjectGroupAssignment("/repo/brawe-growth", "group-1");
+    setProjectGroupAssignment("/repo/brawe-gti", "group-1");
+
+    await render("providers", {
+      recents: [
+        { path: "/repo/brawe-growth", openedAt: 2 },
+        { path: "/repo/brawe-gti", openedAt: 1 },
+        { path: "/repo/solo", openedAt: 0 },
+      ],
+    });
+
+    expect(container.textContent).toContain("Project accounts");
+    expect(container.textContent).toContain("Brawe");
+    expect(container.textContent).toContain("Ungrouped");
+
+    const accountTriggers = () =>
+      Array.from(
+        container.querySelectorAll<HTMLButtonElement>(
+          '[aria-label^="Claude Code account:"]',
+        ),
+      );
+    const byLabel = (label: string) =>
+      accountTriggers().filter(
+        (button) => button.getAttribute("aria-label") === label,
+      );
+
+    const groupTrigger = byLabel(
+      "Claude Code account: Use global default (Default account)",
+    )[0]!;
+    await act(async () => groupTrigger.click());
+    const workOption = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ).find((option) => option.textContent?.trim() === "Work")!;
+    await act(async () => workOption.click());
+
+    expect(explicitGroupProviderAccountId("claude", "group-1")).toBe(
+      "account-work",
+    );
+    // Both of the group's projects now inherit it...
+    expect(
+      byLabel('Claude Code account: Inherit from group "Brawe" (Work)'),
+    ).toHaveLength(2);
+    // ...but the ungrouped project still falls back to the global default.
+    expect(
+      byLabel("Claude Code account: Use global default (Default account)"),
+    ).toHaveLength(1);
+
+    // A project can still pick its own account over the group's.
+    const projectTrigger = byLabel(
+      'Claude Code account: Inherit from group "Brawe" (Work)',
+    )[0]!;
+    await act(async () => projectTrigger.click());
+    const defaultOption = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ).find((option) => option.textContent?.trim() === "Default account")!;
+    await act(async () => defaultOption.click());
+    expect(explicitProviderAccountId("claude", "/repo/brawe-growth")).toBe(
+      "default",
+    );
   });
 
   it("validates and stores Codex and OpenCode binary overrides", async () => {

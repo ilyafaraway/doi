@@ -8,6 +8,7 @@ import {
   saveContextsLayout,
   useContextsLayout,
 } from "../model/contextsLayout";
+import { localOnly } from "../../../shared/localOnly";
 import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConnectionsSettings } from "../../connections/ui/ConnectionsSettings";
@@ -229,10 +230,16 @@ import {
   loadArchivedProjects,
   looksLikeProject,
   subscribeArchivedProjects,
+  subscribeProjectPathsChanged,
   type ArchivedProject,
   type RecentProject,
 } from "../../projects/model/recents";
-import { loadProjectGroups } from "../../projects/model/projectGroups";
+import {
+  loadProjectGroupAssignments,
+  loadProjectGroups,
+  projectGroupColor,
+  projectGroupIdForPath,
+} from "../../projects/model/projectGroups";
 import {
   HARNESSES,
   HARNESS_TITLE,
@@ -251,10 +258,13 @@ import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   FOLDER_ACCOUNT_INHERIT,
   GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+  clearGroupProviderAccountSelection,
   clearProviderAccountSelection,
+  explicitGroupProviderAccountId,
   explicitProviderAccountId,
   groupIdForProject,
   inheritedProviderAccountId,
+  multiAccountProviders,
   newProviderAccount,
   providerAccountChoiceLabel,
   providerAccountLabel,
@@ -264,7 +274,9 @@ import {
   removeProviderAccount,
   renameProviderAccount,
   saveProviderAccount,
+  selectGroupProviderAccount,
   selectProviderAccount,
+  selectedProviderAccountId,
   subscribeProviderAccounts,
   supportsAccountProfiles,
   type ProviderAccount,
@@ -3530,6 +3542,8 @@ function ProvidersPage({
     <>
       <ProviderAccountsSettings />
 
+      <ProjectAccountAssignments recents={recents} />
+
       <UsageDisplaySettings />
 
       <Group
@@ -3622,6 +3636,158 @@ function ProvidersPage({
         </Row>
       </Group>
     </>
+  );
+}
+
+/**
+ * doi fork: every group and project with a provider account picker, all at
+ * once — a group's pick applies to its projects, which can still override it.
+ */
+function ProjectAccountAssignments({
+  recents,
+}: {
+  recents?: RecentProject[];
+}) {
+  const [version, setVersion] = useState(0);
+  useEffect(
+    () => subscribeProviderAccounts(() => setVersion((value) => value + 1)),
+    [],
+  );
+  useEffect(
+    () => subscribeProjectPathsChanged(() => setVersion((value) => value + 1)),
+    [],
+  );
+  void version;
+
+  const providers = multiAccountProviders();
+  if (providers.length === 0 || !recents?.length) return null;
+
+  const groups = loadProjectGroups();
+  const assignments = loadProjectGroupAssignments(groups);
+  const byGroup = new Map(
+    groups.map((group) => [
+      group.id,
+      { group, projects: [] as RecentProject[] },
+    ]),
+  );
+  const ungrouped: RecentProject[] = [];
+  for (const entry of recents) {
+    if (!looksLikeProject(entry.path)) continue;
+    const groupId = projectGroupIdForPath(entry.path, assignments);
+    const bucket = groupId ? byGroup.get(groupId) : undefined;
+    if (bucket) bucket.projects.push(entry);
+    else ungrouped.push(entry);
+  }
+  const sections = [
+    ...byGroup.values(),
+    { group: undefined, projects: ungrouped },
+  ].filter((section) => section.group || section.projects.length > 0);
+  if (sections.length === 0) return null;
+
+  return (
+    <Group
+      id="project-accounts"
+      title="Project accounts"
+      description="A group's account applies to every project in it that has not chosen one of its own."
+    >
+      {sections.map((section) => (
+        <div
+          key={section.group?.id ?? "ungrouped"}
+          className="border-b border-content/5 px-4 py-3.5 last:border-b-0"
+        >
+          <div className="mb-2.5 flex items-center gap-2 text-[13px] font-medium text-content">
+            {section.group ? (
+              <ProjectMascot
+                project={section.group.id}
+                color={projectGroupColor(section.group)}
+                name={section.group.mascot ?? null}
+                className="size-3.5"
+              />
+            ) : null}
+            {section.group?.name ?? "Ungrouped"}
+          </div>
+          {section.group ? (
+            <div className="mb-3 flex flex-wrap gap-3 pl-5">
+              {providers.map((provider) => (
+                <div key={provider} className="flex items-center gap-1.5">
+                  <HarnessIcon harness={provider} className="size-3.5 shrink-0" />
+                  <GroupAccountSelect provider={provider} groupId={section.group!.id} />
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <div className="flex flex-col gap-2 pl-5">
+            {section.projects.map((entry) => (
+              <div
+                key={entry.path}
+                className="flex flex-wrap items-center gap-3"
+              >
+                <span className="min-w-0 flex-1 truncate text-[12px] text-content/70">
+                  {projectName(entry.path)}
+                </span>
+                {providers.map((provider) => (
+                  <div key={provider} className="flex items-center gap-1.5">
+                    <HarnessIcon harness={provider} className="size-3.5 shrink-0" />
+                    <FolderAccountSelect provider={provider} project={entry.path} />
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </Group>
+  );
+}
+
+/** Account picker for a project group, shown in Project accounts. */
+function GroupAccountSelect({
+  provider,
+  groupId,
+}: {
+  provider: ProviderAccountProvider;
+  groupId: string;
+}) {
+  const [version, setVersion] = useState(0);
+  useEffect(
+    () => subscribeProviderAccounts(() => setVersion((value) => value + 1)),
+    [],
+  );
+  void version;
+
+  const accounts = providerAccounts(provider);
+  const explicit = explicitGroupProviderAccountId(provider, groupId);
+  const globalId = selectedProviderAccountId(
+    provider,
+    GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+  );
+  const globalAccount = accounts.find((account) => account.id === globalId);
+  const globalLabel = globalAccount
+    ? providerAccountChoiceLabel(globalAccount)
+    : providerAccountLabel(provider, globalId);
+
+  return (
+    <Select
+      label={`${HARNESS_TITLE[provider]} account`}
+      value={explicit ?? FOLDER_ACCOUNT_INHERIT}
+      options={[
+        {
+          value: FOLDER_ACCOUNT_INHERIT,
+          label: `Use global default (${globalLabel})`,
+        },
+        ...accounts.map((account) => ({
+          value: account.id,
+          label: providerAccountChoiceLabel(account),
+        })),
+      ]}
+      onChange={(next) => {
+        if (next === FOLDER_ACCOUNT_INHERIT) {
+          clearGroupProviderAccountSelection(provider, groupId);
+        } else {
+          selectGroupProviderAccount(provider, groupId, next);
+        }
+      }}
+    />
   );
 }
 
@@ -3873,6 +4039,11 @@ function ProviderAccountsSettings() {
     version,
   );
   const usage = useProviderAccountUsage(version);
+  // doi fork: Devin can never sign in in this local-only build, so listing
+  // it here is just a dead entry nobody asked for.
+  const visibleProviders = PROVIDER_ACCOUNT_PROVIDERS.filter(
+    (provider) => provider !== "devin" || !localOnly(),
+  );
 
   return (
     <Group
@@ -3881,7 +4052,7 @@ function ProviderAccountsSettings() {
       description="Claude Code and Codex accounts. A subscription is its own sign-in. A router account is a base URL plus an API key kept in the system keychain. Each account has its own config directory, so its MCP connectors stay with it. Choose a folder's account from the project menu or from Agent CLIs. The footer shows which account a chat is using."
       action={<AccountUsageRefresh usage={usage} />}
     >
-      {PROVIDER_ACCOUNT_PROVIDERS.map((provider) => {
+      {visibleProviders.map((provider) => {
         const accounts = providerAccounts(provider);
         const adding = editor?.provider === provider && !editor.accountId;
         return (
