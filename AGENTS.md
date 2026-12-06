@@ -34,8 +34,8 @@
 Список с файлами лежит в таблице «Доработки владельца» в [docs/FORK.md](docs/FORK.md). Коротко:
 
 1. Аккаунт на папку: `src/features/providers/model/providerAccounts.ts`, `src-tauri/src/provider_router.rs`, выбор в `src/features/settings/ui/SettingsView.tsx` (`FolderAccountSelect`).
-2. Только локально: `src/shared/localOnly.ts`, `src-tauri/src/local_only.rs`, `crates/monocode-core/src/local_only.rs`.
-3. Телефон через Tailscale: `src-tauri/src/phone_remote.rs`.
+2. Только локально: `src/shared/localOnly.ts`, `src-tauri/src/local_only.rs`, `crates/doi-core/src/local_only.rs`.
+3. Телефон через Tailscale: `src-tauri/src/phone_remote.rs` (сейчас выключена и спрятана из UI по просьбе владельца, см. DOI_LOG.md).
 4. Имя и иконка `doi`: `src-tauri/tauri.conf.json`, `src-tauri/Info.plist`, `src-tauri/icons/`.
 5. Вид Contexts (Settings → Layout): Focused с переключением по группам проектов. `src/features/settings/model/contextsLayout.ts`, `src/app/shell/ContextsSidebar.tsx`, правки с пометкой `doi fork` в `Sidebar.tsx`, `TitleBar.tsx`, `SettingsView.tsx`, `App.tsx`.
 6. HTML как сайт и PDF в эксплорере: `src-tauri/src/file_preview.rs` (схема `monofile`), `src/features/files/ui/WebFilePreview.tsx`, пометки `doi fork` в `FileEditor.tsx`, `FilePane.tsx`.
