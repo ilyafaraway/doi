@@ -4019,11 +4019,6 @@ function ProviderAccountsSettings({
                   </div>
                   <AccountUsageMeters limits={limits} now={usage.now} />
                   <div className="flex w-24 shrink-0 items-center justify-end gap-1">
-                    {account.isDefault ? (
-                      <span className="mr-1 text-[10px] font-medium uppercase tracking-wide text-content/30">
-                        Default
-                      </span>
-                    ) : null}
                     <button
                       type="button"
                       disabled={Boolean(working)}
