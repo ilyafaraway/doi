@@ -35,11 +35,12 @@ type ToggleProps = {
 };
 
 export function MarkdownModeToggle({ mode, onChange }: ToggleProps) {
+  // doi fork: opaque app-colored pill, readable over light and dark pages.
   return (
     <div
       role="tablist"
       aria-label="Markdown view"
-      className="flex rounded-md border border-content/10 bg-content/10 p-0.5 backdrop-blur-md"
+      className="flex rounded-md border border-content/15 bg-background-base p-0.5 shadow-sm"
     >
       <ModeTab
         label="Preview"

@@ -1339,7 +1339,7 @@ function HtmlPreviewActions({
   onReload: () => void;
 }) {
   const button =
-    "flex size-6 items-center justify-center rounded-md border border-content/10 bg-content/10 text-content/60 backdrop-blur-md hover:text-content";
+    "flex size-6 items-center justify-center rounded-md border border-content/15 bg-background-base text-content/70 shadow-sm hover:text-content";
   return (
     <>
       <button
