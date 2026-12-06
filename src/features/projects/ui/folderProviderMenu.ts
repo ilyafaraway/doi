@@ -66,8 +66,11 @@ export function folderProviderMenuItems(
     : groupHarness
       ? `From group · ${HARNESS_TITLE[groupHarness]}`
       : "Not chosen";
-  const items: TabGroupMenuExtraItem[] = [
-    {
+  // doi fork: with a single installed agent there is nothing to choose.
+  const harnesses = connectedHarnesses(ownHarness);
+  const items: TabGroupMenuExtraItem[] = [];
+  if (harnesses.length > 1)
+    items.push({
       id: "folder-agent",
       label: "Agent",
       description: agentDescription,
@@ -85,15 +88,14 @@ export function folderProviderMenuItems(
               },
             ]
           : []),
-        ...connectedHarnesses(ownHarness).map((harness) => ({
+        ...harnesses.map((harness) => ({
           kind: "item" as const,
           id: `${AGENT_PREFIX}${harness}`,
           label: HARNESS_TITLE[harness],
           checked: ownHarness === harness,
         })),
       ],
-    },
-  ];
+    });
 
   for (const provider of multiAccountProviders()) {
     const explicit = explicitProviderAccountId(provider, project);

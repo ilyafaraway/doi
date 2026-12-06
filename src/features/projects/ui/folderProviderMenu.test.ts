@@ -14,6 +14,11 @@ import {
   applyFolderProviderAction,
   folderProviderMenuItems,
 } from "./folderProviderMenu";
+import {
+  markHarnessAvailabilityProbed,
+  setHarnessAvailability,
+} from "../../../integrations/harness/core/availabilityState";
+import { groupProviderMenuItems } from "./groupProviderMenu";
 
 beforeEach(() => {
   localStorage.clear();
@@ -122,5 +127,17 @@ describe("folder provider menu", () => {
     expect(explicitProviderAccountId("claude", "/repo/a")).toBe(
       DEFAULT_PROVIDER_ACCOUNT_ID,
     );
+  });
+
+  it("hides the agent row when only one agent is installed", () => {
+    const only = Object.fromEntries(
+      HARNESSES.map((id) => [id, id === "claude"]),
+    ) as Record<(typeof HARNESSES)[number], boolean>;
+    setHarnessAvailability(only);
+    markHarnessAvailabilityProbed();
+    expect(folderProviderMenuItems("/repo/a").map((item) => item.id)).toEqual(
+      [],
+    );
+    expect(groupProviderMenuItems("group-1")).toEqual([]);
   });
 });

@@ -34,12 +34,13 @@ const INHERIT = "inherit";
 
 export function groupProviderMenuItems(groupId: string): TabGroupMenuExtraItem[] {
   const harness = loadGroupDefaultHarness(groupId);
+  const harnesses = connectedHarnesses(harness);
   const agent: TabGroupMenuExtraItem = {
     id: "group-agent",
     label: "Agent",
     description: harness ? HARNESS_TITLE[harness] : "Not chosen",
     icon: Bot,
-    submenu: connectedHarnesses(harness).map((id) => ({
+    submenu: harnesses.map((id) => ({
       kind: "item" as const,
       id: `${AGENT_PREFIX}${id}`,
       label: HARNESS_TITLE[id],
@@ -68,7 +69,8 @@ export function groupProviderMenuItems(groupId: string): TabGroupMenuExtraItem[]
       })),
     };
   });
-  return [agent, ...accounts];
+  // doi fork: with a single installed agent there is nothing to choose.
+  return harnesses.length > 1 ? [agent, ...accounts] : accounts;
 }
 
 /**
