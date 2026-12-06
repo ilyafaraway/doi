@@ -283,14 +283,10 @@ describe("Codex requests reach the chat and notifications", () => {
       expect.objectContaining({ sessionId: session.id, body: "Source" }),
     );
     const buttons = () => Array.from(container.querySelectorAll("button"));
+    // A single-select pick answers right away, with no separate Continue click.
     await act(async () =>
       buttons()
         .find((b) => b.textContent?.trim() === "Decline")!
-        .click(),
-    );
-    await act(async () =>
-      buttons()
-        .find((b) => b.textContent?.trim() === "Continue")!
         .click(),
     );
     expect(sent.find((m) => m.id === 91)?.result).toEqual({
@@ -430,19 +426,15 @@ describe("Codex requests reach the chat and notifications", () => {
         expect(sent.find((m) => m.id === 91)?.result).toEqual({ answers: {} });
         expect(document.querySelector("[data-question-form]")).toBeNull();
         expect(document.querySelector(".approval-toast")).toBeNull();
+      } else if (action === "click") {
+        // The click itself was a single-select pick, so it already answered —
+        // there is no separate Continue step to wait for.
+        expect(sent.find((m) => m.id === 91)?.result).toEqual({
+          answers: { q: { answers: ["Local"] } },
+        });
       } else {
         expect(sent.some((m) => m.id === 91)).toBe(false);
         expect(document.querySelector("[data-question-form]")).not.toBeNull();
-        if (action === "click") {
-          await act(async () => {
-            Array.from(container.querySelectorAll("button"))
-              .find((b) => b.textContent?.trim() === "Continue")!
-              .click();
-          });
-          expect(sent.find((m) => m.id === 91)?.result).toEqual({
-            answers: { q: { answers: ["Local"] } },
-          });
-        }
       }
       expect(
         invoke.mock.calls.filter(

@@ -1,9 +1,10 @@
 import { Bot, CircleDot } from "../../../shared/ui/icons";
 import {
   FOLDER_ACCOUNT_INHERIT,
-  GLOBAL_PROVIDER_ACCOUNT_SCOPE,
   clearProviderAccountSelection,
   explicitProviderAccountId,
+  groupIdForProject,
+  inheritedProviderAccountId,
   providerAccountChoiceLabel,
   providerAccountLabel,
   providerAccounts,
@@ -70,6 +71,9 @@ export function folderProviderMenuItems(
     },
   ];
 
+  // doi fork: a grouped project without its own pick follows the group's, if
+  // the group has one, so the "inherit" row names that instead of global.
+  const groupId = groupIdForProject(project);
   for (const provider of profileProviders()) {
     const explicit = explicitProviderAccountId(provider, project);
     const resolved = selectedProviderAccountId(provider, project);
@@ -81,21 +85,25 @@ export function folderProviderMenuItems(
         : providerAccountLabel(provider, accountId);
     };
     const resolvedLabel = labelFor(resolved);
-    const globalLabel = labelFor(
-      selectedProviderAccountId(provider, GLOBAL_PROVIDER_ACCOUNT_SCOPE),
-    );
+    const inheritedLabel = labelFor(inheritedProviderAccountId(provider, project));
+    const inheritRowLabel = groupId
+      ? `Inherit from group (${inheritedLabel})`
+      : `Use global default (${inheritedLabel})`;
     items.push({
       id: `folder-account-${provider}`,
       label: `${HARNESS_TITLE[provider]} account`,
-      description: explicit
-        ? resolvedLabel
-        : `Global default · ${resolvedLabel}`,
+      description:
+        explicit != null
+          ? resolvedLabel
+          : groupId
+            ? `From group · ${resolvedLabel}`
+            : `Global default · ${resolvedLabel}`,
       icon: CircleDot,
       submenu: [
         {
           kind: "item",
           id: `${ACCOUNT_PREFIX}${provider}:${FOLDER_ACCOUNT_INHERIT}`,
-          label: `Use global default (${globalLabel})`,
+          label: inheritRowLabel,
           checked: explicit == null,
         },
         ...accounts.map((account) => ({

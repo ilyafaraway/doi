@@ -1,11 +1,17 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { saveProjectGroups, setProjectGroupAssignment } from "../../projects/model/projectGroups";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   GLOBAL_PROVIDER_ACCOUNT_SCOPE,
+  clearGroupProviderAccountSelection,
+  clearGroupProviderAccountSelections,
   clearProviderAccountSelection,
   clearProviderAccountSelections,
+  explicitGroupProviderAccountId,
   explicitProviderAccountId,
+  groupIdForProject,
+  inheritedProviderAccountId,
   newProviderAccount,
   providerAccountChoiceLabel,
   providerAccountLabel,
@@ -17,6 +23,7 @@ import {
   renameProviderAccount,
   saveProviderAccount,
   selectedProviderAccountId,
+  selectGroupProviderAccount,
   selectProviderAccount,
   supportsAccountProfiles,
 } from "./providerAccounts";
@@ -193,6 +200,58 @@ describe("provider accounts", () => {
     expect(selectedProviderAccountId("claude", "/repo/new")).toBe(
       DEFAULT_PROVIDER_ACCOUNT_ID,
     );
+  });
+
+  it("falls back to a project's group account before the global default", () => {
+    saveProjectGroups([{ id: "group-1", name: "Brawe", collapsed: false }]);
+    setProjectGroupAssignment("/repo/brawe-gti", "group-1");
+    const work = { id: "account-work", provider: "codex" as const, label: "Work" };
+    saveProviderAccount(work);
+
+    expect(groupIdForProject("/repo/brawe-gti")).toBe("group-1");
+    selectGroupProviderAccount("codex", "group-1", work.id);
+    expect(explicitGroupProviderAccountId("codex", "group-1")).toBe(work.id);
+    expect(selectedProviderAccountId("codex", "/repo/brawe-gti")).toBe(work.id);
+    // A project outside the group is unaffected.
+    expect(selectedProviderAccountId("codex", "/repo/other")).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+
+    // The project's own pick still wins over its group's.
+    selectProviderAccount("codex", "/repo/brawe-gti", DEFAULT_PROVIDER_ACCOUNT_ID);
+    expect(selectedProviderAccountId("codex", "/repo/brawe-gti")).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+    expect(inheritedProviderAccountId("codex", "/repo/brawe-gti")).toBe(work.id);
+
+    clearProviderAccountSelection("codex", "/repo/brawe-gti");
+    expect(selectedProviderAccountId("codex", "/repo/brawe-gti")).toBe(work.id);
+
+    clearGroupProviderAccountSelection("codex", "group-1");
+    expect(selectedProviderAccountId("codex", "/repo/brawe-gti")).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+  });
+
+  it("falls back to the global default when a project's group has no pick of its own", () => {
+    saveProjectGroups([{ id: "group-2", name: "Sk", collapsed: false }]);
+    setProjectGroupAssignment("/repo/layr", "group-2");
+    const work = { id: "account-work", provider: "claude" as const, label: "Work" };
+    saveProviderAccount(work);
+    selectProviderAccount("claude", GLOBAL_PROVIDER_ACCOUNT_SCOPE, work.id);
+
+    expect(selectedProviderAccountId("claude", "/repo/layr")).toBe(work.id);
+  });
+
+  it("drops every account choice stored for a deleted group", () => {
+    saveProjectGroups([{ id: "group-3", name: "Jobs", collapsed: false }]);
+    const work = { id: "account-work", provider: "claude" as const, label: "Work" };
+    saveProviderAccount(work);
+    selectGroupProviderAccount("claude", "group-3", work.id);
+    expect(explicitGroupProviderAccountId("claude", "group-3")).toBe(work.id);
+
+    clearGroupProviderAccountSelections("group-3");
+    expect(explicitGroupProviderAccountId("claude", "group-3")).toBeUndefined();
   });
 
   it("remembers a selection per project and ignores unknown ids", () => {

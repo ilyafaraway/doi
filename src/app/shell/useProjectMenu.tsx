@@ -80,6 +80,11 @@ import {
   applyFolderProviderAction,
   folderProviderMenuItems,
 } from "../../features/projects/ui/folderProviderMenu";
+import {
+  applyGroupProviderAction,
+  groupProviderMenuItems,
+} from "../../features/projects/ui/groupProviderMenu";
+import { clearGroupProviderAccountSelections } from "../../features/providers/model/providerAccounts";
 
 const REVEAL_LABEL = IS_MAC
   ? "Reveal in Finder"
@@ -486,6 +491,7 @@ export function useProjectMenu({
     if (!groupMenu) return null;
     const group = loadProjectGroups().find((item) => item.id === groupMenu.id);
     if (!group) return null;
+    const providerItems = groupProviderMenuItems(group.id);
     return (
       <TabGroupMenu
         x={groupMenu.x}
@@ -533,19 +539,24 @@ export function useProjectMenu({
         showActions={false}
         ariaLabel="Project group actions"
         extraItems={[
+          ...providerItems,
           {
             id: "delete-project-group",
             label: "Delete group",
             description: "Projects will become ungrouped",
             icon: Trash2,
             danger: true,
+            sepBefore: providerItems.length > 0,
           },
         ]}
-        onExtraPick={(action) =>
-          action === "delete-project-group"
-            ? deleteProjectGroup(group.id)
-            : undefined
-        }
+        onExtraPick={(action) => {
+          if (applyGroupProviderAction(group.id, action)) return;
+          if (action === "delete-project-group") {
+            clearGroupProviderAccountSelections(group.id);
+            return deleteProjectGroup(group.id);
+          }
+          return undefined;
+        }}
       />
     );
   };

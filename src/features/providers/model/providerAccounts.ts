@@ -1,9 +1,15 @@
 import { pathKey } from "../../../shared/lib/paths";
+import {
+  loadProjectGroupAssignments,
+  projectGroupIdForPath,
+} from "../../projects/model/projectGroups";
 import type { HarnessId } from "../../sessions/model/session";
 
 const ACCOUNTS_KEY = "monocode.providerAccounts.v1";
 const SELECTIONS_KEY = "monocode.providerAccountSelections.v1";
 const CHANGE_EVENT = "monocode-provider-accounts-changed";
+/** doi fork: selection key prefix for a project group's own account pick. */
+const GROUP_SELECTION_PREFIX = "group:";
 
 export const DEFAULT_PROVIDER_ACCOUNT_ID = "default";
 const DEFAULT_PROVIDER_ACCOUNT_LABEL = "Default account";
@@ -290,9 +296,49 @@ export function explicitProviderAccountId(
     : undefined;
 }
 
+/** doi fork: the project group `project` belongs to, if any. */
+export function groupIdForProject(project: string | undefined): string | undefined {
+  if (!project) return undefined;
+  return projectGroupIdForPath(project, loadProjectGroupAssignments());
+}
+
+function groupSelectionKey(groupId: string): string {
+  return `${GROUP_SELECTION_PREFIX}${groupId}`;
+}
+
+/** doi fork: a group's own choice, when one is stored and the account still exists. */
+export function explicitGroupProviderAccountId(
+  provider: ProviderAccountProvider,
+  groupId: string,
+): string | undefined {
+  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
+  const id = selections[groupSelectionKey(groupId)]?.[provider];
+  return providerAccounts(provider).some((account) => account.id === id)
+    ? id
+    : undefined;
+}
+
+/**
+ * doi fork: what a project with no override of its own would use — its
+ * group's pick, else the global default.
+ */
+export function inheritedProviderAccountId(
+  provider: ProviderAccountProvider,
+  project: string | undefined,
+): string {
+  const groupId = groupIdForProject(project);
+  const fromGroup = groupId
+    ? explicitGroupProviderAccountId(provider, groupId)
+    : undefined;
+  return (
+    fromGroup ?? selectedProviderAccountId(provider, GLOBAL_PROVIDER_ACCOUNT_SCOPE)
+  );
+}
+
 /**
  * Account new chats in `project` should start with. A folder override wins,
- * then the global default, then the provider CLI's own login.
+ * then its group's account, then the global default, then the provider
+ * CLI's own login.
  */
 export function selectedProviderAccountId(
   provider: ProviderAccountProvider,
@@ -300,14 +346,53 @@ export function selectedProviderAccountId(
 ): string {
   const explicit = explicitProviderAccountId(provider, project);
   if (explicit) return explicit;
-  if (selectionKey(project) !== GLOBAL_PROVIDER_ACCOUNT_SCOPE) {
-    const global = explicitProviderAccountId(
-      provider,
-      GLOBAL_PROVIDER_ACCOUNT_SCOPE,
-    );
-    if (global) return global;
+  if (selectionKey(project) === GLOBAL_PROVIDER_ACCOUNT_SCOPE) {
+    return DEFAULT_PROVIDER_ACCOUNT_ID;
   }
-  return DEFAULT_PROVIDER_ACCOUNT_ID;
+  return inheritedProviderAccountId(provider, project);
+}
+
+/** doi fork: bind a project group's new projects to an account. */
+export function selectGroupProviderAccount(
+  provider: ProviderAccountProvider,
+  groupId: string,
+  accountId: string,
+): void {
+  if (!providerAccounts(provider).some((account) => account.id === accountId)) {
+    return;
+  }
+  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
+  const key = groupSelectionKey(groupId);
+  selections[key] = { ...selections[key], [provider]: accountId };
+  writeJson(SELECTIONS_KEY, selections);
+  announceChange();
+}
+
+/** doi fork: drop a group's choice so its projects follow the global default again. */
+export function clearGroupProviderAccountSelection(
+  provider: ProviderAccountProvider,
+  groupId: string,
+): void {
+  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
+  const key = groupSelectionKey(groupId);
+  const current = selections[key];
+  if (!current || current[provider] == null) return;
+  const next = { ...current };
+  delete next[provider];
+  if (Object.keys(next).length === 0) delete selections[key];
+  else selections[key] = next;
+  writeJson(SELECTIONS_KEY, selections);
+  announceChange();
+}
+
+/** doi fork: drop every account choice stored for a deleted group. */
+export function clearGroupProviderAccountSelections(groupId: string): void {
+  const key = groupSelectionKey(groupId);
+  const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
+  if (!selections[key]) return;
+  delete selections[key];
+  writeJson(SELECTIONS_KEY, selections);
+  announceChange();
 }
 
 export function selectProviderAccount(

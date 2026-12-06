@@ -51,6 +51,7 @@
 | Имя и иконка doi | `src-tauri/tauri.conf.json`, `src-tauri/Info.plist`, `src-tauri/icons/` | Своё название и иконка в Dock. Каталог `Assets.car` автора отключён. |
 | Облачная сборка | `.github/workflows/doi-build.yml`, `scripts/doi-cloud-build.sh` | Собирает doi.app на Маке GitHub по кнопке «Газ». Остальные workflow выключены поштучно. |
 | Аккаунт в строке провайдера | `src/features/settings/ui/SettingsView.tsx` (`FolderAccountSelect`) | Выбор личного или рабочего аккаунта прямо в Settings → Agent CLIs. |
+| Аккаунт на группу проектов | `src/features/providers/model/providerAccounts.ts`, `src/features/projects/ui/groupProviderMenu.ts`, `src/features/projects/ui/folderProviderMenu.ts`, `src/app/shell/useProjectMenu.tsx`, `src/features/settings/ui/SettingsView.tsx` | Группе можно назначить аккаунт (правой кнопкой по группе). Новый проект без своего выбора наследует его, а не глобальный дефолт. |
 | Свой идентификатор | `src-tauri/tauri.conf.json`, `src-tauri/src/bundle_migration.rs`, `DEV_BUNDLE_ID` в `src-tauri/src/macos.rs` | `com.doi.desktop` вместо `com.monocode.desktop`. При первом запуске копирует старые данные. |
 | Без иконки моносов в меню | `src-tauri/src/mono_chat.rs`, `src/features/settings/ui/SettingsView.tsx` | Иконка в строке меню macOS всегда скрыта. |
 | Вид Contexts | `src/features/settings/model/contextsLayout.ts`, `src/app/shell/ContextsSidebar.tsx` | Focused с переключением по группам проектов. Settings → Layout → Contexts. |

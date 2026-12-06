@@ -4,8 +4,10 @@ import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   explicitProviderAccountId,
   saveProviderAccount,
+  selectGroupProviderAccount,
   selectProviderAccount,
 } from "../../providers/model/providerAccounts";
+import { saveProjectGroups, setProjectGroupAssignment } from "../model/projectGroups";
 import { loadProjectProviderSettings } from "../../sessions/model/projectProviders";
 import { HARNESSES } from "../../sessions/model/session";
 import {
@@ -90,6 +92,24 @@ describe("folder provider menu", () => {
     );
     expect(row && "label" in row ? row.label : "").toBe(
       "Work router · router.example",
+    );
+  });
+
+  it("names a grouped project's inherit row after its group", () => {
+    saveProjectGroups([{ id: "group-1", name: "Brawe", collapsed: false }]);
+    setProjectGroupAssignment("/repo/brawe-gti", "group-1");
+    saveProviderAccount({ id: "account-work", provider: "claude", label: "Work" });
+    selectGroupProviderAccount("claude", "group-1", "account-work");
+
+    const account = folderProviderMenuItems("/repo/brawe-gti").find(
+      (item) => item.id === "folder-account-claude",
+    );
+    expect(account?.description).toBe("From group · Work");
+    const inherit = account?.submenu?.find(
+      (entry) => entry.kind === "item" && entry.id.endsWith(":inherit"),
+    );
+    expect(inherit && "label" in inherit ? inherit.label : "").toBe(
+      "Inherit from group (Work)",
     );
   });
 

@@ -232,6 +232,7 @@ import {
   type ArchivedProject,
   type RecentProject,
 } from "../../projects/model/recents";
+import { loadProjectGroups } from "../../projects/model/projectGroups";
 import {
   HARNESSES,
   HARNESS_TITLE,
@@ -252,6 +253,8 @@ import {
   GLOBAL_PROVIDER_ACCOUNT_SCOPE,
   clearProviderAccountSelection,
   explicitProviderAccountId,
+  groupIdForProject,
+  inheritedProviderAccountId,
   newProviderAccount,
   providerAccountChoiceLabel,
   providerAccountLabel,
@@ -262,7 +265,6 @@ import {
   renameProviderAccount,
   saveProviderAccount,
   selectProviderAccount,
-  selectedProviderAccountId,
   subscribeProviderAccounts,
   supportsAccountProfiles,
   type ProviderAccount,
@@ -3648,14 +3650,22 @@ function FolderAccountSelect({
   const accounts = providerAccounts(provider);
   const scope = project ?? GLOBAL_PROVIDER_ACCOUNT_SCOPE;
   const explicit = explicitProviderAccountId(provider, scope);
-  const globalId = selectedProviderAccountId(
-    provider,
-    GLOBAL_PROVIDER_ACCOUNT_SCOPE,
-  );
-  const globalAccount = accounts.find((account) => account.id === globalId);
-  const globalLabel = globalAccount
-    ? providerAccountChoiceLabel(globalAccount)
-    : providerAccountLabel(provider, globalId);
+  // doi fork: a grouped project's "inherit" follows its group's pick, not
+  // the global default straight away.
+  const groupId = project ? groupIdForProject(project) : undefined;
+  const groupName = groupId
+    ? loadProjectGroups().find((group) => group.id === groupId)?.name
+    : undefined;
+  const inheritedId = project
+    ? inheritedProviderAccountId(provider, project)
+    : undefined;
+  const inheritedAccount = accounts.find((account) => account.id === inheritedId);
+  const inheritedLabel = inheritedAccount
+    ? providerAccountChoiceLabel(inheritedAccount)
+    : providerAccountLabel(provider, inheritedId);
+  const inheritOptionLabel = groupName
+    ? `Inherit from group "${groupName}" (${inheritedLabel})`
+    : `Use global default (${inheritedLabel})`;
   const value = project
     ? (explicit ?? FOLDER_ACCOUNT_INHERIT)
     : (explicit ?? DEFAULT_PROVIDER_ACCOUNT_ID);
@@ -3668,7 +3678,7 @@ function FolderAccountSelect({
           ? [
               {
                 value: FOLDER_ACCOUNT_INHERIT,
-                label: `Use global default (${globalLabel})`,
+                label: inheritOptionLabel,
               },
             ]
           : []),
