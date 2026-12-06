@@ -2,14 +2,22 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, createElement, startTransition, Suspense } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { attachProjectSwipe, useProjectSwipe } from "./useProjectSwipe";
+import {
+  attachProjectSwipe,
+  useProjectSwipe,
+  type ProjectSwipeCommit,
+} from "./useProjectSwipe";
 
 let root: HTMLDivElement;
 let detach: () => void;
 let cwd: string;
-let select: ReturnType<typeof vi.fn>;
+let change: ReturnType<typeof vi.fn>;
+let end: ReturnType<typeof vi.fn>;
 let reactRoot: Root | undefined;
 const projects = ["/work/alpha", "remote://host/work/beta", "/work/gamma"];
+// Wide enough that the commit threshold (a third of this) sits clear of the
+// axis-lock distance, so a test can land a drag between the two on purpose.
+const WIDTH = 150;
 
 function wheel(
   deltaX: number,
@@ -36,15 +44,21 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(performance, "now").mockImplementation(() => Date.now());
   root = document.createElement("div");
+  Object.defineProperty(root, "clientWidth", {
+    value: WIDTH,
+    configurable: true,
+  });
   document.body.append(root);
   cwd = projects[1];
-  select = vi.fn((path: string) => {
-    cwd = path;
+  change = vi.fn();
+  end = vi.fn((commit: ProjectSwipeCommit | null) => {
+    if (commit) cwd = commit.neighborPath;
   });
   detach = attachProjectSwipe(root, () => ({
     cwd,
     projects,
-    onSelectProject: select,
+    onDragChange: change,
+    onDragEnd: end,
   }));
 });
 afterEach(() => {
@@ -57,30 +71,67 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("recognizes a deliberate short swipe without waiting for the gesture to end", () => {
-  wheel(12);
-  expect(select).not.toHaveBeenCalled();
-  wheel(18);
-  expect(select).toHaveBeenCalledExactlyOnceWith(projects[2]);
-});
-
-it("accumulates a swipe and selects once through a long momentum tail", () => {
+it("tracks the drag live, without committing until the gesture ends", () => {
   wheel(25);
-  expect(select).not.toHaveBeenCalled();
-  expect(wheel(40).defaultPrevented).toBe(true);
-  expect(select).toHaveBeenCalledWith(projects[2]);
-  for (let i = 0; i < 30; i++) {
-    vi.advanceTimersByTime(30);
-    wheel(i % 2 ? -5 : 20);
-  }
-  expect(select).toHaveBeenCalledTimes(1);
-  vi.advanceTimersByTime(250);
-  wheel(-70);
-  expect(select).toHaveBeenLastCalledWith(projects[1]);
-  expect(select).toHaveBeenCalledTimes(2);
+  expect(change).toHaveBeenLastCalledWith({
+    x: 25,
+    direction: 1,
+    distance: WIDTH,
+    neighborPath: projects[2],
+  });
+  expect(end).not.toHaveBeenCalled();
+  wheel(10);
+  expect(change).toHaveBeenLastCalledWith({
+    x: 35,
+    direction: 1,
+    distance: WIDTH,
+    neighborPath: projects[2],
+  });
+  expect(end).not.toHaveBeenCalled();
 });
 
-it("does not wrap at either boundary or navigate from a non-project view", () => {
+it("commits to the neighbor once released past the commit distance", () => {
+  wheel(25);
+  expect(wheel(30).defaultPrevented).toBe(true);
+  expect(end).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(250);
+  expect(end).toHaveBeenCalledExactlyOnceWith({
+    direction: 1,
+    neighborPath: projects[2],
+  });
+});
+
+it("snaps back instead of committing when released under the commit distance", () => {
+  wheel(25);
+  vi.advanceTimersByTime(250);
+  expect(change).toHaveBeenLastCalledWith(null);
+  expect(end).toHaveBeenCalledExactlyOnceWith(null);
+});
+
+it("keeps tracking through a momentum tail and resolves only once it goes quiet", () => {
+  wheel(25);
+  for (let i = 0; i < 10; i++) {
+    vi.advanceTimersByTime(30); // well under the idle gap
+    wheel(5);
+  }
+  expect(end).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(250);
+  expect(end).toHaveBeenCalledExactlyOnceWith({
+    direction: 1,
+    neighborPath: projects[2],
+  });
+
+  cwd = projects[2];
+  wheel(-70);
+  vi.advanceTimersByTime(250);
+  expect(end).toHaveBeenCalledTimes(2);
+  expect(end).toHaveBeenLastCalledWith({
+    direction: -1,
+    neighborPath: projects[1],
+  });
+});
+
+it("never starts a drag past either boundary or from a non-project view", () => {
   for (const [path, delta] of [
     [projects[0], -80],
     [projects[2], 80],
@@ -90,7 +141,9 @@ it("does not wrap at either boundary or navigate from a non-project view", () =>
     vi.advanceTimersByTime(250);
     expect(wheel(delta).defaultPrevented).toBe(true);
   }
-  expect(select).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(250);
+  expect(change).not.toHaveBeenCalled();
+  expect(end).not.toHaveBeenCalled();
 });
 
 it("keeps a vertical or diagonal gesture scrolling even when its tail turns horizontal", () => {
@@ -98,7 +151,8 @@ it("keeps a vertical or diagonal gesture scrolling even when its tail turns hori
   expect(wheel(90, 2).defaultPrevented).toBe(false);
   vi.advanceTimersByTime(250);
   expect(wheel(70, 60).defaultPrevented).toBe(false);
-  expect(select).not.toHaveBeenCalled();
+  expect(change).not.toHaveBeenCalled();
+  expect(end).not.toHaveBeenCalled();
 });
 
 it.each(["ctrlKey", "metaKey", "altKey", "shiftKey"])(
@@ -106,7 +160,7 @@ it.each(["ctrlKey", "metaKey", "altKey", "shiftKey"])(
   (modifier) => {
     expect(wheel(80, 0, { [modifier]: true }).defaultPrevented).toBe(false);
     wheel(80);
-    expect(select).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
   },
 );
 
@@ -117,7 +171,7 @@ it.each(["input", "textarea", "select", "div"])(
     if (tag === "div") target.setAttribute("contenteditable", "true");
     root.append(target);
     expect(wheel(80, 0, {}, target).defaultPrevented).toBe(false);
-    expect(select).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
   },
 );
 
@@ -133,19 +187,24 @@ it("reserves a nested horizontal scroller, including at its edge and over SVGs",
   scroller.append(svg);
   root.append(scroller);
   expect(wheel(80, 0, {}, svg).defaultPrevented).toBe(false);
-  expect(select).not.toHaveBeenCalled();
+  expect(change).not.toHaveBeenCalled();
 });
 
 it("normalizes line deltas and matches project paths with trailing slashes", () => {
   cwd = projects[0] + "/";
   wheel(4, 0, { deltaMode: 1 });
-  expect(select).toHaveBeenCalledWith(projects[1]);
+  expect(change).toHaveBeenLastCalledWith({
+    x: 64,
+    direction: 1,
+    distance: WIDTH,
+    neighborPath: projects[1],
+  });
 });
 
 it("detaches the listener", () => {
   detach();
   expect(wheel(80).defaultPrevented).toBe(false);
-  expect(select).not.toHaveBeenCalled();
+  expect(change).not.toHaveBeenCalled();
 });
 
 it("only exposes committed project options to the wheel listener", async () => {
@@ -164,7 +223,8 @@ it("only exposes committed project options to the wheel listener", async () => {
     const ref = useProjectSwipe(true, {
       cwd: project,
       projects,
-      onSelectProject: select,
+      onDragChange: change,
+      onDragEnd: end,
     });
     if (suspend) {
       attemptedRender();
@@ -185,20 +245,24 @@ it("only exposes committed project options to the wheel listener", async () => {
   expect(attemptedRender).toHaveBeenCalled();
   const target = root.querySelector("[data-swipe-root]")!;
   act(() => {
-    wheel(30, 0, {}, target);
+    wheel(60, 0, {}, target);
   });
-  expect(select).toHaveBeenCalledExactlyOnceWith(projects[2]);
+  vi.advanceTimersByTime(250);
+  expect(end).toHaveBeenCalledExactlyOnceWith({
+    direction: 1,
+    neighborPath: projects[2],
+  });
 
   // A later committed update must become visible without reattaching/resetting
   // the listener's momentum guard.
   await act(async () => reactRoot!.render(view(projects[0])));
   act(() => {
-    wheel(30, 0, {}, target);
+    wheel(60, 0, {}, target);
   });
-  expect(select).toHaveBeenCalledTimes(1);
   vi.advanceTimersByTime(250);
-  act(() => {
-    wheel(30, 0, {}, target);
+  expect(end).toHaveBeenCalledTimes(2);
+  expect(end).toHaveBeenLastCalledWith({
+    direction: 1,
+    neighborPath: projects[1],
   });
-  expect(select).toHaveBeenLastCalledWith(projects[1]);
 });

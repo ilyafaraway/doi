@@ -1,20 +1,42 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { sameProjectPath } from "../../features/projects/model/recents";
 
+/** A live drag frame: the panel should sit exactly `x` px off its rest position. */
+export type ProjectSwipeDrag = {
+  x: number;
+  direction: 1 | -1;
+  /** The sidebar's own width, the reference the caller scales its animation to. */
+  distance: number;
+  neighborPath: string;
+};
+
+export type ProjectSwipeCommit = {
+  direction: 1 | -1;
+  neighborPath: string;
+};
+
 type ProjectSwipeOptions = {
   cwd: string;
   projects: readonly string[];
-  onSelectProject?: (path: string) => void;
+  /** Fired on every qualifying wheel tick while a drag is live; `null` clears it. */
+  onDragChange?: (drag: ProjectSwipeDrag | null) => void;
+  /** Fired once the gesture settles: a neighbor to commit to, or `null` to snap back. */
+  onDragEnd?: (commit: ProjectSwipeCommit | null) => void;
 };
 
+// How long a gesture can go quiet before it counts as released. Trackpad
+// momentum keeps firing decaying wheel events well after fingers lift, so
+// this also doubles as the wait for that tail to settle.
 const GESTURE_IDLE_MS = 220;
-const SWIPE_DISTANCE = 30;
+// How far, as a fraction of the sidebar's width, a released drag must have
+// travelled to commit to the neighbor instead of snapping back.
+const COMMIT_FRACTION = 1 / 3;
 // How far the gesture must travel before its axis (horizontal swipe vs.
 // vertical/diagonal scroll) is locked in. A trackpad's first few pixels are
 // noisy (finger landing, slight diagonal drift), so deciding too early on a
 // deliberate horizontal swipe can misread it as a scroll and ignore the rest
 // of the gesture. Waiting for more distance lets that initial noise average
-// out before the one-shot decision below.
+// out before the axis is committed.
 const AXIS_DECISION_DISTANCE = 18;
 
 function reservedTarget(root: HTMLElement, target: EventTarget | null) {
@@ -43,24 +65,60 @@ export function attachProjectSwipe(
   root: HTMLElement,
   current: () => ProjectSwipeOptions,
 ): () => void {
-  let lastEvent = -Infinity;
   let x = 0;
   let y = 0;
   let axis: "pending" | "horizontal" | "reserved" = "pending";
-  let consumed = false;
-  const onWheel = (event: WheelEvent) => {
-    const now = performance.now();
-    if (now - lastEvent > GESTURE_IDLE_MS) {
+  // Whether this gesture has actually shown a live drag (crossed the axis
+  // decision as horizontal and landed on a real neighbor).
+  let dragging = false;
+  let idleTimer: number | undefined;
+
+  const clearIdleTimer = () => {
+    if (idleTimer === undefined) return;
+    window.clearTimeout(idleTimer);
+    idleTimer = undefined;
+  };
+
+  // The gesture went quiet for a beat: decide whether it travelled far
+  // enough to commit, or should snap back to where it started.
+  const finishGesture = () => {
+    idleTimer = undefined;
+    if (!dragging) {
       x = y = 0;
-      consumed = false;
-      axis = reservedTarget(root, event.target) ? "reserved" : "pending";
+      axis = "pending";
+      return;
     }
-    lastEvent = now;
+    const { cwd, projects, onDragChange, onDragEnd } = current();
+    const index = projects.findIndex((path) => sameProjectPath(path, cwd));
+    const direction: 1 | -1 = x > 0 ? 1 : -1;
+    const neighborPath =
+      index >= 0 ? projects[index + direction] : undefined;
+    const distance = Math.max(root.clientWidth, 1);
+    const commit = !!neighborPath && Math.abs(x) >= distance * COMMIT_FRACTION;
+    x = y = 0;
+    axis = "pending";
+    dragging = false;
+    if (commit && neighborPath) {
+      onDragEnd?.({ direction, neighborPath });
+    } else {
+      onDragChange?.(null);
+      onDragEnd?.(null);
+    }
+  };
+
+  const onWheel = (event: WheelEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
       axis = "reserved";
+    } else if (axis === "pending" && reservedTarget(root, event.target)) {
+      axis = "reserved";
     }
-    const { cwd, projects, onSelectProject } = current();
-    if (axis === "reserved" || !onSelectProject || projects.length < 2) return;
+    const { cwd, projects, onDragChange } = current();
+    if (axis === "reserved" || !onDragChange || projects.length < 2) {
+      clearIdleTimer();
+      return;
+    }
+    clearIdleTimer();
+    idleTimer = window.setTimeout(finishGesture, GESTURE_IDLE_MS);
     const scale =
       event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? root.clientWidth : 1;
     x += event.deltaX * scale;
@@ -73,15 +131,33 @@ export function attachProjectSwipe(
     // Also cancel momentum at a project boundary to avoid native navigation.
     event.preventDefault();
     event.stopPropagation();
-    if (consumed || Math.abs(x) < SWIPE_DISTANCE) return;
-    consumed = true;
     const index = projects.findIndex((path) => sameProjectPath(path, cwd));
-    if (index < 0) return;
-    const next = projects[index + (x > 0 ? 1 : -1)];
-    if (next) onSelectProject(next);
+    const direction: 1 | -1 = x > 0 ? 1 : -1;
+    const neighborPath =
+      index >= 0 ? projects[index + direction] : undefined;
+    if (!neighborPath) {
+      if (dragging) {
+        dragging = false;
+        onDragChange(null);
+      }
+      // Clamp so a dead end doesn't need a big compensating pull to leave.
+      x = 0;
+      return;
+    }
+    dragging = true;
+    onDragChange({
+      x,
+      direction,
+      distance: Math.max(root.clientWidth, 1),
+      neighborPath,
+    });
   };
   root.addEventListener("wheel", onWheel, { passive: false, capture: true });
-  return () => root.removeEventListener("wheel", onWheel, true);
+  return () => {
+    clearIdleTimer();
+    if (dragging) current().onDragChange?.(null);
+    root.removeEventListener("wheel", onWheel, true);
+  };
 }
 
 /** Keep the gesture listener attached across project switches, using committed options. */

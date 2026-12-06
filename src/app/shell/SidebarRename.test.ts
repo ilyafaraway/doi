@@ -153,7 +153,8 @@ afterEach(() => {
 });
 
 describe("project swipe navigation", () => {
-  it("starts a short swipe transition immediately while the destination is loading", () => {
+  it("commits the swipe transition once the drag settles, even while the destination is loading", () => {
+    vi.useFakeTimers();
     const animate = vi
       .spyOn(HTMLElement.prototype, "animate")
       .mockImplementation(
@@ -185,6 +186,9 @@ describe("project swipe navigation", () => {
         }),
       );
     });
+    // Held mid-drag: nothing commits until the gesture settles.
+    expect(props.onSelectProject).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(250));
     expect(props.onSelectProject).toHaveBeenCalledExactlyOnceWith(paths[1]);
     expect(animate).toHaveBeenCalled();
     expect(
@@ -198,6 +202,7 @@ describe("project swipe navigation", () => {
   it.each([true, false])(
     "enables swiping only in the inset sidebar (inset=%s)",
     (inset) => {
+      vi.useFakeTimers();
       const paths = ["/workspace/project", "/workspace/other", "/workspace/last"];
       saveProjectRailOrder(paths);
       props = {
@@ -219,6 +224,7 @@ describe("project swipe navigation", () => {
       });
       swipe();
       swipe();
+      act(() => vi.advanceTimersByTime(250));
       if (inset) {
         expect(props.onSelectProject).toHaveBeenCalledExactlyOnceWith(paths[1]);
       } else {
