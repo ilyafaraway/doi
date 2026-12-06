@@ -23,6 +23,7 @@ import {
   renameProviderAccount,
   saveProviderAccount,
   selectedProviderAccountId,
+  providerAccountMissing,
   selectGroupProviderAccount,
   selectProviderAccount,
   supportsAccountProfiles,
@@ -146,7 +147,7 @@ describe("provider accounts", () => {
     ]);
   });
 
-  it("uses a global account when a folder has not chosen one", () => {
+  it("never falls back to the global account for a project folder", () => {
     const work = {
       id: "account-work",
       provider: "codex" as const,
@@ -155,32 +156,19 @@ describe("provider accounts", () => {
     saveProviderAccount(work);
     selectProviderAccount("codex", GLOBAL_PROVIDER_ACCOUNT_SCOPE, work.id);
 
-    expect(selectedProviderAccountId("codex", "/repo/personal")).toBe(work.id);
-    expect(
-      explicitProviderAccountId("codex", "/repo/personal"),
-    ).toBeUndefined();
-    expect(selectedProviderAccountId("codex", "/repo/work")).toBe(work.id);
-
-    selectProviderAccount("codex", "/repo/work", DEFAULT_PROVIDER_ACCOUNT_ID);
-    expect(explicitProviderAccountId("codex", "/repo/work")).toBe(
-      DEFAULT_PROVIDER_ACCOUNT_ID,
-    );
-    expect(selectedProviderAccountId("codex", "/repo/work")).toBe(
-      DEFAULT_PROVIDER_ACCOUNT_ID,
-    );
-    expect(selectedProviderAccountId("codex", "/repo/personal")).toBe(work.id);
-
-    clearProviderAccountSelection("codex", "/repo/work");
-    expect(selectedProviderAccountId("codex", "/repo/work")).toBe(work.id);
-
-    selectProviderAccount(
-      "codex",
-      GLOBAL_PROVIDER_ACCOUNT_SCOPE,
-      DEFAULT_PROVIDER_ACCOUNT_ID,
-    );
+    // Projects nobody chose for are "missing", not silently on the global pick.
     expect(selectedProviderAccountId("codex", "/repo/personal")).toBe(
       DEFAULT_PROVIDER_ACCOUNT_ID,
     );
+    expect(providerAccountMissing("codex", "/repo/personal")).toBe(true);
+    // The home folder (monos) still follows the global account.
+    expect(selectedProviderAccountId("codex", "~")).toBe(work.id);
+    expect(providerAccountMissing("codex", "~")).toBe(false);
+
+    selectProviderAccount("codex", "/repo/work", DEFAULT_PROVIDER_ACCOUNT_ID);
+    expect(providerAccountMissing("codex", "/repo/work")).toBe(false);
+    clearProviderAccountSelection("codex", "/repo/work");
+    expect(providerAccountMissing("codex", "/repo/work")).toBe(true);
   });
 
   it("moves and drops folder account choices with the project", () => {
@@ -233,13 +221,16 @@ describe("provider accounts", () => {
     );
   });
 
-  it("falls back to the global default when a project's group has no pick of its own", () => {
+  it("treats a grouped project as missing until its group picks an account", () => {
     saveProjectGroups([{ id: "group-2", name: "Sk", collapsed: false }]);
     setProjectGroupAssignment("/repo/layr", "group-2");
     const work = { id: "account-work", provider: "claude" as const, label: "Work" };
     saveProviderAccount(work);
     selectProviderAccount("claude", GLOBAL_PROVIDER_ACCOUNT_SCOPE, work.id);
 
+    expect(providerAccountMissing("claude", "/repo/layr")).toBe(true);
+    selectGroupProviderAccount("claude", "group-2", work.id);
+    expect(providerAccountMissing("claude", "/repo/layr")).toBe(false);
     expect(selectedProviderAccountId("claude", "/repo/layr")).toBe(work.id);
   });
 

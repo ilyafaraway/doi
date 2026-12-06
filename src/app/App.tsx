@@ -511,6 +511,7 @@ import { shouldGenerateSessionTitle } from "../features/sessions/model/sessionTi
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   providerAccountExists,
+  providerAccountMissing,
   sameProviderAccountId,
   selectedProviderAccountId,
   supportsProviderAccounts,
@@ -7392,6 +7393,21 @@ function Workspace({
         ? (current.providerAccountId ??
           selectedProviderAccountId(accountProvider, current.cwd))
         : undefined;
+      // doi fork: no global default account. A project whose folder and
+      // group never chose one must not quietly run on some subscription.
+      if (
+        accountProvider &&
+        current.providerAccountId == null &&
+        !isMonoSession(sessionId) &&
+        providerAccountMissing(accountProvider, current.cwd)
+      ) {
+        enqueueHarnessEvent(sessionId, {
+          type: "session.error",
+          message: `No ${HARNESS_TITLE[accountProvider]} account is chosen for this project. Right-click its group (or the project) in the sidebar and pick one.`,
+        });
+        flushHarnessEvents();
+        return false;
+      }
       if (
         accountProvider &&
         providerAccountId &&

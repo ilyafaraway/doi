@@ -13,7 +13,10 @@ import {
   preferredModelSettings,
   resolveModel,
 } from "./models";
-import { loadProjectProviderSettings } from "./projectProviders";
+import {
+  effectiveProjectDefaultHarness,
+  loadProjectProviderSettings,
+} from "./projectProviders";
 import type { FollowUpBehavior } from "../../settings/model/settings";
 
 export type HarnessId =
@@ -614,15 +617,13 @@ function projectSessionChoice(
   cwd: string,
 ): { harness: HarnessId; model?: string } {
   const project = loadProjectProviderSettings(cwd);
+  const defaultHarness = effectiveProjectDefaultHarness(cwd);
   const seedHarness = seed?.harness ?? "claude";
-  const harness = firstEnabledHarness(
-    cwd,
-    project.defaultHarness ?? seedHarness,
-  );
+  const harness = firstEnabledHarness(cwd, defaultHarness ?? seedHarness);
   const model =
     project.models?.[harness] ??
     (project.defaultHarness === harness ? project.defaultModel : undefined) ??
-    (project.defaultHarness == null && harness === seedHarness
+    (defaultHarness == null && harness === seedHarness
       ? seed?.model
       : undefined);
   return { harness, model };

@@ -10,13 +10,26 @@ import {
   applyGroupProviderAction,
   groupProviderMenuItems,
 } from "./groupProviderMenu";
+import { saveProjectGroups, setProjectGroupAssignment } from "../model/projectGroups";
+import { effectiveProjectDefaultHarness } from "../../sessions/model/projectProviders";
 
 beforeEach(() => {
   localStorage.clear();
 });
 
 describe("group provider menu", () => {
-  it("binds a group to one account and falls back to the global default", () => {
+  it("sets the group's agent, which its projects follow", () => {
+    saveProjectGroups([{ id: "group-1", name: "Work", collapsed: false }]);
+    setProjectGroupAssignment("/repo/a", "group-1");
+    expect(effectiveProjectDefaultHarness("/repo/a")).toBeUndefined();
+    expect(applyGroupProviderAction("group-1", "group-agent:codex")).toBe(true);
+    expect(effectiveProjectDefaultHarness("/repo/a")).toBe("codex");
+    expect(effectiveProjectDefaultHarness("/repo/solo")).toBeUndefined();
+    const agent = groupProviderMenuItems("group-1")[0];
+    expect(agent?.description).toBe("Codex");
+  });
+
+  it("binds a group to one account, with no global default", () => {
     saveProviderAccount({ id: "account-work", provider: "claude", label: "Work" });
     saveProviderAccount({
       id: "account-personal",
@@ -27,11 +40,10 @@ describe("group provider menu", () => {
 
     const items = groupProviderMenuItems("group-1");
     const account = items.find((item) => item.id === "group-account-claude");
-    expect(account?.description).toBe("Global default · Personal");
+    expect(account?.description).toBe("Not chosen");
     expect(
-      account?.submenu?.find((entry) => entry.kind === "item" && entry.checked)
-        ?.id,
-    ).toBe("group-account:claude:inherit");
+      account?.submenu?.some((entry) => entry.kind === "item" && entry.checked),
+    ).toBe(false);
 
     expect(
       applyGroupProviderAction("group-1", "group-account:claude:account-work"),
@@ -53,7 +65,9 @@ describe("group provider menu", () => {
   });
 
   it("hides account rows until a provider has a second sign-in", () => {
-    expect(groupProviderMenuItems("group-1")).toEqual([]);
+    expect(groupProviderMenuItems("group-1").map((item) => item.id)).toEqual([
+      "group-agent",
+    ]);
     expect(
       applyGroupProviderAction("group-1", "group-account:claude:default"),
     ).toBe(true);

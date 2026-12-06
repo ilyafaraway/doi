@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 
 describe("folder provider menu", () => {
-  it("offers the global agent and binds a folder to one account", () => {
+  it("has no global default and binds a folder to one account", () => {
     saveProviderAccount({
       id: "account-work",
       provider: "claude",
@@ -36,13 +36,13 @@ describe("folder provider menu", () => {
     const items = folderProviderMenuItems("/repo/work");
     const agent = items.find((item) => item.id === "folder-agent");
     const account = items.find((item) => item.id === "folder-account-claude");
-    expect(agent?.submenu).toHaveLength(HARNESSES.length + 1);
-    expect(agent?.description).toBe("Global default");
-    expect(account?.description).toBe("Global default · Personal");
+    // Ungrouped: no "inherit" row, nothing checked until the folder picks.
+    expect(agent?.submenu).toHaveLength(HARNESSES.length);
+    expect(agent?.description).toBe("Not chosen");
+    expect(account?.description).toBe("Not chosen");
     expect(
-      account?.submenu?.find((entry) => entry.kind === "item" && entry.checked)
-        ?.id,
-    ).toBe("folder-account:claude:inherit");
+      account?.submenu?.some((entry) => entry.kind === "item" && entry.checked),
+    ).toBe(false);
 
     expect(applyFolderProviderAction("/repo/work", "folder-agent:codex")).toBe(
       true,
@@ -109,7 +109,7 @@ describe("folder provider menu", () => {
       (entry) => entry.kind === "item" && entry.id.endsWith(":inherit"),
     );
     expect(inherit && "label" in inherit ? inherit.label : "").toBe(
-      "Inherit from group (Work)",
+      "From group (Work)",
     );
   });
 

@@ -267,7 +267,6 @@ import {
   multiAccountProviders,
   newProviderAccount,
   providerAccountChoiceLabel,
-  providerAccountLabel,
   providerAccounts,
   cleanRouterBaseUrl,
   PROVIDER_ACCOUNT_PROVIDERS,
@@ -276,7 +275,6 @@ import {
   saveProviderAccount,
   selectGroupProviderAccount,
   selectProviderAccount,
-  selectedProviderAccountId,
   subscribeProviderAccounts,
   supportsAccountProfiles,
   type ProviderAccount,
@@ -3757,24 +3755,16 @@ function GroupAccountSelect({
 
   const accounts = providerAccounts(provider);
   const explicit = explicitGroupProviderAccountId(provider, groupId);
-  const globalId = selectedProviderAccountId(
-    provider,
-    GLOBAL_PROVIDER_ACCOUNT_SCOPE,
-  );
-  const globalAccount = accounts.find((account) => account.id === globalId);
-  const globalLabel = globalAccount
-    ? providerAccountChoiceLabel(globalAccount)
-    : providerAccountLabel(provider, globalId);
 
+  // doi fork: no global default — a group with no pick shows "Not chosen".
   return (
     <Select
       label={`${HARNESS_TITLE[provider]} account`}
       value={explicit ?? FOLDER_ACCOUNT_INHERIT}
       options={[
-        {
-          value: FOLDER_ACCOUNT_INHERIT,
-          label: `Use global default (${globalLabel})`,
-        },
+        ...(explicit == null
+          ? [{ value: FOLDER_ACCOUNT_INHERIT, label: "Not chosen" }]
+          : []),
         ...accounts.map((account) => ({
           value: account.id,
           label: providerAccountChoiceLabel(account),
@@ -3828,10 +3818,13 @@ function FolderAccountSelect({
   const inheritedAccount = accounts.find((account) => account.id === inheritedId);
   const inheritedLabel = inheritedAccount
     ? providerAccountChoiceLabel(inheritedAccount)
-    : providerAccountLabel(provider, inheritedId);
+    : "not chosen";
+  // doi fork: no global default. An ungrouped project offers "Not chosen"
+  // only while nothing is picked, so a pick cannot be undone into nothing.
   const inheritOptionLabel = groupName
     ? `Inherit from group "${groupName}" (${inheritedLabel})`
-    : `Use global default (${inheritedLabel})`;
+    : "Not chosen";
+  const offerInherit = Boolean(groupName) || explicit == null;
   const value = project
     ? (explicit ?? FOLDER_ACCOUNT_INHERIT)
     : (explicit ?? DEFAULT_PROVIDER_ACCOUNT_ID);
@@ -3840,7 +3833,7 @@ function FolderAccountSelect({
       label={`${HARNESS_TITLE[provider]} account`}
       value={value}
       options={[
-        ...(project
+        ...(project && offerInherit
           ? [
               {
                 value: FOLDER_ACCOUNT_INHERIT,

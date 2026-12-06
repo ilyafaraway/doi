@@ -1,7 +1,10 @@
 import { localOnly } from "../../../shared/localOnly";
 import type { HarnessId } from "./session";
 import { HARNESSES } from "./session";
-import { loadProjectProviderSettings } from "./projectProviders";
+import {
+  effectiveProjectDefaultHarness,
+  loadProjectProviderSettings,
+} from "./projectProviders";
 import {
   hasProbedHarnessAvailability,
   isHarnessAvailable,
@@ -856,7 +859,7 @@ export function defaultSessionChoice(cwd?: string): LastModelChoice {
   const last = loadLastModelChoice();
   const harness = firstEnabledHarness(
     cwd,
-    project.defaultHarness ?? last?.harness ?? "cursor",
+    effectiveProjectDefaultHarness(cwd) ?? last?.harness ?? "cursor",
   );
   const model =
     project.models?.[harness] ??

@@ -447,9 +447,7 @@ describe("settings pages", () => {
         (button) => button.getAttribute("aria-label") === label,
       );
 
-    const groupTrigger = byLabel(
-      "Claude Code account: Use global default (Default account)",
-    )[0]!;
+    const groupTrigger = byLabel("Claude Code account: Not chosen")[0]!;
     await act(async () => groupTrigger.click());
     const workOption = Array.from(
       document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
@@ -463,10 +461,8 @@ describe("settings pages", () => {
     expect(
       byLabel('Claude Code account: Inherit from group "Brawe" (Work)'),
     ).toHaveLength(2);
-    // ...but the ungrouped project still falls back to the global default.
-    expect(
-      byLabel("Claude Code account: Use global default (Default account)"),
-    ).toHaveLength(1);
+    // ...but the ungrouped project has nothing to fall back to.
+    expect(byLabel("Claude Code account: Not chosen")).toHaveLength(1);
 
     // A project can still pick its own account over the group's.
     const projectTrigger = byLabel(

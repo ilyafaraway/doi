@@ -325,25 +325,50 @@ export function explicitGroupProviderAccountId(
 
 /**
  * doi fork: what a project with no override of its own would use — its
- * group's pick, else the global default.
+ * group's pick. Projects never fall back to the global account: a folder
+ * nobody chose an account for is "missing", so it cannot quietly run on the
+ * wrong subscription. Only the home folder (`~`, monos) still uses it.
  */
 export function inheritedProviderAccountId(
   provider: ProviderAccountProvider,
   project: string | undefined,
-): string {
+): string | undefined {
   const groupId = groupIdForProject(project);
   const fromGroup = groupId
     ? explicitGroupProviderAccountId(provider, groupId)
     : undefined;
+  if (fromGroup) return fromGroup;
+  return isHomeScope(project)
+    ? selectedProviderAccountId(provider, GLOBAL_PROVIDER_ACCOUNT_SCOPE)
+    : undefined;
+}
+
+/**
+ * doi fork: true when a project folder must not start a chat yet — the
+ * provider has 2+ accounts and neither the folder nor its group chose one.
+ */
+export function providerAccountMissing(
+  provider: HarnessId,
+  project: string | undefined,
+): boolean {
+  if (!supportsAccountProfiles(provider)) return false;
+  if (providerAccounts(provider).length < 2) return false;
+  if (selectionKey(project) === GLOBAL_PROVIDER_ACCOUNT_SCOPE) return false;
+  if (isHomeScope(project)) return false;
   return (
-    fromGroup ?? selectedProviderAccountId(provider, GLOBAL_PROVIDER_ACCOUNT_SCOPE)
+    explicitProviderAccountId(provider, project) == null &&
+    inheritedProviderAccountId(provider, project) == null
   );
+}
+
+function isHomeScope(project: string | undefined): boolean {
+  return selectionKey(project) === selectionKey("~");
 }
 
 /**
  * Account new chats in `project` should start with. A folder override wins,
- * then its group's account, then the global default, then the provider
- * CLI's own login.
+ * then its group's account, then (home folder only) the global account, then
+ * the provider CLI's own login.
  */
 export function selectedProviderAccountId(
   provider: ProviderAccountProvider,
@@ -354,7 +379,7 @@ export function selectedProviderAccountId(
   if (selectionKey(project) === GLOBAL_PROVIDER_ACCOUNT_SCOPE) {
     return DEFAULT_PROVIDER_ACCOUNT_ID;
   }
-  return inheritedProviderAccountId(provider, project);
+  return inheritedProviderAccountId(provider, project) ?? DEFAULT_PROVIDER_ACCOUNT_ID;
 }
 
 /** doi fork: bind a project group's new projects to an account. */

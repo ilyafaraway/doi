@@ -85,6 +85,7 @@ import {
   groupProviderMenuItems,
 } from "../../features/projects/ui/groupProviderMenu";
 import { clearGroupProviderAccountSelections } from "../../features/providers/model/providerAccounts";
+import { clearGroupDefaultHarness } from "../../features/sessions/model/projectProviders";
 
 const REVEAL_LABEL = IS_MAC
   ? "Reveal in Finder"
@@ -553,6 +554,7 @@ export function useProjectMenu({
           if (applyGroupProviderAction(group.id, action)) return;
           if (action === "delete-project-group") {
             clearGroupProviderAccountSelections(group.id);
+            clearGroupDefaultHarness(group.id);
             return deleteProjectGroup(group.id);
           }
           return undefined;

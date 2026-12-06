@@ -4,19 +4,23 @@ import {
   clearProviderAccountSelection,
   explicitProviderAccountId,
   groupIdForProject,
-  inheritedProviderAccountId,
+  explicitGroupProviderAccountId,
   multiAccountProviders,
   providerAccountChoiceLabel,
   providerAccountLabel,
   providerAccounts,
   selectProviderAccount,
-  selectedProviderAccountId,
   supportsAccountProfiles,
   type ProviderAccountProvider,
 } from "../../providers/model/providerAccounts";
+import {
+  hasProbedHarnessAvailability,
+  isHarnessAvailable,
+} from "../../../integrations/harness/core/availability";
 import { preferredModelId } from "../../sessions/model/models";
 import {
   clearProjectDefaultProvider,
+  loadGroupDefaultHarness,
   loadProjectProviderSettings,
   setProjectDefaultProvider,
 } from "../../sessions/model/projectProviders";
@@ -34,42 +38,68 @@ function isHarness(value: string): value is HarnessId {
   return (HARNESSES as readonly string[]).includes(value);
 }
 
-/** Project-menu rows that bind this folder's new chats to an agent and account. */
+/**
+ * doi fork: agents worth offering in a picker — the ones whose CLI is
+ * installed, plus `current` so an existing pick never vanishes.
+ */
+export function connectedHarnesses(current?: HarnessId): HarnessId[] {
+  if (!hasProbedHarnessAvailability()) return [...HARNESSES];
+  return HARNESSES.filter(
+    (harness) => harness === current || isHarnessAvailable(harness),
+  );
+}
+
+/**
+ * Project-menu rows that bind this folder's new chats to an agent and
+ * account. doi fork: no global default — a grouped project can follow its
+ * group, an ungrouped one has to pick.
+ */
 export function folderProviderMenuItems(
   project: string,
 ): TabGroupMenuExtraItem[] {
   const settings = loadProjectProviderSettings(project);
+  const groupId = groupIdForProject(project);
+  const groupHarness = groupId ? loadGroupDefaultHarness(groupId) : undefined;
+  const ownHarness = settings.defaultHarness;
+  const agentDescription = ownHarness
+    ? HARNESS_TITLE[ownHarness]
+    : groupHarness
+      ? `From group · ${HARNESS_TITLE[groupHarness]}`
+      : "Not chosen";
   const items: TabGroupMenuExtraItem[] = [
     {
       id: "folder-agent",
-      label: "Default agent",
-      description: settings.defaultHarness
-        ? HARNESS_TITLE[settings.defaultHarness]
-        : "Global default",
+      label: "Agent",
+      description: agentDescription,
       icon: Bot,
       submenu: [
-        {
-          kind: "item",
-          id: `${AGENT_PREFIX}inherit`,
-          label: "Use global default",
-          checked: settings.defaultHarness == null,
-        },
-        ...HARNESSES.map((harness) => ({
+        ...(groupId
+          ? [
+              {
+                kind: "item" as const,
+                id: `${AGENT_PREFIX}inherit`,
+                label: groupHarness
+                  ? `From group (${HARNESS_TITLE[groupHarness]})`
+                  : "From group (not chosen)",
+                checked: ownHarness == null,
+              },
+            ]
+          : []),
+        ...connectedHarnesses(ownHarness).map((harness) => ({
           kind: "item" as const,
           id: `${AGENT_PREFIX}${harness}`,
           label: HARNESS_TITLE[harness],
-          checked: settings.defaultHarness === harness,
+          checked: ownHarness === harness,
         })),
       ],
     },
   ];
 
-  // doi fork: a grouped project without its own pick follows the group's, if
-  // the group has one, so the "inherit" row names that instead of global.
-  const groupId = groupIdForProject(project);
   for (const provider of multiAccountProviders()) {
     const explicit = explicitProviderAccountId(provider, project);
-    const resolved = selectedProviderAccountId(provider, project);
+    const fromGroup = groupId
+      ? explicitGroupProviderAccountId(provider, groupId)
+      : undefined;
     const accounts = providerAccounts(provider);
     const labelFor = (accountId: string) => {
       const account = accounts.find((item) => item.id === accountId);
@@ -77,28 +107,29 @@ export function folderProviderMenuItems(
         ? providerAccountChoiceLabel(account)
         : providerAccountLabel(provider, accountId);
     };
-    const resolvedLabel = labelFor(resolved);
-    const inheritedLabel = labelFor(inheritedProviderAccountId(provider, project));
-    const inheritRowLabel = groupId
-      ? `Inherit from group (${inheritedLabel})`
-      : `Use global default (${inheritedLabel})`;
     items.push({
       id: `folder-account-${provider}`,
       label: `${HARNESS_TITLE[provider]} account`,
       description:
         explicit != null
-          ? resolvedLabel
-          : groupId
-            ? `From group · ${resolvedLabel}`
-            : `Global default · ${resolvedLabel}`,
+          ? labelFor(explicit)
+          : fromGroup != null
+            ? `From group · ${labelFor(fromGroup)}`
+            : "Not chosen",
       icon: CircleDot,
       submenu: [
-        {
-          kind: "item",
-          id: `${ACCOUNT_PREFIX}${provider}:${FOLDER_ACCOUNT_INHERIT}`,
-          label: inheritRowLabel,
-          checked: explicit == null,
-        },
+        ...(groupId
+          ? [
+              {
+                kind: "item" as const,
+                id: `${ACCOUNT_PREFIX}${provider}:${FOLDER_ACCOUNT_INHERIT}`,
+                label: fromGroup
+                  ? `From group (${labelFor(fromGroup)})`
+                  : "From group (not chosen)",
+                checked: explicit == null,
+              },
+            ]
+          : []),
         ...accounts.map((account) => ({
           kind: "item" as const,
           id: `${ACCOUNT_PREFIX}${provider}:${account.id}`,

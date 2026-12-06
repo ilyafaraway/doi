@@ -1,4 +1,8 @@
 import { pathKey } from "../../../shared/lib/paths";
+import {
+  loadProjectGroupAssignments,
+  projectGroupIdForPath,
+} from "../../projects/model/projectGroups";
 import type { HarnessId } from "./session";
 
 /**
@@ -37,6 +41,60 @@ export function loadProjectProviderSettings(
 ): ProjectProviderSettings {
   if (!project) return {};
   return readAll()[pathKey(project)] ?? {};
+}
+
+/**
+ * doi fork: the agent new chats start with in `project` — its own pick, else
+ * its project group's. There is no global default on purpose.
+ */
+export function effectiveProjectDefaultHarness(
+  project: string | undefined,
+): HarnessId | undefined {
+  const own = loadProjectProviderSettings(project).defaultHarness;
+  if (own || !project) return own;
+  const groupId = projectGroupIdForPath(project, loadProjectGroupAssignments());
+  return groupId ? loadGroupDefaultHarness(groupId) : undefined;
+}
+
+const GROUP_KEY = "doi.groupDefaultHarness.v1";
+
+function readGroupHarnesses(): Record<string, HarnessId> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(GROUP_KEY) ?? "{}");
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, HarnessId>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeGroupHarnesses(next: Record<string, HarnessId>): void {
+  revision += 1;
+  try {
+    localStorage.setItem(GROUP_KEY, JSON.stringify(next));
+  } catch {
+    // private mode / quota
+  }
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(PROJECT_PROVIDERS_CHANGE_EVENT));
+}
+
+/** doi fork: the agent a project group's chats start with, if chosen. */
+export function loadGroupDefaultHarness(groupId: string): HarnessId | undefined {
+  const value = readGroupHarnesses()[groupId];
+  return typeof value === "string" && value ? value : undefined;
+}
+
+export function setGroupDefaultHarness(groupId: string, harness: HarnessId): void {
+  writeGroupHarnesses({ ...readGroupHarnesses(), [groupId]: harness });
+}
+
+export function clearGroupDefaultHarness(groupId: string): void {
+  const all = readGroupHarnesses();
+  if (!(groupId in all)) return;
+  delete all[groupId];
+  writeGroupHarnesses(all);
 }
 
 export function isProviderHidden(
