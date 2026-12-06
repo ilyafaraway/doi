@@ -16,7 +16,7 @@ import { HarnessIcon } from "./HarnessIcon";
 import { ProjectMascot } from "../../projects/ui/ProjectMascot";
 import { TerminalSpinner } from "./TerminalSpinner";
 
-const LIVE_AGENT_MIN = 2;
+const LIVE_AGENT_MIN = 1;
 const LIVE_AGENT_CAP = 4;
 
 type Props = {
