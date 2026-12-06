@@ -2,7 +2,9 @@
 
 Это ваша копия программы [MonoCode](https://github.com/hardbeat920/monocode). Автор продолжает свою версию в `hardbeat920/monocode`. Вы меняете свою копию отдельными задачами для агента. Этот файл описывает, как забирать обновления автора и не терять свои.
 
-Писать код для этого не нужно. Раз в неделю GitHub сам проверяет, появилось ли новое у автора. Если появилось и файлы не столкнулись, он открывает запрос на принятие (pull request). Вам остаётся нажать **Merge**. Если файлы столкнулись, он открывает задачу (issue) с готовым текстом для агента.
+> **Сейчас автосинхронизация выключена.** Репозиторий стал приватным (`ilyafaraway/doi`), и workflow «Обновления автора» выключен, чтобы не тратить бесплатные минуты (Actions включены только ради облачной сборки doi). Поэтому разделы «Что происходит само» и про еженедельный запрос ниже пока не работают. Обновления автора забираем вручную: отдайте агенту блок «Текст для агента» в конце файла. Подробнее в [DOI_LOG.md](DOI_LOG.md).
+
+Когда Actions включены, всё работает так. Раз в неделю GitHub сам проверяет, появилось ли новое у автора. Если появилось и файлы не столкнулись, он открывает запрос на принятие (pull request). Вам остаётся нажать **Merge**. Если файлы столкнулись, он открывает задачу (issue) с готовым текстом для агента.
 
 ## Какие ветки
 
@@ -12,7 +14,7 @@
 
 Пока открыт один запрос на обновление, следующий запуск дописывает новые коммиты автора в ту же ветку, а не плодит второй запрос.
 
-## Что происходит само
+## Что происходит само (когда Actions включены)
 
 Каждый понедельник утром по UTC, и в любой момент вручную:
 
@@ -45,16 +47,21 @@
 | Аккаунты на каждую папку | `src/features/providers/model/providerAccounts.ts`, `src-tauri/src/provider_router.rs` | Свой Claude/Codex на папку. Роутер по API, ключи в macOS Keychain. |
 | Только локально | `src/shared/localOnly.ts`, `src-tauri/src/local_only.rs`, `crates/monocode-core/src/local_only.rs` | Приложение не ходит к серверам автора. |
 | Телефон через Tailscale | `src-tauri/src/phone_remote.rs`, `docs/phone-remote.md` | Страница в браузере телефона. Без Expo и без сервера автора. |
-| Синхронизация с автором | `.github/workflows/sync-upstream.yml`, `scripts/sync-upstream.sh` | Раз в неделю на GitHub, не на Mac. |
+| Синхронизация с автором | `.github/workflows/sync-upstream.yml`, `scripts/sync-upstream.sh` | Раз в неделю на GitHub, не на Mac. Сейчас выключена вместе с Actions. |
+| Имя и иконка doi | `src-tauri/tauri.conf.json`, `src-tauri/Info.plist`, `src-tauri/icons/` | Своё название и иконка в Dock. Каталог `Assets.car` автора отключён. |
+| Облачная сборка | `.github/workflows/doi-build.yml`, `scripts/doi-cloud-build.sh` | Собирает doi.app на Маке GitHub по кнопке «Газ». Остальные workflow выключены поштучно. |
+| Аккаунт в строке провайдера | `src/features/settings/ui/SettingsView.tsx` (`FolderAccountSelect`) | Выбор личного или рабочего аккаунта прямо в Settings → Agent CLIs. |
+| Вид Contexts | `src/features/settings/model/contextsLayout.ts`, `src/app/shell/ContextsSidebar.tsx` | Focused с переключением по группам проектов. Settings → Layout → Contexts. |
+| HTML как сайт, PDF как документ | `src-tauri/src/file_preview.rs`, `src/features/files/ui/WebFilePreview.tsx`, правки `doi fork` в `FileEditor.tsx`, `FilePane.tsx`, `filePreview.ts`, `tauri.conf.json` (`frame-src`) | В эксплорере `.html` открывается страницей (кнопка Source для кода), `.pdf` — встроенным просмотрщиком macOS. |
 
 ## Текст для агента
 
-Скопируйте весь блок ниже и вставьте его агенту в Cursor. Если issue уже перечисляет файлы и коммит автора, допишите их одной строкой над блоком.
+Скопируйте весь блок ниже и вставьте его агенту (Claude Code или Cursor). Если issue уже перечисляет файлы и коммит автора, допишите их одной строкой над блоком.
 
 <!-- AGENT_PROMPT_START -->
 
 ```text
-Ты работаешь только в форке ilyafaraway/monocode. Не пушь, не открывай PR и не создавай issue в hardbeat920/monocode. Не делай force-push в main. Не мержи PR, пока об этом прямо не попросили.
+Ты работаешь только в репозитории ilyafaraway/doi (личная копия MonoCode, на GitHub не форк). Не пушь, не открывай PR и не создавай issue в hardbeat920/monocode. Не делай force-push в main. Не мержи PR, пока об этом прямо не попросили.
 
 Задача: влить обновление автора (hardbeat920/monocode, ветка main) в форк и открыть pull request в main форка. Поведение доработок владельца сохрани.
 
@@ -95,7 +102,7 @@
 5. Заверши слияние: git add изменённые файлы и git commit (без правки сообщения merge, если git его уже подготовил).
 6. git push origin HEAD:refs/heads/<ветка sync/upstream-…>
    Не пушь в remote upstream. Не пушь main.
-7. Открой PR только в ilyafaraway/monocode, base = main, head = эта ветка.
+7. Открой PR только в ilyafaraway/doi, base = main, head = эта ветка.
    Если PR уже открыт, новый не создавай: напиши в нём, что конфликты разрешены.
 8. В ответе владельцу перечисли конфликтовавшие файлы и что сделал с каждой доработкой. Не мержи PR.
 ```

@@ -1,22 +1,52 @@
-# MonoCode (личный форк Ильи)
+# doi
 
-Это моя сборка [MonoCode](https://github.com/hardbeat920/monocode) с Mac. Приложение запускает локальные CLI агентов (Claude, Codex и другие) и не ходит на серверы автора.
+Личная сборка [MonoCode](https://github.com/hardbeat920/monocode) для Mac. Это одно окно для всех агентских CLI (Claude Code, Codex, Cursor и другие), где у каждой папки проекта свой аккаунт.
 
-Оригинал: [hardbeat920/monocode](https://github.com/hardbeat920/monocode). Текст исходного README сохранён в [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md).
+**Зачем.** Есть несколько подписок: личные Claude, ChatGPT и Cursor, плюс рабочие на двух работах. Переключаться между аккаунтами и разными интерфейсами неудобно. В doi папка `fanta` всегда работает на рабочем Claude, а личные папки на личном. Переключать ничего не нужно.
 
-Что изменено в форке:
+Оригинал: [hardbeat920/monocode](https://github.com/hardbeat920/monocode). Исходный README автора: [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md).
 
-- Локальный режим: без обновлений, телеметрии и серверов автора.
-- Свой аккаунт Claude или Codex на каждую папку, в том числе роутер по API. Ключи лежат в macOS Keychain.
-- Доступ с телефона через Tailscale: страница в браузере, без Expo.
-- Раз в неделю GitHub подтягивает публичный код автора. Подробности в [docs/FORK.md](docs/FORK.md).
+## Где что лежит
 
-Сборка на Mac (Node.js 20+, Rust, Xcode):
+| Что | Где |
+| --- | --- |
+| Код | `~/pro/doi` |
+| Копия на GitHub | [ilyafaraway/doi](https://github.com/ilyafaraway/doi), приватный, не форк |
+| Установленное приложение | `/Applications/doi.app` |
+| Настройки, чаты, моносы | `~/Library/Application Support/com.monocode.desktop` |
+
+Папка весит около 2,7 ГБ. Почти всё это `target/` (около 2 ГБ, кэш сборки Rust) и `node_modules/` (около 0,5 ГБ, библиотеки). Их можно удалить, тогда первая сборка займёт около 15 минут. На GitHub они не попадают.
+
+## Что изменено по сравнению с оригиналом
+
+- **Аккаунт на папку.** Своя учётка Claude или Codex на каждую папку, в том числе роутер по API. Ключи лежат в macOS Keychain. Выбор в Settings → Agent CLIs.
+- **Только локально.** Нет автообновлений, телеметрии и обращений к серверам автора.
+- **Телефон через Tailscale.** Страница в браузере телефона, без Expo: [docs/phone-remote.md](docs/phone-remote.md).
+- **Своё имя и иконка:** `doi`.
+
+Полный список с файлами: [docs/FORK.md](docs/FORK.md). Журнал правок с датами: [docs/DOI_LOG.md](docs/DOI_LOG.md).
+
+## Собрать и поставить
+
+Обычно собирает GitHub на своём Маке, а твой Мак не грузится. Когда агент закончил правки, он спросит «Собрать?» с кнопкой **Газ**. Нажал — через 6–10 минут новая версия стоит в `/Applications`, остаётся перезапустить doi. Вручную то же самое: `scripts/doi-cloud-build.sh`.
+
+Бесплатно около 200 минут сборок в месяц, это примерно 20–30 сборок. Когда минуты кончатся, сборки перестанут запускаться до следующего месяца. Денег GitHub не спишет, если лимит трат в [Settings → Billing](https://github.com/settings/billing) стоит на $0 (так по умолчанию).
+
+Собрать на своём Маке (Node.js 20+, Rust, Xcode Command Line Tools):
 
 ```bash
-git clone https://github.com/ilyafaraway/monocode.git
-cd monocode
+cd ~/pro/doi
 npm install
-npm run tauri dev
-npm run tauri build
+npx tauri build --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+ditto target/release/bundle/macos/doi.app /Applications/doi.app
 ```
+
+Первая сборка идёт 10–15 минут, следующие 1–3 минуты.
+
+## Обновления от автора
+
+Само ничего не подтягивается: еженедельная синхронизация выключена, чтобы не тратить бесплатные минуты. Чтобы забрать новое у автора, попросите агента сделать это по [docs/FORK.md](docs/FORK.md).
+
+## Для агентов
+
+Памятка для Claude, Cursor и других агентов: [AGENTS.md](AGENTS.md). Claude Code читает её через `CLAUDE.md`.

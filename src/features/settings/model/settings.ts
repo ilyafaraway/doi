@@ -61,7 +61,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
     id: "connections",
     group: "app",
-    label: "Connections",
+    label: "Machines",
     description:
       "Run agents on your other machines, pair your phone, or open a private page on Tailscale.",
     keywords:

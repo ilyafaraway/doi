@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# doi fork: собрать doi.app на Маке GitHub и поставить в /Applications.
+# Собирается то, что лежит в main на GitHub. Перед запуском закоммить и запушь свои правки.
+#
+#   scripts/doi-cloud-build.sh              собрать и поставить
+#   scripts/doi-cloud-build.sh --no-install собрать и только скачать (для проверки)
+set -euo pipefail
+
+REPO="ilyafaraway/doi"
+WORKFLOW="doi-build.yml"
+INSTALL=1
+[[ "${1:-}" == "--no-install" ]] && INSTALL=0
+
+cd "$(git rev-parse --show-toplevel)"
+
+git fetch -q origin main
+LOCAL=$(git rev-parse main)
+REMOTE=$(git rev-parse origin/main)
+if [[ "$LOCAL" != "$REMOTE" ]]; then
+  echo "main на Маке и на GitHub отличаются. Сначала запушь коммиты: git push origin main" >&2
+  exit 1
+fi
+
+echo "Запускаю сборку $REMOTE на GitHub…"
+STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+gh workflow run "$WORKFLOW" -R "$REPO" --ref main
+
+RUN_ID=""
+for _ in $(seq 1 30); do
+  sleep 5
+  RUN_ID=$(gh run list -R "$REPO" --workflow "$WORKFLOW" --limit 5 \
+    --json databaseId,headSha,createdAt \
+    --jq "[.[] | select(.headSha == \"$REMOTE\" and .createdAt >= \"$STARTED\")][0].databaseId // empty")
+  [[ -n "$RUN_ID" ]] && break
+done
+if [[ -z "$RUN_ID" ]]; then
+  echo "GitHub не показал запуск сборки за 2,5 минуты." >&2
+  exit 1
+fi
+echo "Сборка: https://github.com/$REPO/actions/runs/$RUN_ID"
+
+# Ждём тихо, раз в 30 секунд, чтобы не засорять вывод.
+while :; do
+  STATUS=$(gh run view "$RUN_ID" -R "$REPO" --json status,conclusion --jq '.status + " " + .conclusion')
+  case "$STATUS" in
+    completed\ success) break ;;
+    completed\ *)
+      echo "Сборка не удалась ($STATUS). Лог ошибки:" >&2
+      gh run view "$RUN_ID" -R "$REPO" --log-failed 2>/dev/null | tail -40 >&2 || true
+      exit 1 ;;
+  esac
+  sleep 30
+done
+
+TMP=$(mktemp -d -t doi-cloud-build)
+gh run download "$RUN_ID" -R "$REPO" -n doi-app -D "$TMP"
+tar -xzf "$TMP/doi.app.tar.gz" -C "$TMP"
+xattr -dr com.apple.quarantine "$TMP/doi.app" 2>/dev/null || true
+codesign -v "$TMP/doi.app"
+
+MINUTES=$(gh api "repos/$REPO/actions/runs/$RUN_ID/timing" --jq '((.run_duration_ms // 0) / 60000 | ceil)' 2>/dev/null || echo "?")
+echo "Собрано за ~$MINUTES мин."
+
+if [[ "$INSTALL" == 1 ]]; then
+  ditto "$TMP/doi.app" /Applications/doi.app
+  rm -rf "$TMP"
+  echo "Готово: /Applications/doi.app обновлён. Перезапусти doi."
+else
+  echo "Готово, не ставил: $TMP/doi.app"
+fi

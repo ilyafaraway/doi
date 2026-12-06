@@ -1,0 +1,52 @@
+# doi fork: собирает doi.app на Маке GitHub, чтобы не грузить Мак владельца.
+# Запускается только вручную (scripts/doi-cloud-build.sh или кнопка Run workflow).
+# Экономия минут: кэш Rust и npm, только .app без dmg и updater, одна архитектура,
+# новая сборка отменяет предыдущую, жёсткий таймаут.
+name: doi build
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: doi-build
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          shared-key: doi-release
+          cache-on-failure: true
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Build doi.app
+        run: npx tauri build --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Pack
+        run: tar -czf doi.app.tar.gz -C target/release/bundle/macos doi.app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: doi-app
+          path: doi.app.tar.gz
+          retention-days: 1
+          compression-level: 0
