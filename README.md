@@ -13,7 +13,7 @@
 | Код | `~/pro/doi` |
 | Копия на GitHub | [ilyafaraway/doi](https://github.com/ilyafaraway/doi), приватный, не форк |
 | Установленное приложение | `/Applications/doi.app` |
-| Настройки, чаты, моносы | `~/Library/Application Support/com.monocode.desktop` |
+| Настройки, чаты, моносы | `~/Library/Application Support/com.doi.desktop` (до декабря 2026 было `com.monocode.desktop`, там осталась копия) |
 
 Папка весит около 2,7 ГБ. Почти всё это `target/` (около 2 ГБ, кэш сборки Rust) и `node_modules/` (около 0,5 ГБ, библиотеки). Их можно удалить, тогда первая сборка займёт около 15 минут. На GitHub они не попадают.
 

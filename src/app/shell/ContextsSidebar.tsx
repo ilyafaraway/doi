@@ -1,0 +1,320 @@
+/**
+ * doi fork: pieces of the "Contexts" layout's sidebar. A context is a project
+ * group (or the projects outside any group). The title names the active one
+ * and opens a picker of all groups; a strip under it lists the active
+ * context's projects.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { CurrentProjectIcon, useProjectLabel } from "../../features/projects/ui/CurrentProjectIcon";
+import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
+import {
+  loadProjectGroupAssignments,
+  loadProjectGroups,
+  projectGroupColor,
+  projectGroupIdForPath,
+  type ProjectGroup,
+} from "../../features/projects/model/projectGroups";
+import {
+  looksLikeProject,
+  projectRailItems,
+  sameProjectPath,
+  subscribeProjectPathsChanged,
+  type RecentProject,
+} from "../../features/projects/model/recents";
+import {
+  loadContextLastProject,
+  saveContextLastProject,
+  UNGROUPED_CONTEXT,
+} from "../../features/settings/model/contextsLayout";
+import { ChevronDown, Folder, FolderPlus, Plus } from "../../shared/ui/icons";
+
+export type ProjectContext = {
+  /** The group's id, or UNGROUPED_CONTEXT. */
+  id: string;
+  group?: ProjectGroup;
+  /** Its projects, in the rail's order. */
+  projects: string[];
+};
+
+function useProjectGroupsState() {
+  const [state, setState] = useState(() => {
+    const groups = loadProjectGroups();
+    return { groups, assignments: loadProjectGroupAssignments(groups) };
+  });
+  useEffect(
+    () =>
+      subscribeProjectPathsChanged(() => {
+        const groups = loadProjectGroups();
+        setState({ groups, assignments: loadProjectGroupAssignments(groups) });
+      }),
+    [],
+  );
+  return state;
+}
+
+/** The context `cwd` belongs to, and every context's projects. */
+export function useProjectContexts(
+  recents: RecentProject[],
+  cwd: string,
+  enabled: boolean,
+) {
+  const { groups, assignments } = useProjectGroupsState();
+  const contexts = useMemo(() => {
+    if (!enabled) return new Map<string, ProjectContext>();
+    const byId = new Map<string, ProjectContext>();
+    for (const group of groups)
+      byId.set(group.id, { id: group.id, group, projects: [] });
+    byId.set(UNGROUPED_CONTEXT, { id: UNGROUPED_CONTEXT, projects: [] });
+    for (const { path } of projectRailItems(recents, cwd)) {
+      const id = projectGroupIdForPath(path, assignments);
+      (byId.get(id ?? UNGROUPED_CONTEXT) ?? byId.get(UNGROUPED_CONTEXT))!
+        .projects.push(path);
+    }
+    return byId;
+  }, [enabled, groups, assignments, recents, cwd]);
+  const activeId =
+    (looksLikeProject(cwd) && projectGroupIdForPath(cwd, assignments)) ||
+    UNGROUPED_CONTEXT;
+  const active = contexts.get(activeId) ?? contexts.get(UNGROUPED_CONTEXT);
+
+  // Remember where each context was left, so switching back returns there.
+  useEffect(() => {
+    if (enabled && looksLikeProject(cwd)) saveContextLastProject(activeId, cwd);
+  }, [enabled, activeId, cwd]);
+
+  return { contexts, active };
+}
+
+/** The project to open when switching to a context. */
+export function contextEntryProject(
+  context: ProjectContext | undefined,
+): string | undefined {
+  if (!context?.projects.length) return undefined;
+  const last = loadContextLastProject(context.id);
+  return (
+    (last && context.projects.find((path) => sameProjectPath(path, last))) ||
+    context.projects[0]
+  );
+}
+
+/** The sidebar title: the active context's name; opens the context picker. */
+export function ContextHeaderButton({
+  context,
+  open,
+  onToggle,
+}: {
+  context?: ProjectContext;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const group = context?.group;
+  const name = group?.name ?? "Projects";
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={open ? "Close group picker" : `${name}: switch group`}
+      title={open ? "Back to sessions" : "Switch group"}
+      data-tauri-drag-region="false"
+      onClick={onToggle}
+      className="-ml-1.5 flex h-7 min-w-0 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] font-semibold leading-tight hover:bg-content/8 aria-expanded:bg-content/8"
+    >
+      <span className="grid size-4 shrink-0 place-items-center">
+        {group ? (
+          <ProjectMascot
+            project={group.id}
+            color={projectGroupColor(group)}
+            name={group.mascot ?? null}
+            className="size-3"
+          />
+        ) : (
+          <Folder className="size-3.5 text-content/55" strokeWidth={1.75} />
+        )}
+      </span>
+      <span className="min-w-0 truncate">{name}</span>
+      <ChevronDown
+        className={`size-3.5 shrink-0 text-content/45 transition-transform ${open ? "rotate-180" : ""}`}
+        strokeWidth={1.75}
+      />
+    </button>
+  );
+}
+
+type MenuOpener = (
+  path: string,
+  x: number,
+  y: number,
+  trigger: HTMLElement,
+) => void;
+
+/**
+ * The context picker: every group as a plain heading with its projects under
+ * it, then the projects outside any group. A heading switches to its group;
+ * right-click opens the group's menu (rename, color, delete).
+ */
+export function ContextPicker({
+  contexts,
+  activeId,
+  cwd,
+  busyPaths,
+  onActivate,
+  onSelectProject,
+  onProjectContextMenu,
+  onGroupContextMenu,
+}: {
+  contexts: ReadonlyMap<string, ProjectContext>;
+  activeId?: string;
+  cwd: string;
+  busyPaths?: Iterable<string>;
+  onActivate: (contextId: string) => void;
+  onSelectProject: (path: string) => void;
+  onProjectContextMenu: MenuOpener;
+  onGroupContextMenu: (groupId: string, x: number, y: number) => void;
+}) {
+  const busy = [...(busyPaths ?? [])];
+  const isBusy = (path: string) =>
+    busy.some((candidate) => sameProjectPath(candidate, path));
+  const ordered = [...contexts.values()].filter(
+    (context) => context.group || context.projects.length > 0,
+  );
+  // Groups first, in their saved order; loose projects last.
+  ordered.sort((a, b) => Number(!a.group) - Number(!b.group));
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-none px-2 pb-2 pt-1">
+      {ordered.map((context) => {
+        const group = context.group;
+        const active = context.id === activeId;
+        return (
+          <section key={context.id || "unassigned"} aria-label={group?.name ?? "Unassigned"}>
+            <button
+              type="button"
+              title={
+                context.projects.length
+                  ? `Switch to ${group?.name ?? "Unassigned"}`
+                  : "No projects in this group yet"
+              }
+              onClick={() => onActivate(context.id)}
+              onContextMenu={(event) => {
+                if (!group) return;
+                event.preventDefault();
+                onGroupContextMenu(group.id, event.clientX, event.clientY);
+              }}
+              className={`flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-[12px] font-semibold hover:bg-content/6 ${
+                active ? "text-content" : "text-content/50"
+              }`}
+            >
+              <span className="grid size-4 shrink-0 place-items-center">
+                {group ? (
+                  <ProjectMascot
+                    project={group.id}
+                    color={projectGroupColor(group)}
+                    name={group.mascot ?? null}
+                    className="size-3"
+                  />
+                ) : (
+                  <Folder className="size-3.5" strokeWidth={1.75} />
+                )}
+              </span>
+              <span className="min-w-0 flex-1 truncate">
+                {group?.name ?? "Unassigned"}
+              </span>
+            </button>
+            {context.projects.length === 0 ? (
+              <p className="pl-8 text-[11px] leading-6 text-content/35">
+                Empty. Right-click a project → Move to group
+              </p>
+            ) : (
+              <div className="flex flex-col gap-px">
+                {context.projects.map((path) => (
+                  <PickerProjectRow
+                    key={path}
+                    path={path}
+                    current={sameProjectPath(path, cwd)}
+                    busy={isBusy(path)}
+                    onSelect={onSelectProject}
+                    onContextMenu={onProjectContextMenu}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function PickerProjectRow({
+  path,
+  current,
+  busy,
+  onSelect,
+  onContextMenu,
+}: {
+  path: string;
+  current: boolean;
+  busy: boolean;
+  onSelect: (path: string) => void;
+  onContextMenu: MenuOpener;
+}) {
+  const label = useProjectLabel(path);
+  return (
+    <button
+      type="button"
+      title={path}
+      aria-current={current || undefined}
+      onClick={() => onSelect(path)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onContextMenu(path, event.clientX, event.clientY, event.currentTarget);
+      }}
+      className={`flex h-7 min-w-0 items-center gap-2 rounded-md pl-8 pr-2 text-left text-[13px] ${
+        current
+          ? "bg-content/8 text-content"
+          : "text-content/70 hover:bg-content/5 hover:text-content"
+      }`}
+    >
+      <CurrentProjectIcon
+        cwd={path}
+        busy={busy}
+        className="size-4"
+        mascotClassName="size-2.5"
+      />
+      <span className="min-w-0 truncate">{label}</span>
+    </button>
+  );
+}
+
+/** The picker's foot: open a folder as a project, or start a group. */
+export function ContextPickerFooter({
+  onOpenProject,
+  onNewGroup,
+}: {
+  onOpenProject?: () => void;
+  onNewGroup: (x: number, y: number) => void;
+}) {
+  const buttonClass =
+    "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-content/55 hover:bg-content/8 hover:text-content";
+  return (
+    <div className="flex h-[30px] shrink-0 items-center gap-1 px-2 pb-0.5">
+      {onOpenProject ? (
+        <button type="button" onClick={onOpenProject} className={buttonClass}>
+          <Plus className="size-3.5 shrink-0" strokeWidth={1.75} />
+          <span className="truncate">Open project</span>
+        </button>
+      ) : null}
+      <button
+        type="button"
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          onNewGroup(rect.left, rect.top);
+        }}
+        className={buttonClass}
+      >
+        <FolderPlus className="size-3.5 shrink-0" strokeWidth={1.75} />
+        <span className="truncate">New group</span>
+      </button>
+    </div>
+  );
+}

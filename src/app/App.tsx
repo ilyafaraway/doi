@@ -1,4 +1,14 @@
 import { recoverMobileUsage } from "../features/mobile/model/mobileUsageLimit";
+import { loadContextsLayout } from "../features/settings/model/contextsLayout";
+// doi fork: auto-close idle chat tabs.
+import {
+  staleTabIds,
+  tabAgentAtWork,
+} from "../features/workspace/model/staleTabs";
+import {
+  loadProjectGroupAssignments,
+  projectGroupIdForPath,
+} from "../features/projects/model/projectGroups";
 import { sessionConversationPage } from "../features/agent-app/model/sessionConversation";
 import { useMobileWorkspace } from "../features/mobile/hooks/useMobileWorkspace";
 import { usePhoneRemote } from "../features/phone-remote/hooks/usePhoneRemote";
@@ -3666,6 +3676,49 @@ function Workspace({
     },
     [activateTab, persistSession, refreshHistory, sidebarCwd],
   );
+
+  // doi fork: a chat tab not opened for 15 minutes closes by itself. The
+  // chat stays in the sidebar. The active tab, each project's last opened
+  // tab and tabs with a working agent, split, file or terminal stay.
+  const tabVisitedAt = useRef(new Map<string, number>());
+  const tabBusyAt = useRef(new Map<string, number>());
+  useEffect(() => {
+    tabVisitedAt.current.set(activeTabId, Date.now());
+  }, [activeTabId]);
+  useEffect(() => {
+    const tick = () => {
+      const now = Date.now();
+      const current = tabsRef.current;
+      const sessions = sessionsRef.current;
+      const activeId = activeTabIdRef.current;
+      const visited = tabVisitedAt.current;
+      const busy = tabBusyAt.current;
+      const open = new Set(current.map((tab) => tab.id));
+      for (const map of [visited, busy]) {
+        for (const id of [...map.keys()]) if (!open.has(id)) map.delete(id);
+      }
+      visited.set(activeId, now);
+      for (const tab of current) {
+        if (!visited.has(tab.id)) visited.set(tab.id, now);
+        if (tabAgentAtWork(tab, sessions)) busy.set(tab.id, now);
+      }
+      if (!open.has(activeId)) return;
+      const stale = staleTabIds({
+        tabs: current,
+        sessions,
+        activeTabId: activeId,
+        visitedAt: visited,
+        busyAt: busy,
+        now,
+        isMono: isMonoSession,
+        groupOf: (tab) =>
+          `${workspaceTabCwd(tab, sessions) ?? "~"}|${tabWorkspace(tab, sessions) ?? ""}`,
+      });
+      if (stale.length > 0) onCloseTabs(stale, activeId, { confirmed: true });
+    };
+    const timer = window.setInterval(tick, 60_000);
+    return () => window.clearInterval(timer);
+  }, [onCloseTabs, tabWorkspace]);
 
   const onCloseOtherTabs = useCallback(() => {
     const current = tabsRef.current;
@@ -12658,9 +12711,17 @@ function Workspace({
   const onNavigateProjectList = useCallback(
     (delta: number) => {
       const current = normalizeProjectPath(projectCwdRef.current);
-      const ids = projectRailItems(loadRecents(), current).map(
+      let ids = projectRailItems(loadRecents(), current).map(
         (project) => project.path,
       );
+      // doi fork: the Contexts layout steps through the current group only.
+      if (insetLayoutRef.current && loadContextsLayout()) {
+        const assignments = loadProjectGroupAssignments();
+        const group = projectGroupIdForPath(current, assignments);
+        ids = ids.filter(
+          (path) => projectGroupIdForPath(path, assignments) === group,
+        );
+      }
       const next = adjacentItemId(ids, current, delta);
       if (!next || sameProjectPath(next, current)) return;
       noteProjectStep(next, delta);

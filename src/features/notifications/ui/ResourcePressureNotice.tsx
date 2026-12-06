@@ -2,9 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import {
-  Check,
   ChevronDown,
   CircleAlert,
+  Gauge,
   Loader,
 } from "../../../shared/ui/icons";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
@@ -164,7 +164,7 @@ export function ResourcePressureNotice({
     };
   }, [open, stopping, chipHost]);
 
-  if (!pressure.active && !open) return null;
+  if (!chipHost) return null;
   const sessionFor = (id: string) =>
     sessions.current.find((session) => session.id === id);
   const titleFor = (id: string) => {
@@ -193,63 +193,35 @@ export function ResourcePressureNotice({
     if (group) group.push(process);
     else groups.set(process.sessionId, [process]);
   }
-  const reasons = pressure.reasons.map((reason) =>
-    reason === "CPU saturation"
-      ? "High CPU usage"
-      : reason === "Memory pressure"
-        ? "Low available memory"
-        : "Slow response",
-  );
+  // doi fork: a plain, always-there button for the running sessions. The
+  // "High usage" warning is gone: on an 8 GB Mac macOS sits at its memory
+  // warning level most of the time, so it never went out.
   return (
     <>
-      {pressure.active && chipHost
+      {chipHost
         ? createPortal(
             <button
               type="button"
-              aria-label="High resource usage"
+              aria-label="Running sessions"
               aria-haspopup="dialog"
               aria-expanded={open}
               onClick={() => setOpen(true)}
-              title={`${reasons.join(" · ")} · Review running work`}
+              title="Running sessions"
               className={`inline-flex h-5 shrink-0 items-center gap-1.5 whitespace-nowrap ${insetChip ? "rounded-full px-2" : "rounded-md px-1.5"} text-content/55 transition-colors hover:bg-content/8 hover:text-content focus-visible:outline-2 focus-visible:outline-accent ${open ? "bg-content/8 text-content" : ""}`}
             >
-              <CircleAlert
-                className="size-3.5 shrink-0 text-amber-500 dark:text-amber-400"
-                strokeWidth={1.75}
-                aria-hidden
-              />
-              <span>High usage</span>
+              <Gauge className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
             </button>,
             chipHost,
           )
         : null}
       {open && chipHost ? (
         <Modal
-          title="Running work"
+          title="Running sessions"
           size="sm"
           fitViewport
           onClose={() => setOpen(false)}
         >
           <div className="p-4 text-[13px]">
-            <div className="flex items-start gap-2.5 rounded-lg bg-content/[0.04] px-3 py-2.5">
-              {pressure.active ? (
-                <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-500 dark:text-amber-400" />
-              ) : (
-                <Check className="mt-0.5 size-4 shrink-0 text-emerald-500" />
-              )}
-              <div className="min-w-0">
-                <p className="text-[12px] font-medium">
-                  {pressure.active
-                    ? reasons.join(" · ")
-                    : "Usage is back to normal"}
-                </p>
-                <p className="mt-0.5 text-[12px] leading-relaxed text-content/55">
-                  {pressure.active
-                    ? "Things may feel slower. Stop work you no longer need."
-                    : "The slowdown has cleared. You can close this window."}
-                </p>
-              </div>
-            </div>
             {error ? (
               <p
                 role="alert"
@@ -274,19 +246,16 @@ export function ResourcePressureNotice({
                 className="flex items-center justify-center gap-2 py-8 text-[12px] text-content/50"
               >
                 <Loader className="size-3.5 animate-spin" />
-                Checking running work…
+                Checking running sessions…
               </p>
             ) : !processes.length && !error ? (
               <p className="py-6 text-center text-[12px] leading-relaxed text-content/50">
-                No running work found in MonoCode.
-                {pressure.active
-                  ? " Other apps may be using these resources."
-                  : ""}
+                Nothing is running right now.
               </p>
             ) : null}
             {processes.length ? (
               <>
-                <p className="mt-4 mb-1 text-[11px] font-medium text-content/45">
+                <p className="mb-1 text-[11px] font-medium text-content/45">
                   {groups.size} {groups.size === 1 ? "session" : "sessions"}{" "}
                   running
                 </p>

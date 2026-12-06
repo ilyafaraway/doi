@@ -9,6 +9,13 @@ type ProjectSwipeOptions = {
 
 const GESTURE_IDLE_MS = 220;
 const SWIPE_DISTANCE = 30;
+// How far the gesture must travel before its axis (horizontal swipe vs.
+// vertical/diagonal scroll) is locked in. A trackpad's first few pixels are
+// noisy (finger landing, slight diagonal drift), so deciding too early on a
+// deliberate horizontal swipe can misread it as a scroll and ignore the rest
+// of the gesture. Waiting for more distance lets that initial noise average
+// out before the one-shot decision below.
+const AXIS_DECISION_DISTANCE = 18;
 
 function reservedTarget(root: HTMLElement, target: EventTarget | null) {
   let node = target instanceof Element ? target : null;
@@ -59,7 +66,7 @@ export function attachProjectSwipe(
     x += event.deltaX * scale;
     y += event.deltaY * scale;
     if (axis === "pending") {
-      if (Math.max(Math.abs(x), Math.abs(y)) < 10) return;
+      if (Math.max(Math.abs(x), Math.abs(y)) < AXIS_DECISION_DISTANCE) return;
       axis = Math.abs(x) > Math.abs(y) * 1.5 ? "horizontal" : "reserved";
       if (axis === "reserved") return;
     }

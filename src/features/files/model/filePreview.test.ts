@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   formatFileSize,
+  filePreviewRoot,
+  filePreviewUrl,
+  isHtmlPath,
   isImagePath,
+  isPdfPath,
   isVideoPath,
   sniffDocumentImageMime,
   sniffImageMime,
@@ -132,5 +136,37 @@ describe("formatFileSize", () => {
     expect(formatFileSize(48 * 1024)).toBe("48 KB");
     expect(formatFileSize(3 * 1024 * 1024)).toBe("3.0 MB");
     expect(formatFileSize(2 * 1024 * 1024 * 1024)).toBe("2.0 GB");
+  });
+});
+
+describe("HTML and PDF previews", () => {
+  it("recognizes pages and documents by extension", () => {
+    expect(isHtmlPath("/p/index.HTML")).toBe(true);
+    expect(isHtmlPath("/p/page.htm")).toBe(true);
+    expect(isHtmlPath("/p/page.html.md")).toBe(false);
+    expect(isPdfPath("/p/Report.PDF")).toBe(true);
+    expect(isPdfPath("/p/pdf")).toBe(false);
+  });
+
+  it("prefers the project folder and falls back to the file's folder", () => {
+    expect(filePreviewRoot("/p/site/docs/a.html", "/p/site")).toEqual([
+      "/p/site",
+      "/p/site/docs",
+    ]);
+    expect(filePreviewRoot("/p/site/a.html", "/p/site/")).toEqual(["/p/site"]);
+    expect(filePreviewRoot("/elsewhere/a.html", "/p/site")).toEqual([
+      "/elsewhere",
+    ]);
+  });
+
+  it("encodes each path segment so relative links keep working", () => {
+    expect(
+      filePreviewUrl("monofile://localhost/", "/Users/me/my site/сайт#1.html"),
+    ).toBe(
+      "monofile://localhost/Users/me/my%20site/%D1%81%D0%B0%D0%B9%D1%82%231.html",
+    );
+    expect(filePreviewUrl("http://monofile.localhost/", "C:\\a\\b.pdf")).toBe(
+      "http://monofile.localhost/C%3A/a/b.pdf",
+    );
   });
 });

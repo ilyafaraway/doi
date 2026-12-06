@@ -11,9 +11,12 @@ mod codex_mono_store;
 mod control;
 pub mod control_cli;
 mod cursor_store;
+#[cfg(target_os = "macos")]
+mod bundle_migration; // doi fork
 mod devin_config;
 mod devin_usage;
 mod external_editor;
+mod file_preview;
 mod fs;
 mod gitlab;
 mod harness;
@@ -240,6 +243,9 @@ fn should_request_quit(code: Option<i32>) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // doi fork: carry data over from the old com.monocode.desktop identifier.
+    #[cfg(target_os = "macos")]
+    bundle_migration::migrate();
     let context = tauri::generate_context!();
     #[cfg(all(debug_assertions, target_os = "macos"))]
     {
@@ -278,6 +284,10 @@ pub fn run() {
         .register_uri_scheme_protocol(artifacts::HTML_SCHEME, |ctx, request| {
             artifacts::serve_html(ctx.app_handle(), &request)
         })
+        .register_uri_scheme_protocol(file_preview::SCHEME, |ctx, request| {
+            file_preview::serve(ctx.app_handle(), &request)
+        })
+        .manage(file_preview::PreviewRoots::default())
         .manage(harness::HarnessHost::new())
         .manage(pty::PtyHost::new())
         .manage(remote::RemoteConnections::default())
@@ -563,6 +573,7 @@ pub fn run() {
             notes::notes_get,
             notes::notes_upsert,
             artifacts::artifacts_list,
+            file_preview::file_preview_allow,
             artifacts::artifacts_get,
             artifacts::artifacts_upsert,
             artifacts::artifacts_delete,

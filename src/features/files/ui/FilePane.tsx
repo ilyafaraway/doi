@@ -18,7 +18,9 @@ import {
   type EditorPane,
   type FilePaneTab,
 } from "../../workspace/model/layout";
-import { isImagePath, isVideoPath } from "../model/filePreview";
+import { isImagePath, isPdfPath, isVideoPath } from "../model/filePreview";
+// doi fork: PDF preview.
+import { isPreviewablePath, PdfFileView } from "./WebFilePreview";
 import type { TerminalMetaPatch } from "../../terminal/model/terminalTab";
 import type { EditorNavigationTarget } from "../../search/model/search";
 import { editorPathsEqual } from "../../search/model/search";
@@ -200,7 +202,11 @@ function FilePaneComponent({
                     onTerminalMetaChange?.(file.id, patch)
                   }
                 />
-              ) : isImagePath(file.path) || isVideoPath(file.path) ? (
+              ) : isPdfPath(file.path) && isPreviewablePath(file.path) ? (
+                <PdfFileView path={file.path} cwd={file.cwd} />
+              ) : isImagePath(file.path) ||
+                isVideoPath(file.path) ||
+                isPdfPath(file.path) ? (
                 <BinaryFileView
                   path={file.path}
                   cwd={file.cwd}

@@ -15,6 +15,7 @@ import {
   X,
   Zap,
 } from "../../shared/ui/icons";
+import { useContextsLayout } from "../../features/settings/model/contextsLayout";
 import {
   memo,
   useCallback,
@@ -1049,6 +1050,9 @@ function TitleBarComponent({
     railClosed &&
     Boolean(onOpenInbox || onOpenNotes || onOpenSettings);
   const showRightPanelToggle = inset && Boolean(onToggleRightPanel);
+  // doi fork: the Contexts layout keeps Settings in the title bar's corner.
+  const contextsLayout = useContextsLayout();
+  const showContextsSettings = inset && contextsLayout && Boolean(onOpenSettings);
   // A Mono's own overview holds its changes; app views have none beside them.
   const rightPanelOff = !!mono || rightPanelUnavailable;
   const changesDot = rightPanelDot && !rightPanelOff;
@@ -1061,7 +1065,12 @@ function TitleBarComponent({
         {showRightPanelToggle ? (
           // Clear of the window's right edge, like the traffic lights' inset
           // on the left.
-          <div className="flex items-center pl-1.5 pr-3">
+          <div className="flex items-center gap-0.5 pl-1.5 pr-3">
+            {showContextsSettings ? (
+              <IconButton label={`Settings (${MOD},)`} onClick={onOpenSettings}>
+                <Settings className="size-3.5" strokeWidth={1.75} />
+              </IconButton>
+            ) : null}
             <IconButton
               label={
                 changesDot

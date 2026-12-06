@@ -30,6 +30,7 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   RotateCcw,
 } from "../../../shared/ui/icons";
 import { formatInteger } from "../../../shared/lib/numbers";
@@ -51,6 +52,7 @@ import {
   gitFileDiff,
   gitStageContents,
   notifyGitChanged,
+  openPathWithDefaultApp,
   readTextFile,
   subscribeGitChanged,
   writeTextFile,
@@ -96,6 +98,8 @@ import { editorLint } from "../editor/editorLint";
 import { editorSearch } from "../editor/editorSearch";
 import { editorScrollbar } from "../editor/editorScrollbar";
 import { FilePreviewSearch } from "./FilePreviewSearch";
+import { isHtmlPath } from "../model/filePreview";
+import { HtmlFilePreview, isPreviewablePath } from "./WebFilePreview";
 
 type EditorNavigationRequest = EditorNavigation & { token: number };
 
@@ -147,22 +151,25 @@ export function FileEditor({
   } | null>(null);
   const markdown = isMarkdownPath(path);
   const svg = isSvgPath(path);
+  // doi fork: HTML opens as a page, with the code one click away.
+  const html = isHtmlPath(path) && isPreviewablePath(path);
+  const [pageReload, setPageReload] = useState(0);
   // Diff tabs open as source: the git gutter only renders in the editor.
   const [mode, setMode] = useMarkdownMode(
     showDiff ? `review:${path}` : path,
-    showDiff ? "source" : loadFileViewMode(),
+    showDiff ? "source" : html ? "preview" : loadFileViewMode(),
   );
   const sourceNavigationToken = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (
       !navigation ||
-      (!markdown && !svg) ||
+      (!markdown && !svg && !html) ||
       sourceNavigationToken.current === navigation.token
     )
       return;
     sourceNavigationToken.current = navigation.token;
     setMode("source");
-  }, [markdown, svg, navigation, setMode]);
+  }, [markdown, svg, html, navigation, setMode]);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const saveGeneration = useRef(0);
   const loadGeneration = useRef(0);
@@ -459,15 +466,33 @@ export function FileEditor({
           changes. Line breaks are normalized in this view.
         </p>
       )}
-      {markdown || svg ? (
+      {markdown || svg || html ? (
         <MarkdownViewShell
           mode={mode}
           onModeChange={(next) => {
             setMode(next);
-            if (!showDiff) saveFileViewMode(next);
+            if (!showDiff && !html) saveFileViewMode(next);
           }}
+          actions={
+            html && mode === "preview" ? (
+              <HtmlPreviewActions
+                path={path}
+                onReload={() => setPageReload((value) => value + 1)}
+              />
+            ) : undefined
+          }
           preview={
-            markdown ? (
+            html ? (
+              // Mounted only while shown, so a hidden page runs no scripts
+              // and switching back picks up unsaved-then-saved edits.
+              mode === "preview" ? (
+                <HtmlFilePreview
+                  path={path}
+                  cwd={cwd}
+                  reloadToken={pageReload}
+                />
+              ) : null
+            ) : markdown ? (
               <FilePreviewSearch
                 active={active && mode === "preview"}
                 contentVersion={draft}
@@ -1302,6 +1327,40 @@ function SvgPreview({ source }: { source: string }) {
     <div className="grid h-full place-items-center overflow-auto p-6">
       <img src={url} alt="" className="max-h-full max-w-full object-contain" />
     </div>
+  );
+}
+
+/** Reload and open-in-browser buttons over an HTML page preview. */
+function HtmlPreviewActions({
+  path,
+  onReload,
+}: {
+  path: string;
+  onReload: () => void;
+}) {
+  const button =
+    "flex size-6 items-center justify-center rounded-md border border-content/10 bg-content/10 text-content/60 backdrop-blur-md hover:text-content";
+  return (
+    <>
+      <button
+        type="button"
+        title="Reload page"
+        aria-label="Reload page"
+        className={button}
+        onClick={onReload}
+      >
+        <RotateCcw className="size-3" strokeWidth={1.75} />
+      </button>
+      <button
+        type="button"
+        title="Open in browser"
+        aria-label="Open in browser"
+        className={button}
+        onClick={() => void openPathWithDefaultApp(path).catch(() => undefined)}
+      >
+        <ExternalLink className="size-3" strokeWidth={1.75} />
+      </button>
+    </>
   );
 }
 

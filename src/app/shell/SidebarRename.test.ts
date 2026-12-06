@@ -190,7 +190,7 @@ describe("project swipe navigation", () => {
     expect(
       animate.mock.calls.some(
         ([, options]) =>
-          typeof options === "object" && options?.duration === 180,
+          typeof options === "object" && options?.duration === 260,
       ),
     ).toBe(true);
   });

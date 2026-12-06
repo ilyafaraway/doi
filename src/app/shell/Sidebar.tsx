@@ -187,6 +187,14 @@ import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import { SessionCardPreview } from "../../features/sessions/ui/SessionCardPreview";
 import { LiveAgentsPreview } from "../../features/sessions/ui/LiveAgentsPreview";
 import { ProjectRail } from "./ProjectRail";
+import {
+  ContextHeaderButton,
+  ContextPicker,
+  ContextPickerFooter,
+  contextEntryProject,
+  useProjectContexts,
+} from "./ContextsSidebar";
+import { useContextsLayout } from "../../features/settings/model/contextsLayout";
 import { InboxNotificationMenu } from "../../features/inbox/ui/InboxNotificationMenu";
 import { RailAction, RailSearch } from "./RailAction";
 import { TerminalSpinner } from "../../features/sessions/ui/TerminalSpinner";
@@ -2112,6 +2120,16 @@ function SidebarComponent({
   });
 
   const projectLabel = useProjectLabel(cwd);
+  // doi fork: the Contexts layout is the inset one with a group switcher.
+  const contextsMode = useContextsLayout() && inset;
+  const projectContexts = useProjectContexts(recents, cwd, contextsMode);
+  const [contextPickerOpen, setContextPickerOpen] = useState(false);
+  useEffect(() => {
+    if (!contextsMode) setContextPickerOpen(false);
+  }, [contextsMode]);
+  useEffect(() => {
+    setContextPickerOpen(false);
+  }, [cwd]);
   const [insetInboxMenu, setInsetInboxMenu] = useState<{
     x: number;
     y: number;
@@ -2125,7 +2143,8 @@ function SidebarComponent({
     onOpenNotificationSettings,
     onOpen: () => setInsetInboxMenu(null),
     // Only the inset layout uses this menu, and it has no project rail.
-    railOptions: false,
+    // doi fork: the Contexts layout files projects into groups from it.
+    railOptions: contextsMode,
   });
   // The inset layout names the project here, with its settings and the
   // project and worktree pickers in a menu below it.
@@ -2170,10 +2189,15 @@ function SidebarComponent({
     : undefined;
   // The inset sidebar's spaces: the projects in the rail's order, the same
   // one Project: Previous / Next steps through.
+  const contextProjects = projectContexts.active?.projects;
   const spaceProjects = useMemo(
     () =>
-      inset ? projectRailItems(recents, cwd).map((item) => item.path) : [],
-    [inset, recents, cwd],
+      !inset
+        ? []
+        : contextsMode && contextProjects
+          ? contextProjects
+          : projectRailItems(recents, cwd).map((item) => item.path),
+    [inset, contextsMode, contextProjects, recents, cwd],
   );
   const swipeDestination = useRef<{ from: string; to: string } | null>(null);
   const onSwipeProject = useCallback(
@@ -2258,8 +2282,12 @@ function SidebarComponent({
     window.clearTimeout(slide.timer);
     const aside = slideRefs.current[0]?.closest("aside");
     const distance = aside?.clientWidth ?? 240;
+    // The swipe case used to front-load nearly all its motion into the first
+    // few milliseconds (a sharp "ease-out-expo" curve), which read as a snap
+    // rather than a slide. Sharing the gentler easing below, just quicker
+    // than the click/keyboard case, keeps it responsive but smooth.
     const timing = slide.swipe
-      ? { duration: 180, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }
+      ? { duration: 260, easing: "cubic-bezier(0.4, 0, 0.2, 1)" }
       : { duration: 440, easing: "cubic-bezier(0.4, 0, 0.2, 1)" };
     for (const el of slideRefs.current) {
       if (!el || typeof el.animate !== "function") continue;
@@ -2388,7 +2416,13 @@ function SidebarComponent({
       data-tauri-drag-region="deep"
     >
       <div className="flex min-w-0 flex-1 items-center">
-        {(headerProject || !remoteProject) && cwd && cwd !== "~" ? (
+        {contextsMode ? (
+          <ContextHeaderButton
+            context={projectContexts.active}
+            open={contextPickerOpen}
+            onToggle={() => setContextPickerOpen((open) => !open)}
+          />
+        ) : (headerProject || !remoteProject) && cwd && cwd !== "~" ? (
           <SidebarWorktreeSwitcher
             worktrees={!remoteProject}
             cwd={cwd}
@@ -2564,6 +2598,29 @@ function SidebarComponent({
       {railVisible || inset ? (
         <>
           {workspaceHeader}
+          {contextsMode && contextPickerOpen && onSelectProject ? (
+            <ContextPicker
+              contexts={projectContexts.contexts}
+              activeId={projectContexts.active?.id}
+              cwd={cwd}
+              busyPaths={busyProjectPaths}
+              onActivate={(contextId) => {
+                const path = contextEntryProject(
+                  projectContexts.contexts.get(contextId),
+                );
+                // An empty group has nowhere to go; the picker stays.
+                if (!path) return;
+                setContextPickerOpen(false);
+                if (!sameProjectPath(path, cwd)) onSelectProject(path);
+              }}
+              onSelectProject={(path) => {
+                setContextPickerOpen(false);
+                if (!sameProjectPath(path, cwd)) onSelectProject(path);
+              }}
+              onProjectContextMenu={headerProjectMenu.open}
+              onGroupContextMenu={headerProjectMenu.openGroupMenu}
+            />
+          ) : null}
           {/* The inset sidebar has no tabs: the project tools live in the
               right panel. */}
           {inset ? null : (
@@ -2655,7 +2712,7 @@ function SidebarComponent({
             slideRefs.current[1] = el;
           }}
           className={`sidebar-session-scroll min-h-0 flex-1 overflow-y-auto overscroll-none ${
-            tab === "sessions" ? "" : "hidden"
+            tab === "sessions" && !contextPickerOpen ? "" : "hidden"
           }`}
           // Marks a scrolled list straight on the element, so the header's
           // fade comes and goes without re-rendering the rows.
@@ -3107,7 +3164,19 @@ function SidebarComponent({
             </div>
           </>
         ) : null}
-        {inset && onSelectProject ? (
+        {contextsMode && contextPickerOpen ? (
+          <ContextPickerFooter
+            onOpenProject={
+              onOpenProject
+                ? () => {
+                    setContextPickerOpen(false);
+                    onOpenProject();
+                  }
+                : undefined
+            }
+            onNewGroup={(x, y) => headerProjectMenu.createGroup(x, y)}
+          />
+        ) : inset && onSelectProject ? (
           <ProjectSpacesBar
             projects={spaceProjects}
             cwd={cwd}

@@ -51,8 +51,12 @@
 | Имя и иконка doi | `src-tauri/tauri.conf.json`, `src-tauri/Info.plist`, `src-tauri/icons/` | Своё название и иконка в Dock. Каталог `Assets.car` автора отключён. |
 | Облачная сборка | `.github/workflows/doi-build.yml`, `scripts/doi-cloud-build.sh` | Собирает doi.app на Маке GitHub по кнопке «Газ». Остальные workflow выключены поштучно. |
 | Аккаунт в строке провайдера | `src/features/settings/ui/SettingsView.tsx` (`FolderAccountSelect`) | Выбор личного или рабочего аккаунта прямо в Settings → Agent CLIs. |
+| Свой идентификатор | `src-tauri/tauri.conf.json`, `src-tauri/src/bundle_migration.rs`, `DEV_BUNDLE_ID` в `src-tauri/src/macos.rs` | `com.doi.desktop` вместо `com.monocode.desktop`. При первом запуске копирует старые данные. |
+| Без иконки моносов в меню | `src-tauri/src/mono_chat.rs`, `src/features/settings/ui/SettingsView.tsx` | Иконка в строке меню macOS всегда скрыта. |
 | Вид Contexts | `src/features/settings/model/contextsLayout.ts`, `src/app/shell/ContextsSidebar.tsx` | Focused с переключением по группам проектов. Settings → Layout → Contexts. |
+| Кнопка запущенных сессий | `src/features/notifications/ui/ResourcePressureNotice.tsx` | Серая иконка внизу вместо жёлтой плашки High usage, открывает список сессий. |
 | HTML как сайт, PDF как документ | `src-tauri/src/file_preview.rs`, `src/features/files/ui/WebFilePreview.tsx`, правки `doi fork` в `FileEditor.tsx`, `FilePane.tsx`, `filePreview.ts`, `tauri.conf.json` (`frame-src`) | В эксплорере `.html` открывается страницей (кнопка Source для кода), `.pdf` — встроенным просмотрщиком macOS. |
+| Автоуборка вкладок | `src/features/workspace/model/staleTabs.ts`, пометка `doi fork` в `src/app/App.tsx` | Вкладка с чатом, куда не заходили 15 минут, закрывается сама. Чат остаётся слева. |
 
 ## Текст для агента
 

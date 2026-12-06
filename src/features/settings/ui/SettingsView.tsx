@@ -1,4 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import {
+  saveContextsLayout,
+  useContextsLayout,
+} from "../model/contextsLayout";
 import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConnectionsSettings } from "../../connections/ui/ConnectionsSettings";
@@ -367,10 +371,7 @@ import {
   loadModelControls,
   loadNotesEnabled,
   loadMonosEnabled,
-  loadMonoMenuBarIcon,
   loadKeybindingOverrides,
-  saveMonoMenuBarIcon,
-  subscribeMonoMenuBarIcon,
   loadQuickComposerEnabled,
   loadQuickComposerShortcut,
   loadTabAnimationsEnabled,
@@ -2169,6 +2170,7 @@ function useAppearanceSettings(
     onTint(THEME_HUE_DEFAULT, THEME_SATURATION_DEFAULT);
     onDarkLightness(THEME_DARK_LIGHTNESS_DEFAULT);
     onBodyGlass(BODY_GLASS_DEFAULT);
+    saveContextsLayout(false);
     onInsetLayout(INSET_LAYOUT_DEFAULT);
     onInsetGlass(INSET_GLASS_DEFAULT);
     onShowExcludedFiles(SHOW_EXCLUDED_FILES_DEFAULT);
@@ -2261,6 +2263,7 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
   // fixed tint and blur, so the tint and translucency groups only belong to
   // the classic layout. Its one glass switch lives with the theme instead.
   const inset = appearance.insetLayout;
+  const contextsLayout = useContextsLayout();
 
   return (
     <>
@@ -2482,16 +2485,26 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
         <Row
           id="inset-layout"
           label="Layout"
-          description="Classic keeps everything in one sidebar. Focused adds a project switcher, workspace tabs and a right panel."
+          description="Classic keeps everything in one sidebar. Focused adds a project switcher, workspace tabs and a right panel. Contexts is Focused switched by project group."
         >
           <Segmented
             label="Layout"
-            value={appearance.insetLayout ? "focused" : "classic"}
+            value={
+              appearance.insetLayout
+                ? contextsLayout
+                  ? "contexts"
+                  : "focused"
+                : "classic"
+            }
             options={[
               { value: "classic", label: "Classic" },
               { value: "focused", label: "Focused" },
+              { value: "contexts", label: "Contexts" },
             ]}
-            onChange={(value) => appearance.onInsetLayout(value === "focused")}
+            onChange={(value) => {
+              saveContextsLayout(value === "contexts");
+              appearance.onInsetLayout(value !== "classic");
+            }}
           />
         </Row>
         <Row
@@ -4455,11 +4468,6 @@ function MonosPage() {
     loadMonosEnabled,
     () => true,
   );
-  const menuBarIcon = useSyncExternalStore(
-    subscribeMonoMenuBarIcon,
-    loadMonoMenuBarIcon,
-    () => true,
-  );
   const railPinned = useRailMonosPinned();
   const snapshot = useSyncExternalStore(subscribeMonos, monosSnapshot);
   const monos = useMemo(() => listMonos(), [snapshot]);
@@ -4486,19 +4494,7 @@ function MonosPage() {
             disabled={!enabled}
           />
         </Row>
-        {IS_MAC && (
-          <Row
-            id="mono-menu-bar-icon"
-            label="Menu bar icon"
-            description="Chat with a Mono or open the quick composer from the macOS menu bar. Turn this off to hide the icon."
-          >
-            <Toggle
-              label="Menu bar icon"
-              on={menuBarIcon}
-              onChange={saveMonoMenuBarIcon}
-            />
-          </Row>
-        )}
+        {/* doi fork: Mono menu bar icon removed, so no toggle for it. */}
       </Group>
       <Group
         id="mono-list"

@@ -118,3 +118,45 @@ function startsWith(bytes: Uint8Array, magic: number[]): boolean {
   if (bytes.length < magic.length) return false;
   return magic.every((byte, index) => bytes[index] === byte);
 }
+
+// doi fork: HTML and PDF previews from the explorer.
+
+/** Pages that open as a site, with the source one click away. */
+export function isHtmlPath(path: string): boolean {
+  const extension = extensionOf(path);
+  return extension === ".html" || extension === ".htm";
+}
+
+/** Documents that open in the webview's built-in PDF viewer. */
+export function isPdfPath(path: string): boolean {
+  return extensionOf(path) === ".pdf";
+}
+
+/**
+ * Folders a preview may load files from, widest first: the project folder
+ * when the file is inside it, so `../assets` links work, then the file's own
+ * folder as a fallback (the app refuses the home folder and the disk root).
+ */
+export function filePreviewRoot(path: string, cwd: string): string[] {
+  const file = path.replace(/\\/g, "/");
+  const project = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
+  const folder = file.slice(0, file.lastIndexOf("/")) || "/";
+  const roots: string[] = [];
+  if (project && file.startsWith(`${project}/`)) roots.push(project);
+  if (!roots.includes(folder)) roots.push(folder);
+  return roots;
+}
+
+/**
+ * URL of a file on the app's file scheme. Unlike `convertFileSrc`, each path
+ * segment is encoded on its own, so a page's relative links resolve to its
+ * neighbours on disk.
+ */
+export function filePreviewUrl(base: string, path: string): string {
+  const segments = path
+    .replace(/\\/g, "/")
+    .split("/")
+    .filter(Boolean)
+    .map(encodeURIComponent);
+  return `${base.replace(/\/+$/, "")}/${segments.join("/")}`;
+}

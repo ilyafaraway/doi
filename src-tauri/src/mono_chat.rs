@@ -191,10 +191,10 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     tray = tray.icon(menu_bar_icon().map_err(std::io::Error::other)?);
     let tray = tray.build(app)?;
     menu_bar::decorate(&tray)?;
-    // Read natively so a hidden icon never flashes in before a window loads.
-    if menu_bar_hidden_marker(app).is_some_and(|marker| marker.exists()) {
-        tray.set_visible(false)?;
-    }
+    // doi fork: the owner turned the Mono menu bar icon off for good. The tray
+    // stays built (hidden) so restoring it is a one-line change here and in
+    // `mono_menu_bar_set_visible`.
+    tray.set_visible(false)?;
     Ok(())
 }
 
@@ -222,8 +222,9 @@ pub fn mono_menu_bar_set_visible(app: AppHandle, visible: bool) -> Result<(), St
         }
         std::fs::write(&marker, b"").map_err(|e| e.to_string())?;
     }
+    // doi fork: keep the icon hidden whatever the saved setting says.
     if let Some(tray) = app.tray_by_id(TRAY) {
-        tray.set_visible(visible).map_err(|e| e.to_string())?;
+        tray.set_visible(false).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
