@@ -233,14 +233,15 @@ impl CheckpointStore {
         if edited.is_empty() {
             return Ok(());
         }
-        let prefix = format!("refs/monocode/checkpoints/{session_id}/");
+        let prefixes = session_ref_prefixes(session_id);
         let refs = run_git(
             root,
             &[
                 "for-each-ref",
                 "--sort=-committerdate",
                 "--format=%(refname) %(objectname)",
-                &prefix,
+                &prefixes[0],
+                &prefixes[1],
             ],
         )?;
         let refs: Vec<_> = String::from_utf8_lossy(&refs)
@@ -250,17 +251,21 @@ impl CheckpointStore {
                     .map(|(name, oid)| (name.to_string(), oid.to_string()))
             })
             .collect();
-        let names: HashSet<_> = refs.iter().map(|(name, _)| name.as_str()).collect();
+        // Compare "{turn}/{side}" names, so a turn started before the rename
+        // and finished after it still pairs its before and after refs.
+        let names: HashSet<_> = refs
+            .iter()
+            .filter_map(|(name, _)| strip_session_prefix(name, &prefixes))
+            .collect();
         let dir = self.session_dir(session_id);
         for (reference, before) in &refs {
-            let Some(id) = reference
-                .strip_prefix(&prefix)
+            let Some(id) = strip_session_prefix(reference, &prefixes)
                 .and_then(|name| name.strip_suffix("/before"))
             else {
                 continue;
             };
             if id == turn.id
-                || names.contains(turn_ref(session_id, id, "after").as_str())
+                || names.contains(format!("{id}/after").as_str())
                 || dir.join("turns").join(format!("{id}.json")).exists()
             {
                 continue;
@@ -511,18 +516,25 @@ impl CheckpointStore {
                 repos.insert(saved.repo);
             }
         }
-        let prefix = format!("refs/monocode/checkpoints/{session_id}/");
+        // Forgetting a session drops its refs under both names, as it did
+        // before the rename; otherwise old snapshots would be kept forever.
+        let prefixes = session_ref_prefixes(session_id);
         for repo in repos {
             if !Path::new(&repo).is_dir() {
                 continue;
             }
             let refs = run_git(
                 Path::new(&repo),
-                &["for-each-ref", "--format=%(refname)", &prefix],
+                &[
+                    "for-each-ref",
+                    "--format=%(refname)",
+                    &prefixes[0],
+                    &prefixes[1],
+                ],
             )?;
             for reference in String::from_utf8_lossy(&refs)
                 .lines()
-                .filter(|reference| reference.starts_with(&prefix))
+                .filter(|reference| strip_session_prefix(reference, &prefixes).is_some())
             {
                 run_git(Path::new(&repo), &["update-ref", "-d", reference])?;
             }
@@ -559,8 +571,29 @@ fn completed_turn(review: &TurnReview) -> Result<&RecordedTurn, String> {
     Ok(turn)
 }
 
+const REF_ROOT: &str = "refs/doi/checkpoints";
+// doi fork: refs written before the rename. They stay in the user's repos
+// untouched and are still read, so older checkpoints remain reviewable.
+const LEGACY_REF_ROOT: &str = "refs/monocode/checkpoints";
+
+/// New refs are only ever written under REF_ROOT.
 fn turn_ref(session: &str, turn: &str, side: &str) -> String {
-    format!("refs/monocode/checkpoints/{session}/{turn}/{side}")
+    format!("{REF_ROOT}/{session}/{turn}/{side}")
+}
+
+/// Every prefix a session's refs can live under, current first.
+fn session_ref_prefixes(session: &str) -> [String; 2] {
+    [
+        format!("{REF_ROOT}/{session}/"),
+        format!("{LEGACY_REF_ROOT}/{session}/"),
+    ]
+}
+
+/// The "{turn}/{side}" part of a session ref under either prefix.
+fn strip_session_prefix<'a>(reference: &'a str, prefixes: &[String]) -> Option<&'a str> {
+    prefixes
+        .iter()
+        .find_map(|prefix| reference.strip_prefix(prefix.as_str()))
 }
 
 // Git's NUL-delimited output already contains literal paths. Never trim them
@@ -653,9 +686,9 @@ fn capture_workspace(root: &Path, reference: &str) -> Result<String, String> {
             git_command(root, args)
                 .env("GIT_INDEX_FILE", &index.0)
                 .env("GIT_AUTHOR_NAME", "doi")
-                .env("GIT_AUTHOR_EMAIL", "checkpoint@monocode.local")
+                .env("GIT_AUTHOR_EMAIL", "checkpoint@doi.local")
                 .env("GIT_COMMITTER_NAME", "doi")
-                .env("GIT_COMMITTER_EMAIL", "checkpoint@monocode.local"),
+                .env("GIT_COMMITTER_EMAIL", "checkpoint@doi.local"),
         )
     };
     if run_git(root, &["rev-parse", "--verify", "HEAD"]).is_ok() {

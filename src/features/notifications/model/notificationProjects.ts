@@ -10,7 +10,7 @@ export type NotificationProject = {
   paths: string[];
 };
 
-const CATALOG_KEY = "monocode.notificationProjects.v2";
+const CATALOG_KEY = "doi.notificationProjects.v2";
 const CATALOG_CHANGE = "doi:notification-projects-change";
 let catalogValue: string | null | undefined;
 let catalog: NotificationProject[] = [];

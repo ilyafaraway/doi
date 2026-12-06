@@ -1,10 +1,10 @@
 import { pathKey, prettyCwd, slash } from "../../../shared/lib/paths";
 import { REMOTE_PATH_PREFIX } from "../../../shared/lib/remotePaths";
 
-const KEY = "monocode.recentProjects";
-const RAIL_ORDER_KEY = "monocode.projectRailOrder";
-const RAIL_PINNED_KEY = "monocode.projectRailPinned";
-const ARCHIVED_KEY = "monocode.archivedProjects";
+const KEY = "doi.recentProjects";
+const RAIL_ORDER_KEY = "doi.projectRailOrder";
+const RAIL_PINNED_KEY = "doi.projectRailPinned";
+const ARCHIVED_KEY = "doi.archivedProjects";
 const ARCHIVED_CHANGED = "doi:archived-projects-changed";
 const PROJECT_PATHS_CHANGED = "doi:project-paths-changed";
 const MAX = 20;

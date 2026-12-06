@@ -369,13 +369,85 @@ fn undo_restores_only_recorded_files_and_keep_retains_history() {
     assert!(f.store.status("session", f.cwd()).unwrap().files.is_empty());
     assert_eq!(std::fs::read(f.repo.join(".git/index")).unwrap(), index);
     assert!(f.dir.join("checkpoints/session/turns/first.json").exists());
-    f.store.forget("session").unwrap();
-    assert!(run_git(
+    // A ref left by a build from before the rename is cleaned up as well.
+    run_git(
         &f.repo,
-        &["for-each-ref", "refs/monocode/checkpoints/session/"]
+        &["update-ref", "refs/monocode/checkpoints/session/old/before", "HEAD"],
     )
-    .unwrap()
-    .is_empty());
+    .unwrap();
+    assert!(!run_git(&f.repo, &["for-each-ref", "refs/doi/checkpoints/session/"])
+        .unwrap()
+        .is_empty());
+    f.store.forget("session").unwrap();
+    for root in ["refs/doi/checkpoints/session/", "refs/monocode/checkpoints/session/"] {
+        assert!(run_git(&f.repo, &["for-each-ref", root]).unwrap().is_empty());
+    }
+}
+
+/// Moves a ref to where builds from before the rename wrote it.
+fn move_to_legacy_ref(f: &Fixture, turn: &str, side: &str) {
+    let new = format!("refs/doi/checkpoints/session/{turn}/{side}");
+    let old = format!("refs/monocode/checkpoints/session/{turn}/{side}");
+    let oid = String::from_utf8(run_git(&f.repo, &["rev-parse", &new]).unwrap()).unwrap();
+    run_git(&f.repo, &["update-ref", &old, oid.trim()]).unwrap();
+    run_git(&f.repo, &["update-ref", "-d", &new]).unwrap();
+}
+
+#[test]
+fn recovers_an_orphaned_turn_from_a_ref_written_before_the_rename() {
+    let f = Fixture::new();
+    f.store.begin_turn("session", f.cwd(), "first").unwrap();
+    move_to_legacy_ref(&f, "first", "before");
+    f.write("a.txt", "session edit\n");
+    let mut review = read_review(&f.store.session_dir("session"))
+        .unwrap()
+        .unwrap();
+    review.active = None;
+    write_review(&f.store.session_dir("session"), &review).unwrap();
+    f.store.begin_turn("session", f.cwd(), "continue").unwrap();
+    f.store.finish_turn("session", f.cwd(), "continue").unwrap();
+    // New refs are written under the new name only.
+    assert!(!run_git(&f.repo, &["for-each-ref", "refs/doi/checkpoints/session/continue/"])
+        .unwrap()
+        .is_empty());
+    assert!(run_git(&f.repo, &["for-each-ref", "refs/monocode/checkpoints/session/continue/"])
+        .unwrap()
+        .is_empty());
+    f.store
+        .recover_orphaned_turn("session", f.cwd(), &["a.txt".into()])
+        .unwrap();
+    let status = f.store.status("session", f.cwd()).unwrap();
+    assert_eq!(status.files.len(), 1);
+    assert_eq!(status.files[0].relative, "a.txt");
+    let diff = f.store.file_diff("session", f.cwd(), "a.txt").unwrap();
+    assert_eq!(diff.original, "original\n");
+    assert_eq!(diff.current, "session edit\n");
+    // The old ref is left exactly where it was.
+    assert!(!run_git(&f.repo, &["for-each-ref", "refs/monocode/checkpoints/session/first/before"])
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_turn_begun_before_the_rename_and_finished_after_is_not_an_orphan() {
+    let f = Fixture::new();
+    f.store.begin_turn("session", f.cwd(), "first").unwrap();
+    move_to_legacy_ref(&f, "first", "before");
+    f.write("a.txt", "first edit\n");
+    f.store.finish_turn("session", f.cwd(), "first").unwrap();
+    // Lose the saved turn, so only the refs say whether it completed.
+    std::fs::remove_file(f.dir.join("checkpoints/session/turns/first.json")).unwrap();
+    // A turn with no changes, so recovery looks for orphaned baselines.
+    f.store.begin_turn("session", f.cwd(), "second").unwrap();
+    f.store.finish_turn("session", f.cwd(), "second").unwrap();
+    assert!(f.store.status("session", f.cwd()).unwrap().files.is_empty());
+    f.store
+        .recover_orphaned_turn("session", f.cwd(), &["a.txt".into()])
+        .unwrap();
+    // "first" has an after ref (new name) for its before ref (old name), so it
+    // completed and must not be resurrected as an orphan over "second".
+    assert!(!f.dir.join("checkpoints/session/turns/first.json").exists());
+    assert!(f.store.status("session", f.cwd()).unwrap().files.is_empty());
 }
 
 #[test]

@@ -1,3 +1,5 @@
+// doi fork: must stay first, before any module reads saved settings.
+import "./migrateLegacyStorage";
 import React, { useLayoutEffect } from "react";
 import ReactDOM from "react-dom/client";
 // TEMPORARY: remove with src/debugMonoScroll.ts.

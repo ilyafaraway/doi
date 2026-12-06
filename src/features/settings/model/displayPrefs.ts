@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react";
 import { readFlag, writeFlag } from "./storageFlags";
 
-const SHOW_REMAINING_USAGE_KEY = "monocode.showRemainingUsage";
-const MASK_EMAILS_KEY = "monocode.maskEmails";
-const COMPOSER_AUTOCORRECT_KEY = "monocode.composerAutocorrect";
-const RAIL_MONOS_PINNED_KEY = "monocode.railMonosPinned";
-export const PACED_REVEAL_KEY = "monocode.pacedReveal";
+const SHOW_REMAINING_USAGE_KEY = "doi.showRemainingUsage";
+const MASK_EMAILS_KEY = "doi.maskEmails";
+const COMPOSER_AUTOCORRECT_KEY = "doi.composerAutocorrect";
+const RAIL_MONOS_PINNED_KEY = "doi.railMonosPinned";
+export const PACED_REVEAL_KEY = "doi.pacedReveal";
 
 export const SHOW_REMAINING_USAGE_DEFAULT = false;
 export const MASK_EMAILS_DEFAULT = true;
@@ -83,7 +83,7 @@ export const savePacedReveal = pacedReveal.save;
 export const usePacedReveal = pacedReveal.useFlag;
 
 const newLayoutPromptDismissed = flagStore(
-  "monocode.newLayoutPromptDismissed",
+  "doi.newLayoutPromptDismissed",
   false,
   "doi:newlayoutpromptdismissedchange",
 );

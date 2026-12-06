@@ -1,3 +1,5 @@
+// doi fork: must stay first, before any module reads saved settings.
+import "../../migrateLegacyStorage";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";

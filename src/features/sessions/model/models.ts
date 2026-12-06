@@ -226,13 +226,13 @@ export const DEFAULT_MODEL_ID: Record<HarnessId, string> = {
   devin: "devin:adaptive",
 };
 
-const FAVORITES_KEY = "monocode.favoriteModels";
-const MODEL_PICKER_TAB_KEY = "monocode.modelPickerTab";
-const HIDDEN_PICKER_PROVIDERS_KEY = "monocode.hiddenPickerProviders";
-const LAST_MODEL_KEY = "monocode.lastModel";
-const LAST_MODEL_SETTINGS_KEY = "monocode.lastModelSettings";
-const DEFAULT_MODELS_KEY = "monocode.defaultModels";
-const RECENT_MODELS_KEY = "monocode.recentModels";
+const FAVORITES_KEY = "doi.favoriteModels";
+const MODEL_PICKER_TAB_KEY = "doi.modelPickerTab";
+const HIDDEN_PICKER_PROVIDERS_KEY = "doi.hiddenPickerProviders";
+const LAST_MODEL_KEY = "doi.lastModel";
+const LAST_MODEL_SETTINGS_KEY = "doi.lastModelSettings";
+const DEFAULT_MODELS_KEY = "doi.defaultModels";
+const RECENT_MODELS_KEY = "doi.recentModels";
 const RECENT_MODEL_LIMIT = 6;
 
 export type ModelPickerTab = "favorites" | HarnessId;

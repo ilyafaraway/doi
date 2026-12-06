@@ -89,9 +89,72 @@ fn init_with(
     open: impl FnOnce(PathBuf) -> Result<SessionStore, String>,
     manage: impl FnOnce(SessionStore),
 ) -> Result<(), String> {
-    let store = open(data_dir()?.join("monocode.db"))?;
+    let store = open(database_path(&data_dir()?))?;
     manage(store);
     Ok(())
+}
+
+const DB_FILE: &str = "doi.db";
+// doi fork: the chat database was called monocode.db before the rename.
+const LEGACY_DB_FILE: &str = "monocode.db";
+
+/// doi fork: picks the chat database, carrying `monocode.db` over to `doi.db`
+/// on the first launch after the rename. The old file is never modified or
+/// removed and stays as a backup. If the copy fails, keep using the old file
+/// so the chats never look reset.
+fn database_path(dir: &std::path::Path) -> PathBuf {
+    let current = dir.join(DB_FILE);
+    let legacy = dir.join(LEGACY_DB_FILE);
+    if current.exists() || !legacy.is_file() {
+        return current;
+    }
+    match copy_legacy_database(&legacy, &current) {
+        Ok(()) => current,
+        Err(error) => {
+            eprintln!(
+                "doi: could not copy {} to {}: {error}; using the old file",
+                legacy.display(),
+                current.display()
+            );
+            legacy
+        }
+    }
+}
+
+/// The database runs in WAL mode, so recent chats can live in `monocode.db-wal`
+/// rather than the main file. A plain file copy would drop them; SQLite's
+/// `VACUUM INTO` writes one self-contained snapshot that includes them. The old
+/// database is opened read-only, so it is never checkpointed or rewritten.
+/// The snapshot goes to a staging name first, so a crash mid-copy can never
+/// leave a half-written `doi.db` that a later launch would trust.
+fn copy_legacy_database(legacy: &std::path::Path, current: &std::path::Path) -> Result<(), String> {
+    let staging = current.with_file_name(format!("{DB_FILE}.migrating"));
+    let _ = std::fs::remove_file(&staging);
+    let result = (|| {
+        let source = Connection::open_with_flags(
+            legacy,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|e| e.to_string())?;
+        source
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(|e| e.to_string())?;
+        source
+            .execute("VACUUM INTO ?1", [staging.to_string_lossy()])
+            .map_err(|e| e.to_string())?;
+        drop(source);
+        // Flush the snapshot before it takes the real name.
+        std::fs::File::options()
+            .write(true)
+            .open(&staging)
+            .and_then(|file| file.sync_all())
+            .map_err(|e| e.to_string())?;
+        std::fs::rename(&staging, current).map_err(|e| e.to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&staging);
+    }
+    result
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2128,6 +2191,127 @@ mod tests {
         assert_eq!(result.hits[0].block_id.as_deref(), Some("old"));
     }
 
+    fn legacy_db_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "doi-legacy-db-{label}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn session_titles(path: &std::path::Path) -> Vec<String> {
+        let conn = Connection::open(path).unwrap();
+        let mut statement = conn
+            .prepare("SELECT title FROM sessions ORDER BY id")
+            .unwrap();
+        let titles = statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<Vec<String>, _>>()
+            .unwrap();
+        titles
+    }
+
+    fn insert_session(conn: &Connection, id: &str, title: &str) {
+        conn.execute(
+            "INSERT INTO sessions (
+               id, cwd, harness, model, runtime_mode, title,
+               blocks_json, created_at, updated_at
+             ) VALUES (?1, '/tmp', 'codex', 'test', 'supervised', ?2, '[]', 1, 1)",
+            params![id, title],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn copies_the_legacy_database_including_unmerged_wal_writes_and_leaves_it_untouched() {
+        let dir = legacy_db_dir("wal");
+        let legacy = dir.join("monocode.db");
+        let store = SessionStore::open(legacy.clone()).unwrap();
+        {
+            let conn = store.lock_conn().unwrap();
+            // Keep the newest write in the WAL file, as on a live install.
+            conn.execute_batch("PRAGMA wal_autocheckpoint = 0;").unwrap();
+            insert_session(&conn, "a", "Merged chat");
+            conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+            insert_session(&conn, "b", "Chat only in the WAL");
+        }
+        let wal = dir.join("monocode.db-wal");
+        assert!(std::fs::metadata(&wal).unwrap().len() > 0);
+        let legacy_bytes = std::fs::read(&legacy).unwrap();
+        let wal_bytes = std::fs::read(&wal).unwrap();
+
+        let chosen = database_path(&dir);
+
+        assert_eq!(chosen, dir.join("doi.db"));
+        assert_eq!(
+            session_titles(&chosen),
+            vec!["Merged chat".to_string(), "Chat only in the WAL".to_string()]
+        );
+        assert!(!dir.join("doi.db.migrating").exists());
+        assert_eq!(std::fs::read(&legacy).unwrap(), legacy_bytes);
+        assert_eq!(std::fs::read(&wal).unwrap(), wal_bytes);
+        drop(store);
+        // Opening the copy through the normal path works and keeps the chats.
+        let copied = SessionStore::open(chosen).unwrap();
+        assert_eq!(list_ids(&copied), vec!["a".to_string(), "b".to_string()]);
+        assert!(legacy.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn list_ids(store: &SessionStore) -> Vec<String> {
+        let conn = store.lock_conn().unwrap();
+        let mut statement = conn.prepare("SELECT id FROM sessions ORDER BY id").unwrap();
+        let ids = statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<Vec<String>, _>>()
+            .unwrap();
+        ids
+    }
+
+    #[test]
+    fn an_existing_doi_database_is_never_replaced_by_the_legacy_one() {
+        let dir = legacy_db_dir("existing");
+        {
+            let old = SessionStore::open(dir.join("monocode.db")).unwrap();
+            insert_session(&old.lock_conn().unwrap(), "old", "Old chat");
+            let new = SessionStore::open(dir.join("doi.db")).unwrap();
+            insert_session(&new.lock_conn().unwrap(), "new", "New chat");
+        }
+        let chosen = database_path(&dir);
+        assert_eq!(chosen, dir.join("doi.db"));
+        assert_eq!(session_titles(&chosen), vec!["New chat".to_string()]);
+        assert_eq!(session_titles(&dir.join("monocode.db")), vec!["Old chat".to_string()]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_fresh_install_uses_doi_db_and_a_failed_copy_keeps_the_legacy_file() {
+        let fresh = legacy_db_dir("fresh");
+        assert_eq!(database_path(&fresh), fresh.join("doi.db"));
+        assert!(!fresh.join("doi.db").exists());
+        let _ = std::fs::remove_dir_all(fresh);
+
+        // Not a SQLite database: the copy fails, so the old file stays in use
+        // and nothing new appears.
+        let broken = legacy_db_dir("broken");
+        std::fs::write(broken.join("monocode.db"), b"not a database").unwrap();
+        assert_eq!(database_path(&broken), broken.join("monocode.db"));
+        assert!(!broken.join("doi.db").exists());
+        assert!(!broken.join("doi.db.migrating").exists());
+        assert_eq!(
+            std::fs::read(broken.join("monocode.db")).unwrap(),
+            b"not a database"
+        );
+        let _ = std::fs::remove_dir_all(broken);
+    }
+
     #[test]
     fn startup_does_not_read_saved_transcripts() {
         let data_dir = std::env::temp_dir().join(format!(
@@ -2138,7 +2322,7 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        let path = data_dir.join("monocode.db");
+        let path = data_dir.join("doi.db");
         {
             let store = SessionStore::open(path.clone()).unwrap();
             let conn = store.lock_conn().unwrap();

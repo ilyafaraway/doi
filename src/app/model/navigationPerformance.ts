@@ -2,7 +2,7 @@
 // No text, commands, paths, or session content is recorded.
 const enabled =
   typeof localStorage !== "undefined" &&
-  localStorage.getItem("monocode.measureNavigation") === "1";
+  localStorage.getItem("doi.measureNavigation") === "1";
 let pending: { id: string; start: number } | undefined;
 let frame = 0;
 

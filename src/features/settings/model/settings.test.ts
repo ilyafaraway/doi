@@ -52,21 +52,21 @@ import {
 } from "./settings";
 import { IS_MAC, MOD, SHIFT } from "../../../platform/tauri/platform";
 
-const KEY = "monocode.composerRunner";
-const MODEL_CONTROLS_KEY = "monocode.modelControls";
-const LEGACY_EFFORT_VISIBLE_KEY = "monocode.composerEffortVisible";
-const NOTES_KEY = "monocode.notesEnabled";
-const KEYBINDING_OVERRIDES_KEY = "monocode.keybindingOverrides";
-const QUICK_COMPOSER_SHORTCUT_KEY = "monocode.quickComposerShortcut";
-const LIVE_AGENTS_KEY = "monocode.liveAgentsEnabled";
-const GRID_ARCADE_KEY = "monocode.gridArcadeEnabled";
-const DIFF_VIEWER_KEY = "monocode.diffViewer";
-const FORMAT_ON_SAVE_KEY = "monocode.formatOnSave";
-const AUTOSAVE_KEY = "monocode.autosave";
-const FILE_TAB_MODE_KEY = "monocode.fileTabMode";
-const FOLLOW_UP_BEHAVIOR_KEY = "monocode.followUpBehavior";
-const TAB_ANIMATIONS_KEY = "monocode.tabAnimationsEnabled";
-const COLLAPSED_PROJECT_RAIL_MODE_KEY = "monocode.collapsedProjectRailMode";
+const KEY = "doi.composerRunner";
+const MODEL_CONTROLS_KEY = "doi.modelControls";
+const LEGACY_EFFORT_VISIBLE_KEY = "doi.composerEffortVisible";
+const NOTES_KEY = "doi.notesEnabled";
+const KEYBINDING_OVERRIDES_KEY = "doi.keybindingOverrides";
+const QUICK_COMPOSER_SHORTCUT_KEY = "doi.quickComposerShortcut";
+const LIVE_AGENTS_KEY = "doi.liveAgentsEnabled";
+const GRID_ARCADE_KEY = "doi.gridArcadeEnabled";
+const DIFF_VIEWER_KEY = "doi.diffViewer";
+const FORMAT_ON_SAVE_KEY = "doi.formatOnSave";
+const AUTOSAVE_KEY = "doi.autosave";
+const FILE_TAB_MODE_KEY = "doi.fileTabMode";
+const FOLLOW_UP_BEHAVIOR_KEY = "doi.followUpBehavior";
+const TAB_ANIMATIONS_KEY = "doi.tabAnimationsEnabled";
+const COLLAPSED_PROJECT_RAIL_MODE_KEY = "doi.collapsedProjectRailMode";
 
 describe("follow-up behavior setting", () => {
   beforeEach(mockLocalStorage);

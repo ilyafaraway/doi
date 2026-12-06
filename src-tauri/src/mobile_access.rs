@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -136,26 +136,85 @@ fn identity(host: &MobileHost) -> Result<Identity, String> {
     if let Some(identity) = &inner.identity {
         return Ok(identity.clone());
     }
-    let account = format!("desktop:{}", host.path.display());
-    let entry = keyring::Entry::new("com.monocode.mobile", &account).map_err(|e| e.to_string())?;
-    let identity = match entry.get_password() {
-        Ok(value) => {
+    let lookups = identity_lookups(&host.path);
+    let saved = load_saved_identity(
+        &lookups,
+        |service, account| {
+            let entry = keyring::Entry::new(service, account).map_err(|e| e.to_string())?;
+            match entry.get_password() {
+                Ok(value) => Ok(Some(value)),
+                Err(keyring::Error::NoEntry) => Ok(None),
+                Err(error) => Err(format!("Cannot read desktop mobile identity: {error}")),
+            }
+        },
+        |service, account, value| {
+            keyring::Entry::new(service, account)
+                .and_then(|entry| entry.set_password(value))
+                .map_err(|e| e.to_string())
+        },
+    )?;
+    let identity = match saved {
+        Some(value) => {
             serde_json::from_str(&value).map_err(|_| "Saved desktop mobile identity is invalid")?
         }
-        Err(keyring::Error::NoEntry) => {
+        None => {
             if !inner.config.devices.is_empty() {
                 return Err("Desktop mobile identity is missing. Remove paired devices before creating a new identity.".into());
             }
             let identity = Identity::generate()?;
-            entry
-                .set_password(&serde_json::to_string(&identity).map_err(|e| e.to_string())?)
+            let value = serde_json::to_string(&identity).map_err(|e| e.to_string())?;
+            let (service, account) = &lookups[0];
+            keyring::Entry::new(service, account)
+                .and_then(|entry| entry.set_password(&value))
                 .map_err(|e| e.to_string())?;
             identity
         }
-        Err(error) => return Err(format!("Cannot read desktop mobile identity: {error}")),
     };
     inner.identity = Some(identity.clone());
     Ok(identity)
+}
+
+const IDENTITY_SERVICE: &str = "com.doi.mobile";
+// doi fork: identities saved before the rename live under the old service.
+const LEGACY_IDENTITY_SERVICE: &str = "com.monocode.mobile";
+
+/// Where a saved identity may be, newest first. The account name contains the
+/// settings path, which said `com.monocode.desktop` before the bundle id moved.
+fn identity_lookups(path: &Path) -> Vec<(&'static str, String)> {
+    let account = format!("desktop:{}", path.display());
+    let legacy_account = account.replace("/com.doi.desktop/", "/com.monocode.desktop/");
+    let mut lookups = vec![
+        (IDENTITY_SERVICE, account.clone()),
+        (LEGACY_IDENTITY_SERVICE, account),
+    ];
+    if !lookups.iter().any(|(_, account)| *account == legacy_account) {
+        lookups.push((LEGACY_IDENTITY_SERVICE, legacy_account));
+    }
+    lookups
+}
+
+/// doi fork: the first saved identity found. One found under an old name is
+/// copied to the first (current) name so the next read finds it there; the
+/// old entry is never removed. Any read error stops the search, so a keychain
+/// that cannot be read never leads to a new identity replacing a paired one.
+fn load_saved_identity(
+    lookups: &[(&'static str, String)],
+    get: impl Fn(&str, &str) -> Result<Option<String>, String>,
+    set: impl Fn(&str, &str, &str) -> Result<(), String>,
+) -> Result<Option<String>, String> {
+    for (index, (service, account)) in lookups.iter().enumerate() {
+        let Some(value) = get(service, account)? else {
+            continue;
+        };
+        if index > 0 {
+            let (current_service, current_account) = &lookups[0];
+            if let Err(error) = set(current_service, current_account, &value) {
+                eprintln!("doi: could not copy the mobile identity to the new keychain name: {error}");
+            }
+        }
+        return Ok(Some(value));
+    }
+    Ok(None)
 }
 fn addresses(inner: &Inner) -> Vec<Address> {
     let mut result: Vec<Address> = if_addrs::get_if_addrs()
@@ -863,6 +922,89 @@ pub(super) fn router_claim(host: &MobileHost) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    type Keychain = std::cell::RefCell<HashMap<(String, String), String>>;
+
+    fn lookup_in(keychain: &Keychain) -> Result<Option<String>, String> {
+        let path = Path::new("/Users/u/Library/Application Support/com.doi.desktop/mobile-access.json");
+        load_saved_identity(
+            &identity_lookups(path),
+            |service, account| {
+                Ok(keychain
+                    .borrow()
+                    .get(&(service.to_owned(), account.to_owned()))
+                    .cloned())
+            },
+            |service, account, value| {
+                keychain
+                    .borrow_mut()
+                    .insert((service.to_owned(), account.to_owned()), value.to_owned());
+                Ok(())
+            },
+        )
+    }
+
+    const NEW_ACCOUNT: &str =
+        "desktop:/Users/u/Library/Application Support/com.doi.desktop/mobile-access.json";
+    const OLD_ACCOUNT: &str =
+        "desktop:/Users/u/Library/Application Support/com.monocode.desktop/mobile-access.json";
+
+    #[test]
+    fn a_mobile_identity_under_the_new_name_is_used_directly() {
+        let keychain = Keychain::default();
+        keychain.borrow_mut().extend([
+            (("com.doi.mobile".into(), NEW_ACCOUNT.into()), "new".into()),
+            (("com.monocode.mobile".into(), NEW_ACCOUNT.into()), "old".into()),
+        ]);
+        assert_eq!(lookup_in(&keychain).unwrap().as_deref(), Some("new"));
+        assert_eq!(keychain.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_mobile_identity_saved_before_the_renames_is_found_and_copied() {
+        for old_account in [NEW_ACCOUNT, OLD_ACCOUNT] {
+            let keychain = Keychain::default();
+            keychain.borrow_mut().insert(
+                ("com.monocode.mobile".into(), old_account.into()),
+                "old".into(),
+            );
+            assert_eq!(lookup_in(&keychain).unwrap().as_deref(), Some("old"));
+            let keychain = keychain.borrow();
+            assert_eq!(
+                keychain.get(&("com.doi.mobile".into(), NEW_ACCOUNT.into())).map(String::as_str),
+                Some("old")
+            );
+            assert_eq!(
+                keychain
+                    .get(&("com.monocode.mobile".into(), old_account.into()))
+                    .map(String::as_str),
+                Some("old")
+            );
+        }
+    }
+
+    #[test]
+    fn a_keychain_read_error_never_reports_a_missing_identity() {
+        let lookups = identity_lookups(Path::new("/tmp/com.doi.desktop/mobile-access.json"));
+        assert_eq!(lookups.len(), 3);
+        let result = load_saved_identity(
+            &lookups,
+            |service, _| {
+                if service == "com.doi.mobile" {
+                    Ok(None)
+                } else {
+                    Err("locked".into())
+                }
+            },
+            |_, _, _| panic!("nothing to copy"),
+        );
+        assert_eq!(result.unwrap_err(), "locked");
+        assert_eq!(
+            load_saved_identity(&lookups, |_, _| Ok(None), |_, _, _| panic!()).unwrap(),
+            None
+        );
+    }
+
     #[test]
     fn commands_prefer_the_live_busy_owner_and_choose_stably_between_idle_windows() {
         let catalogs = HashMap::from([

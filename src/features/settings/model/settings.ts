@@ -15,7 +15,7 @@ import {
 } from "../../quick-composer/model/quickComposerShortcut";
 import { readFlag, writeFlag } from "./storageFlags";
 
-const SECTION_KEY = "monocode.settingsSection";
+const SECTION_KEY = "doi.settingsSection";
 
 export type SettingsSectionId =
   | "general"
@@ -661,19 +661,19 @@ export function saveSettingsSection(id: SettingsSectionId) {
   }
 }
 
-const COMPOSER_RUNNER_KEY = "monocode.composerRunner";
+const COMPOSER_RUNNER_KEY = "doi.composerRunner";
 
-const FOLLOW_UP_BEHAVIOR_KEY = "monocode.followUpBehavior";
+const FOLLOW_UP_BEHAVIOR_KEY = "doi.followUpBehavior";
 
-const COMPOSER_EFFORT_VISIBLE_KEY = "monocode.composerEffortVisible";
+const COMPOSER_EFFORT_VISIBLE_KEY = "doi.composerEffortVisible";
 
-const MODEL_CONTROLS_KEY = "monocode.modelControls";
+const MODEL_CONTROLS_KEY = "doi.modelControls";
 
-const FILE_TAB_MODE_KEY = "monocode.fileTabMode";
+const FILE_TAB_MODE_KEY = "doi.fileTabMode";
 
-const TAB_ANIMATIONS_ENABLED_KEY = "monocode.tabAnimationsEnabled";
+const TAB_ANIMATIONS_ENABLED_KEY = "doi.tabAnimationsEnabled";
 
-const COLLAPSED_PROJECT_RAIL_MODE_KEY = "monocode.collapsedProjectRailMode";
+const COLLAPSED_PROJECT_RAIL_MODE_KEY = "doi.collapsedProjectRailMode";
 
 export type FollowUpBehavior = "steer" | "queue";
 
@@ -837,7 +837,7 @@ export function saveComposerRunner(value: boolean) {
   );
 }
 
-const NOTES_ENABLED_KEY = "monocode.notesEnabled";
+const NOTES_ENABLED_KEY = "doi.notesEnabled";
 
 export const NOTES_ENABLED_DEFAULT = true;
 
@@ -863,7 +863,7 @@ export function subscribeNotesEnabled(onStoreChange: () => void) {
     window.removeEventListener(NOTES_ENABLED_CHANGE_EVENT, onStoreChange);
 }
 
-const MONOS_ENABLED_KEY = "monocode.monosEnabled";
+const MONOS_ENABLED_KEY = "doi.monosEnabled";
 
 export const MONOS_ENABLED_DEFAULT = true;
 
@@ -890,7 +890,7 @@ export function subscribeMonosEnabled(onStoreChange: () => void) {
     window.removeEventListener(MONOS_ENABLED_CHANGE_EVENT, onStoreChange);
 }
 
-const MONO_MENU_BAR_KEY = "monocode.monoMenuBarIcon";
+const MONO_MENU_BAR_KEY = "doi.monoMenuBarIcon";
 
 /** Fired on `window` when the menu bar icon is shown or hidden. */
 export const MONO_MENU_BAR_CHANGE_EVENT = "doi:mono-menu-bar-change";
@@ -912,8 +912,8 @@ export function subscribeMonoMenuBarIcon(onStoreChange: () => void) {
     window.removeEventListener(MONO_MENU_BAR_CHANGE_EVENT, onStoreChange);
 }
 
-const QUICK_COMPOSER_ENABLED_KEY = "monocode.quickComposerEnabled";
-const QUICK_COMPOSER_SHORTCUT_KEY = "monocode.quickComposerShortcut";
+const QUICK_COMPOSER_ENABLED_KEY = "doi.quickComposerEnabled";
+const QUICK_COMPOSER_SHORTCUT_KEY = "doi.quickComposerShortcut";
 
 export const QUICK_COMPOSER_ENABLED_DEFAULT = true;
 
@@ -948,7 +948,7 @@ export function saveQuickComposerShortcut(value: string) {
   }
 }
 
-const LIVE_AGENTS_ENABLED_KEY = "monocode.liveAgentsEnabled";
+const LIVE_AGENTS_ENABLED_KEY = "doi.liveAgentsEnabled";
 
 export const LIVE_AGENTS_ENABLED_DEFAULT = true;
 
@@ -977,7 +977,7 @@ export function subscribeLiveAgentsEnabled(onStoreChange: () => void) {
     window.removeEventListener(LIVE_AGENTS_ENABLED_CHANGE_EVENT, onStoreChange);
 }
 
-const CLOSE_TO_TRAY_KEY = "monocode.closeToTray";
+const CLOSE_TO_TRAY_KEY = "doi.closeToTray";
 
 export const CLOSE_TO_TRAY_DEFAULT = true;
 
@@ -991,7 +991,7 @@ export function saveCloseToTray(value: boolean) {
   writeFlag(CLOSE_TO_TRAY_KEY, value);
 }
 
-const GRID_ARCADE_ENABLED_KEY = "monocode.gridArcadeEnabled";
+const GRID_ARCADE_ENABLED_KEY = "doi.gridArcadeEnabled";
 
 export const GRID_ARCADE_ENABLED_DEFAULT = true;
 
@@ -1020,7 +1020,7 @@ export function subscribeGridArcadeEnabled(onStoreChange: () => void) {
     window.removeEventListener(GRID_ARCADE_ENABLED_CHANGE_EVENT, onStoreChange);
 }
 
-const DIFF_VIEWER_KEY = "monocode.diffViewer";
+const DIFF_VIEWER_KEY = "doi.diffViewer";
 
 export type DiffViewer = "editor" | "unified";
 
@@ -1062,7 +1062,7 @@ export function subscribeDiffViewer(onStoreChange: () => void) {
     window.removeEventListener(DIFF_VIEWER_CHANGE_EVENT, onStoreChange);
 }
 
-const FORMAT_ON_SAVE_KEY = "monocode.formatOnSave";
+const FORMAT_ON_SAVE_KEY = "doi.formatOnSave";
 
 export const FORMAT_ON_SAVE_DEFAULT = true;
 
@@ -1074,7 +1074,7 @@ export function saveFormatOnSave(value: boolean) {
   writeFlag(FORMAT_ON_SAVE_KEY, value);
 }
 
-const AUTOSAVE_KEY = "monocode.autosave";
+const AUTOSAVE_KEY = "doi.autosave";
 const AUTOSAVE_CHANGE_EVENT = "doi:autosave-change";
 
 export const AUTOSAVE_DEFAULT = false;
@@ -1105,7 +1105,7 @@ export function subscribeAutosave(onStoreChange: () => void) {
   };
 }
 
-const CLAUDE_HOOKS_KEY = "monocode.claudeHooks";
+const CLAUDE_HOOKS_KEY = "doi.claudeHooks";
 
 export const CLAUDE_HOOKS_DEFAULT = true;
 
@@ -1117,7 +1117,7 @@ export function saveClaudeHooks(value: boolean) {
   writeFlag(CLAUDE_HOOKS_KEY, value);
 }
 
-const IDLE_AGENT_LIMIT_KEY = "monocode.idleAgentLimit";
+const IDLE_AGENT_LIMIT_KEY = "doi.idleAgentLimit";
 
 /** How many finished conversations keep their agent CLI warm. */
 export const IDLE_AGENT_LIMITS = [0, 1, 2, 3, 5] as const;
@@ -1266,7 +1266,7 @@ export const KEYBINDINGS: KeybindingRow[] = [
   { command: "Editor: Replace", keys: `${MOD}${ALT}F`, when: "editorFocus" },
 ];
 
-const KEYBINDING_OVERRIDES_KEY = "monocode.keybindingOverrides";
+const KEYBINDING_OVERRIDES_KEY = "doi.keybindingOverrides";
 const KEYBINDINGS_CHANGE_EVENT = "doi:keybindings-change";
 
 export type KeybindingOverride = {

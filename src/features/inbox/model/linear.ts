@@ -63,7 +63,7 @@ export type LinearStatus = {
   connected: boolean;
 };
 
-const TEAM_IDS_KEY = "monocode.linearHiddenTeams";
+const TEAM_IDS_KEY = "doi.linearHiddenTeams";
 export const LINEAR_CHANGE_EVENT = "doi:linear-change";
 
 const detailsById = new Map<string, LinearIssueDetails>();

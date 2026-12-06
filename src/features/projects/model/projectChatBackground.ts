@@ -11,7 +11,7 @@ import {
   type NewThreadBackgroundEffect,
 } from "../../settings/model/appearance";
 
-const KEY = "monocode:project-chat-backgrounds";
+const KEY = "doi:project-chat-backgrounds";
 
 export const PROJECT_CHAT_BACKGROUND_CHANGED =
   "doi:project-chat-background-changed";

@@ -5,8 +5,8 @@ import {
 } from "../../projects/model/projectGroups";
 import type { HarnessId } from "../../sessions/model/session";
 
-const ACCOUNTS_KEY = "monocode.providerAccounts.v1";
-const SELECTIONS_KEY = "monocode.providerAccountSelections.v1";
+const ACCOUNTS_KEY = "doi.providerAccounts.v1";
+const SELECTIONS_KEY = "doi.providerAccountSelections.v1";
 const CHANGE_EVENT = "doi-provider-accounts-changed";
 /** doi fork: selection key prefix for a project group's own account pick. */
 const GROUP_SELECTION_PREFIX = "group:";

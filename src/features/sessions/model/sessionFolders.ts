@@ -5,10 +5,10 @@ import { normalizeProjectPath } from "../../projects/model/recents";
 import { orderByIds } from "../../../shared/lib/reorder";
 import { TAB_GROUP_COLORS } from "../../workspace/model/tabGroups";
 
-const KEY = "monocode.sessionFolders";
+const KEY = "doi.sessionFolders";
 const CHANGE_EVENT = "doi:session-folders-change";
-const PINNED_COLLAPSED_KEY = "monocode.pinnedSessionsCollapsed";
-const REMINDERS_COLLAPSED_KEY = "monocode.reminderSessionsCollapsed";
+const PINNED_COLLAPSED_KEY = "doi.pinnedSessionsCollapsed";
+const REMINDERS_COLLAPSED_KEY = "doi.reminderSessionsCollapsed";
 
 export type SessionFolder = {
   id: string;

@@ -173,7 +173,7 @@ export function subscribeCardSessions(onChange: () => void): () => void {
   return () => window.removeEventListener(INDEX_CHANGED, onChange);
 }
 
-const DECLINED_KEY = "monocode:mono-declined-habits";
+const DECLINED_KEY = "doi:mono-declined-habits";
 
 /** Habit suggestions the user said no to, by the card's block id. */
 export function declinedHabitCards(): Set<string> {

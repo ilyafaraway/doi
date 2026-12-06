@@ -5,13 +5,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Block } from "./session";
 
 afterEach(() => {
-  localStorage.removeItem("monocode.measureStreaming");
+  localStorage.removeItem("doi.measureStreaming");
   vi.unstubAllGlobals();
   vi.resetModules();
 });
 
 it("reports receive-to-commit separately from delayed reveal and excludes hidden output", async () => {
-  localStorage.setItem("monocode.measureStreaming", "1");
+  localStorage.setItem("doi.measureStreaming", "1");
   let now = 0;
   const measure = vi.fn();
   const frames: FrameRequestCallback[] = [];

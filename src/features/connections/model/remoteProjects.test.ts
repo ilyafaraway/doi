@@ -14,9 +14,9 @@ it("finds a saved UNC project through its corrected remote path", () => {
     projectId: "project",
     cwd: "\\\\server\\share\\repo",
   };
-  localStorage.setItem("monocode.remote-projects.v2", JSON.stringify({ [legacyKey]: project }));
+  localStorage.setItem("doi.remote-projects.v2", JSON.stringify({ [legacyKey]: project }));
   expect(remoteProjectFor(remotePath("env", project.cwd))).toEqual(project);
-  localStorage.removeItem("monocode.remote-projects.v2");
+  localStorage.removeItem("doi.remote-projects.v2");
 });
 
 const gitProject = { environmentId: "env", cwd: "/home/dev/repo" };

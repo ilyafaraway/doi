@@ -6041,7 +6041,7 @@ fn write_text_file_sync(path: &str, content: &str) -> Result<(), String> {
     let mut temporary = None;
     for attempt in 0..100 {
         let candidate = parent.join(format!(
-            ".{name}.monocode-{}-{stamp}-{attempt}.tmp",
+            ".{name}.doi-{}-{stamp}-{attempt}.tmp",
             std::process::id()
         ));
         match std::fs::OpenOptions::new()
@@ -6171,7 +6171,7 @@ fn rename_path_sync(path: &str, name: &str) -> Result<String, String> {
             .unwrap_or_default()
             .as_nanos();
         let tmp = parent.join(format!(
-            ".{}.monocode-rename-{stamp}",
+            ".{}.doi-rename-{stamp}",
             file_label(&from, "tmp")
         ));
         std::fs::rename(&from, &tmp).map_err(|e| e.to_string())?;
@@ -8549,7 +8549,7 @@ mod tests {
         let json = r#"{
             "nameWithOwner": "EricRasputin/monocode-eric",
             "parent": {
-                "name": "doi",
+                "name": "monocode",
                 "owner": { "login": "hardbeat920" }
             }
         }"#;
@@ -8709,9 +8709,9 @@ mod tests {
     fn split_github_repo_reads_owner_and_name() {
         assert_eq!(
             split_github_repo(" hardbeat920/monocode ").unwrap(),
-            ("hardbeat920".into(), "doi".into())
+            ("hardbeat920".into(), "monocode".into())
         );
-        assert!(split_github_repo("doi").is_err());
+        assert!(split_github_repo("monocode").is_err());
         assert!(split_github_repo("acme/web extra").is_err());
     }
 

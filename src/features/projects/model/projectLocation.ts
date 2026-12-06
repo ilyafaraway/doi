@@ -9,7 +9,7 @@ import {
   sameProjectPath,
 } from "./recents";
 
-const KEY = "monocode.projectLocations";
+const KEY = "doi.projectLocations";
 
 type StoredProjectLocation = {
   path: string;

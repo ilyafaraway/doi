@@ -9,12 +9,18 @@
       (function () {
         try {
           var root = document.documentElement;
-          var hue = localStorage.getItem("monocode.themeHue");
-          var sat = localStorage.getItem("monocode.themeSaturation");
-          var darkLightness = localStorage.getItem(
-            "monocode.themeDarkLightness",
-          );
-          var opacity = localStorage.getItem("monocode.sidebarOpacity");
+          // doi fork: runs before the key migration in src/migrateLegacyStorage.ts,
+          // so on the first launch after the rename read the old name too.
+          var saved = function (name) {
+            var value = localStorage.getItem("doi." + name);
+            return value != null || localStorage.getItem("doi.legacyStorageMigrated.v1") != null
+              ? value
+              : localStorage.getItem("monocode." + name);
+          };
+          var hue = saved("themeHue");
+          var sat = saved("themeSaturation");
+          var darkLightness = saved("themeDarkLightness");
+          var opacity = saved("sidebarOpacity");
           if (hue != null) {
             var h = Math.max(0, Math.min(360, Number(hue) || 0));
             root.style.setProperty("--theme-hue", String(h));
@@ -31,7 +37,7 @@
             var o = Math.max(0.15, Math.min(1, Number(opacity) || 0.85));
             root.style.setProperty("--sidebar-opacity", String(o));
           }
-          var scheme = localStorage.getItem("monocode.colorScheme");
+          var scheme = saved("colorScheme");
           if (scheme === "system") {
             scheme = window.matchMedia("(prefers-color-scheme: light)").matches
               ? "light"
@@ -40,7 +46,7 @@
           if (scheme === "light") {
             root.classList.add("theme-light");
           }
-          var bodyGlass = localStorage.getItem("monocode.bodyGlass");
+          var bodyGlass = saved("bodyGlass");
           if (bodyGlass == null || bodyGlass === "1" || bodyGlass === "true") {
             root.classList.add("glass-body");
           }

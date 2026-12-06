@@ -6,7 +6,7 @@ import {
   saveProjectSidebarTab,
 } from "./projectSidebarTab";
 
-const KEY = "monocode.projectSidebarTabs.v1";
+const KEY = "doi.projectSidebarTabs.v1";
 
 beforeEach(() => {
   const data = new Map<string, string>();
@@ -40,7 +40,7 @@ describe("project Workspace tab", () => {
 
   it("uses the first visible tab in the global order for a new project", () => {
     localStorage.setItem(
-      "monocode.sidebarTabOrder",
+      "doi.sidebarTabOrder",
       JSON.stringify(["inbox", "files", "sessions", "changes"]),
     );
     expect(loadProjectSidebarTab("/work/new")).toBe("files");

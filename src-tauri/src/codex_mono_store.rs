@@ -94,7 +94,83 @@ fn locations(app: &AppHandle, account_id: Option<&str>) -> Result<(PathBuf, Path
         .map_err(|e| e.to_string())?
         .join("codex-monos")
         .join(account_id);
+    migrate_legacy_state(&home);
     Ok((source, home))
+}
+
+const MIGRATIONS_DIR: &str = ".doi-migrations";
+const AGENT_STATE_DIR: &str = ".doi-agent-state";
+// doi fork: the same folders as named before the rename.
+const LEGACY_STATE_DIRS: [(&str, &str); 2] = [
+    (".monocode-migrations", MIGRATIONS_DIR),
+    (".monocode-agent-state", AGENT_STATE_DIR),
+];
+
+static MIGRATE_LOCK: Mutex<()> = Mutex::new(());
+
+/// The folder to read `current` state from. Only if copying the pre-rename
+/// folder failed (the new one is missing, the old one exists) do reads fall
+/// back to the old folder, so an unfinished copy is never taken as finished.
+fn readable_state_dir(home: &Path, current: &str) -> PathBuf {
+    let path = home.join(current);
+    if !path.exists() {
+        if let Some((legacy, _)) = LEGACY_STATE_DIRS.iter().find(|(_, c)| *c == current) {
+            if home.join(legacy).is_dir() {
+                return home.join(legacy);
+            }
+        }
+    }
+    path
+}
+
+/// doi fork: copies each pre-rename state folder of a Mono Codex home to its
+/// new name, once, before anything reads it. The old folder is never changed
+/// or removed and stays as a backup. Copying the in-progress markers too means
+/// an interrupted copy from before the rename is still retried, not trusted.
+fn migrate_legacy_state(home: &Path) {
+    let _serialized = MIGRATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    for (legacy, current) in LEGACY_STATE_DIRS {
+        if let Err(error) = copy_dir_if_missing(&home.join(legacy), &home.join(current)) {
+            eprintln!("doi: could not copy {legacy} to {current}: {error}");
+        }
+    }
+}
+
+/// Copies into a staging name first, so a half-finished copy is never
+/// mistaken for a finished one.
+fn copy_dir_if_missing(from: &Path, to: &Path) -> std::io::Result<()> {
+    if !from.is_dir() || std::fs::symlink_metadata(to).is_ok() {
+        return Ok(());
+    }
+    let mut staging = to.as_os_str().to_os_string();
+    staging.push(".migrating");
+    let staging = PathBuf::from(staging);
+    let _ = std::fs::remove_dir_all(&staging);
+    let result = copy_tree(from, &staging).and_then(|()| std::fs::rename(&staging, to));
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    result
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let dest = to.join(entry.file_name());
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &dest)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &dest)?;
+            std::fs::File::options()
+                .write(true)
+                .open(&dest)
+                .and_then(|f| f.sync_all())?;
+        }
+        // Nothing here writes links; skip any rather than follow them.
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -108,7 +184,7 @@ pub fn codex_mono_store_prepare(
     let has_thread = match thread_id {
         Some(id) => {
             validate_thread_id(&id)?;
-            !home.join(".monocode-migrations").join(&id).exists()
+            !readable_state_dir(&home, MIGRATIONS_DIR).join(&id).exists()
                 && contains_thread(&home.join("sessions"), &id)?
         }
         None => false,
@@ -173,6 +249,8 @@ fn private_entry(name: &str) -> bool {
         || name.ends_with(".db")
         || name.ends_with(".db-wal")
         || name.ends_with(".db-shm")
+        // doi fork: both the current and the pre-rename private folders.
+        || name.starts_with(".doi-")
         || name.starts_with(".monocode-")
         || name == "session_index.jsonl.lock"
 }
@@ -597,7 +675,7 @@ fn copy_rollouts_with_edges(
     {
         return Err("The saved Mono root does not match its thread id".into());
     }
-    let pending_dir = home.join(".monocode-migrations");
+    let pending_dir = home.join(MIGRATIONS_DIR);
     std::fs::create_dir_all(&pending_dir).map_err(|e| e.to_string())?;
     let pending = pending_dir.join(thread_id);
     std::fs::write(&pending, b"pending").map_err(|e| e.to_string())?;
@@ -690,7 +768,7 @@ pub(crate) struct AgentEdge {
 }
 
 fn edge_snapshot_path(home: &Path, thread_id: &str) -> PathBuf {
-    home.join(".monocode-agent-state")
+    home.join(AGENT_STATE_DIR)
         .join(format!("{thread_id}.json"))
 }
 
@@ -749,7 +827,7 @@ pub(crate) fn closed_agent_edges(home: &Path, thread_id: &str) -> Result<Vec<Age
 }
 
 fn restore_agent_edges(home: &Path, thread_id: &str) -> Result<(), String> {
-    let snapshot = edge_snapshot_path(home, thread_id);
+    let snapshot = readable_state_dir(home, AGENT_STATE_DIR).join(format!("{thread_id}.json"));
     let bytes = match std::fs::read(&snapshot) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -825,6 +903,64 @@ pub(crate) fn history_base(path: &Path) -> Result<Option<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pre_rename_state_folders_are_copied_once_and_left_in_place() {
+        let fixture = Fixture::new();
+        let home = fixture.home();
+        std::fs::create_dir_all(home.join(".monocode-migrations")).unwrap();
+        std::fs::write(home.join(".monocode-migrations/thread-a"), b"pending").unwrap();
+        std::fs::create_dir_all(home.join(".monocode-agent-state")).unwrap();
+        std::fs::write(home.join(".monocode-agent-state/thread-a.json"), b"[]").unwrap();
+
+        migrate_legacy_state(&home);
+
+        assert_eq!(
+            std::fs::read(home.join(".doi-migrations/thread-a")).unwrap(),
+            b"pending"
+        );
+        assert_eq!(
+            std::fs::read(home.join(".doi-agent-state/thread-a.json")).unwrap(),
+            b"[]"
+        );
+        assert!(home.join(".monocode-migrations/thread-a").exists());
+        assert!(home.join(".monocode-agent-state/thread-a.json").exists());
+        assert!(!home.join(".doi-migrations.migrating").exists());
+        // The interrupted copy is still pending under the new name.
+        assert_eq!(
+            readable_state_dir(&home, MIGRATIONS_DIR),
+            home.join(".doi-migrations")
+        );
+
+        // Later work under the new name is never overwritten by the old folder.
+        std::fs::remove_file(home.join(".doi-migrations/thread-a")).unwrap();
+        migrate_legacy_state(&home);
+        assert!(!home.join(".doi-migrations/thread-a").exists());
+        assert!(home.join(".monocode-migrations/thread-a").exists());
+    }
+
+    #[test]
+    fn reads_fall_back_to_the_old_folder_only_while_the_new_one_is_missing() {
+        let fixture = Fixture::new();
+        let home = fixture.home();
+        std::fs::create_dir_all(&home).unwrap();
+        assert_eq!(
+            readable_state_dir(&home, MIGRATIONS_DIR),
+            home.join(".doi-migrations")
+        );
+        std::fs::create_dir_all(home.join(".monocode-migrations")).unwrap();
+        assert_eq!(
+            readable_state_dir(&home, MIGRATIONS_DIR),
+            home.join(".monocode-migrations")
+        );
+        std::fs::create_dir_all(home.join(".doi-migrations")).unwrap();
+        assert_eq!(
+            readable_state_dir(&home, MIGRATIONS_DIR),
+            home.join(".doi-migrations")
+        );
+        assert!(private_entry(".doi-migrations"));
+        assert!(private_entry(".monocode-agent-state"));
+    }
 
     struct Fixture(PathBuf);
     impl Fixture {
@@ -1128,7 +1264,7 @@ mod tests {
             assert_eq!(std::fs::read(path).unwrap(), std::fs::read(target).unwrap());
         }
         assert!(contains_thread(&fixture.home().join("sessions"), "root-id").unwrap());
-        assert!(!fixture.home().join(".monocode-migrations/root-id").exists());
+        assert!(!fixture.home().join(".doi-migrations/root-id").exists());
         // A retry is safe and leaves source files intact.
         copy_rollouts(
             &fixture.source(),

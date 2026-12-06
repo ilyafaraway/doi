@@ -4,7 +4,7 @@ import type { Block } from "./session";
 
 const enabled =
   typeof localStorage !== "undefined" &&
-  localStorage.getItem("monocode.measureStreaming") === "1";
+  localStorage.getItem("doi.measureStreaming") === "1";
 const arrivals = new WeakMap<HarnessEvent, number>();
 type Sample = {
   received: number;
