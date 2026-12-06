@@ -43,11 +43,6 @@ import {
 } from "../../shared/ui/icons";
 import { createPortal } from "react-dom";
 import {
-  useProjectSwipe,
-  type ProjectSwipeCommit,
-  type ProjectSwipeDrag,
-} from "./useProjectSwipe";
-import {
   Fragment,
   memo,
   useCallback,
@@ -314,12 +309,6 @@ type Props = {
   workspaceSwitchError?: string;
   open: boolean;
   sessions: SessionSummary[];
-  /**
-   * Every project's cached sessions, not just this one's. Lets a project
-   * swipe show the neighbor's real list mid-drag when it was already
-   * visited this run, instead of a blank panel.
-   */
-  allHistory?: readonly SessionSummary[];
   busySessionIds: Set<string>;
   approvalSessionIds: Set<string>;
   activeSessionId?: string;
@@ -435,62 +424,6 @@ type Props = {
   monoViewActive?: boolean;
 };
 
-const NO_HISTORY: readonly SessionSummary[] = [];
-
-/**
- * A non-interactive stand-in for the neighbor project during a swipe drag.
- * Shows its real recent sessions when they're already cached from this run,
- * otherwise just its name and icon.
- */
-function ProjectSwipePeek({
-  path,
-  history,
-}: {
-  path: string;
-  history: readonly SessionSummary[];
-}) {
-  const label = useProjectLabel(path);
-  const sessions = useMemo(
-    () =>
-      history
-        .filter(
-          (session) =>
-            sameProjectPath(session.cwd, path) &&
-            !session.archived &&
-            !session.sidebarHidden,
-        )
-        .sort((a, b) => b.updatedAt - a.updatedAt)
-        .slice(0, 8),
-    [history, path],
-  );
-  return (
-    <div className="flex h-full min-h-0 flex-col bg-background-base">
-      <div className="flex h-[39px] shrink-0 items-center gap-1.5 border-b border-stroke pl-3 pr-3">
-        <CurrentProjectIcon cwd={path} className="size-5" />
-        <span className="min-w-0 truncate text-sm font-medium leading-tight text-content">
-          {label}
-        </span>
-      </div>
-      {sessions.length > 0 ? (
-        <div className="min-h-0 flex-1 overflow-hidden py-1.5">
-          {sessions.map((session) => (
-            <div
-              key={session.id}
-              className="truncate px-3 py-1.5 text-[13px] text-content/70"
-            >
-              {sessionDisplayTitle(session.title, session.harness)}
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 items-center justify-center px-3 text-center text-[12px] text-content/50">
-          {label}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function SidebarComponent({
   cwd,
   gitCwd,
@@ -501,7 +434,6 @@ function SidebarComponent({
   workspaceSwitchError,
   open,
   sessions,
-  allHistory,
   busySessionIds,
   approvalSessionIds,
   activeSessionId,
@@ -2266,24 +2198,6 @@ function SidebarComponent({
           : projectRailItems(recents, cwd).map((item) => item.path),
     [inset, contextsMode, contextProjects, recents, cwd],
   );
-  const swipeDestination = useRef<{ from: string; to: string } | null>(null);
-  const onSwipeProject = useCallback(
-    (path: string) => {
-      swipeDestination.current = { from: cwd, to: path };
-      onSelectProject?.(path);
-    },
-    [cwd, onSelectProject],
-  );
-  // The two projects either side of the current one, for the swipe peek.
-  const peekNeighbors = useMemo(() => {
-    if (!inset) return { prev: null, next: null };
-    const index = spaceProjects.findIndex((path) => sameProjectPath(path, cwd));
-    if (index < 0) return { prev: null, next: null };
-    return {
-      prev: index > 0 ? spaceProjects[index - 1] : null,
-      next: index < spaceProjects.length - 1 ? spaceProjects[index + 1] : null,
-    };
-  }, [inset, spaceProjects, cwd]);
   // Projects the rail never placed fall back to most-recent-first, which
   // reshuffles the spaces on every switch. The rail is not mounted in this
   // layout to save its order, so the spaces pin down whatever they show.
@@ -2323,7 +2237,6 @@ function SidebarComponent({
   spaceProjectsRef.current = spaceProjects;
   const spaceSlide = useRef<{
     direction: number;
-    swipe: boolean;
     overlay: HTMLDivElement | null;
     started: boolean;
     timer?: number;
@@ -2347,13 +2260,7 @@ function SidebarComponent({
     window.clearTimeout(slide.timer);
     const aside = slideRefs.current[0]?.closest("aside");
     const distance = aside?.clientWidth ?? 240;
-    // The swipe case used to front-load nearly all its motion into the first
-    // few milliseconds (a sharp "ease-out-expo" curve), which read as a snap
-    // rather than a slide. Sharing the gentler easing below, just quicker
-    // than the click/keyboard case, keeps it responsive but smooth.
-    const timing = slide.swipe
-      ? { duration: 260, easing: "cubic-bezier(0.4, 0, 0.2, 1)" }
-      : { duration: 440, easing: "cubic-bezier(0.4, 0, 0.2, 1)" };
+    const timing = { duration: 440, easing: "cubic-bezier(0.4, 0, 0.2, 1)" };
     for (const el of slideRefs.current) {
       if (!el || typeof el.animate !== "function") continue;
       el.style.opacity = "";
@@ -2390,115 +2297,6 @@ function SidebarComponent({
       })
       .catch(() => undefined);
   }, [endSpaceSlide]);
-  // The swipe's drag: the current panel and the revealed neighbor's peek,
-  // tracking the gesture 1:1 until it's released (see useProjectSwipe).
-  const prevPeekRef = useRef<HTMLDivElement | null>(null);
-  const nextPeekRef = useRef<HTMLDivElement | null>(null);
-  const dragFrame = useRef<ProjectSwipeDrag | null>(null);
-  const dragSnapAnimations = useRef<Animation[]>([]);
-  const cancelDragSnap = useCallback(() => {
-    for (const animation of dragSnapAnimations.current) animation.cancel();
-    dragSnapAnimations.current = [];
-  }, []);
-  const resetDragTransforms = useCallback(() => {
-    for (const index of [0, 1] as const) {
-      const el = slideRefs.current[index];
-      if (el) el.style.transform = "";
-    }
-    if (prevPeekRef.current) prevPeekRef.current.style.transform = "";
-    if (nextPeekRef.current) nextPeekRef.current.style.transform = "";
-  }, []);
-  const onProjectDragChange = useCallback(
-    (drag: ProjectSwipeDrag | null) => {
-      cancelDragSnap();
-      dragFrame.current = drag;
-      if (!drag) {
-        resetDragTransforms();
-        return;
-      }
-      const { x, direction, distance } = drag;
-      for (const index of [0, 1] as const) {
-        const el = slideRefs.current[index];
-        if (el) el.style.transform = `translateX(${-x}px)`;
-      }
-      const activePeek =
-        direction > 0 ? nextPeekRef.current : prevPeekRef.current;
-      const restingPeek =
-        direction > 0 ? prevPeekRef.current : nextPeekRef.current;
-      if (activePeek)
-        activePeek.style.transform = `translateX(${direction * distance - x}px)`;
-      if (restingPeek) restingPeek.style.transform = "";
-    },
-    [cancelDragSnap, resetDragTransforms],
-  );
-  // Released past the commit distance: hand off to the normal swipe-commit
-  // slide below by actually switching projects. Short of that: ease the
-  // panel and peek back to rest, nothing else changes.
-  const onProjectDragEnd = useCallback(
-    (commit: ProjectSwipeCommit | null) => {
-      const frame = dragFrame.current;
-      dragFrame.current = null;
-      if (commit) {
-        resetDragTransforms();
-        onSwipeProject(commit.neighborPath);
-        return;
-      }
-      if (!frame) return;
-      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-        resetDragTransforms();
-        return;
-      }
-      const activePeek =
-        frame.direction > 0 ? nextPeekRef.current : prevPeekRef.current;
-      const timing = { duration: 220, easing: "cubic-bezier(0.4, 0, 0.2, 1)" };
-      const animations: Animation[] = [];
-      for (const index of [0, 1] as const) {
-        const el = slideRefs.current[index];
-        if (!el || typeof el.animate !== "function") continue;
-        animations.push(
-          el.animate(
-            [{ transform: `translateX(${-frame.x}px)` }, { transform: "none" }],
-            timing,
-          ),
-        );
-      }
-      if (activePeek && typeof activePeek.animate === "function") {
-        animations.push(
-          activePeek.animate(
-            [
-              {
-                transform: `translateX(${frame.direction * frame.distance - frame.x}px)`,
-              },
-              { transform: `translateX(${frame.direction * frame.distance}px)` },
-            ],
-            timing,
-          ),
-        );
-      }
-      if (!animations.length) {
-        resetDragTransforms();
-        return;
-      }
-      dragSnapAnimations.current = animations;
-      void Promise.all(animations.map((animation) => animation.finished))
-        .then(resetDragTransforms)
-        .catch(() => undefined);
-    },
-    [onSwipeProject, resetDragTransforms],
-  );
-  const projectSwipeRef = useProjectSwipe(inset, {
-    cwd,
-    projects: spaceProjects,
-    onDragChange: onSelectProject ? onProjectDragChange : undefined,
-    onDragEnd: onSelectProject ? onProjectDragEnd : undefined,
-  });
-  const setSidebarRef = useCallback(
-    (el: HTMLElement | null) => {
-      resize.setPaneRef(el);
-      projectSwipeRef(el);
-    },
-    [resize.setPaneRef, projectSwipeRef],
-  );
   // Switching projects slides the sidebar the way the spaces run, like Zen's
   // workspaces: moving right, the old project leaves to the left as the new
   // one comes in from the right, and the reverse moving left.
@@ -2508,12 +2306,6 @@ function SidebarComponent({
     const outgoing = outgoingSpace.current;
     outgoingSpace.current = null;
     if (sameProjectPath(from, cwd)) return;
-    const destination = swipeDestination.current;
-    swipeDestination.current = null;
-    const swipe =
-      !!destination &&
-      sameProjectPath(destination.from, from) &&
-      sameProjectPath(destination.to, cwd);
     const step = projectStep;
     projectStep = null;
     if (!inset) return;
@@ -2552,8 +2344,6 @@ function SidebarComponent({
       });
       aside.append(overlay);
     }
-    // Clicks and shortcuts can wait for first-load sessions. A swipe starts
-    // immediately so disk/network latency does not hold the gesture still.
     for (const el of slideRefs.current) if (el) el.style.opacity = "0";
     spaceSlide.current = {
       // A step past either end wraps around but keeps moving the same way.
@@ -2564,12 +2354,10 @@ function SidebarComponent({
             ? 1
             : -1,
       overlay,
-      swipe,
       started: false,
       animations: [],
-      timer: swipe ? undefined : window.setTimeout(startSpaceSlide, 400),
+      timer: window.setTimeout(startSpaceSlide, 400),
     };
-    if (swipe) startSpaceSlide();
   }, [cwd, inset, endSpaceSlide, startSpaceSlide]);
   useLayoutEffect(() => {
     if (spaceSlide.current && !pendingFirstLoad) startSpaceSlide();
@@ -2759,7 +2547,7 @@ function SidebarComponent({
 
   const sidebarContent = (
     <aside
-      ref={setSidebarRef}
+      ref={resize.setPaneRef}
       // The inset card's own edge separates it from the sidebar.
       className={`relative flex h-full min-h-0 shrink-0 flex-col${
         inset
@@ -3427,30 +3215,6 @@ function SidebarComponent({
           }}
           onClose={() => setLinkingSession(null)}
         />
-      ) : null}
-      {peekNeighbors.prev ? (
-        <div
-          ref={prevPeekRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-20 -translate-x-full overflow-hidden"
-        >
-          <ProjectSwipePeek
-            path={peekNeighbors.prev}
-            history={allHistory ?? NO_HISTORY}
-          />
-        </div>
-      ) : null}
-      {peekNeighbors.next ? (
-        <div
-          ref={nextPeekRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-20 translate-x-full overflow-hidden"
-        >
-          <ProjectSwipePeek
-            path={peekNeighbors.next}
-            history={allHistory ?? NO_HISTORY}
-          />
-        </div>
       ) : null}
       <div
         role="separator"

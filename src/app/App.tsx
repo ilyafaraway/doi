@@ -14187,7 +14187,6 @@ function Workspace({
       onOpenFilesSearch={onFindInProject}
       searchFocusToken={searchFocusToken}
       sessions={sidebarHistory}
-      allHistory={history}
       busySessionIds={busySessionIds}
       approvalSessionIds={approvalSessionIds}
       activeSessionId={activeSessionId}
