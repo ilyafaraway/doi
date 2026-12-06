@@ -135,6 +135,28 @@ describe("QuestionForm keyboard navigation", () => {
     keyDown(options[1], " ");
     expect(options[1].getAttribute("aria-pressed")).toBe("false");
   });
+
+  it("replies right away on a single-select pick, without a Continue click", () => {
+    const onReply = vi.fn();
+    const options = renderQuestion(onReply);
+
+    act(() => options[1].click());
+
+    expect(onReply).toHaveBeenCalledTimes(1);
+    expect(onReply).toHaveBeenCalledWith(7, {
+      kind: "answered",
+      answers: { colour: ["green"] },
+    });
+  });
+
+  it("does not auto-reply for multi-select questions", () => {
+    const onReply = vi.fn();
+    const options = renderQuestion(onReply, true);
+
+    act(() => options[0].click());
+
+    expect(onReply).not.toHaveBeenCalled();
+  });
 });
 
 describe("QuestionForm steps", () => {

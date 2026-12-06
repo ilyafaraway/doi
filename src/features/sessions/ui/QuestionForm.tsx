@@ -39,10 +39,12 @@ export function QuestionForm({ prompt, onReply, onInteraction }: Props) {
     if (prompt.autoResolveAt != null) onInteraction?.(prompt.requestId);
   };
 
+  const finishedRef = useRef(false);
   useEffect(() => {
     setStep(0);
     setAnswers({});
     setCustom({});
+    finishedRef.current = false;
   }, [prompt.requestId]);
 
   const questions = prompt.questions;
@@ -56,6 +58,10 @@ export function QuestionForm({ prompt, onReply, onInteraction }: Props) {
   );
 
   const finish = (nextAnswers = answers, nextCustom = custom) => {
+    // An auto-submitted single-select pick and an explicit Continue click can
+    // race for the same question; only the first should reply.
+    if (finishedRef.current) return;
+    finishedRef.current = true;
     onReply(prompt.requestId, buildQuestionReply(questions, nextAnswers, nextCustom));
   };
 
@@ -138,16 +144,26 @@ export function QuestionForm({ prompt, onReply, onInteraction }: Props) {
             question={question}
             selected={answers[question.id] ?? []}
             custom={custom[question.id] ?? ""}
-            onSelect={(optionId) =>
-              setAnswers((current) => ({
-                ...current,
-                [question.id]: nextSelection(
-                  question,
-                  current[question.id] ?? [],
-                  optionId,
-                ),
-              }))
-            }
+            onSelect={(optionId) => {
+              const nextForQuestion = nextSelection(
+                question,
+                answers[question.id] ?? [],
+                optionId,
+              );
+              const nextAnswers = {
+                ...answers,
+                [question.id]: nextForQuestion,
+              };
+              setAnswers(nextAnswers);
+              // A single-select pick (not "Other", which still needs typed
+              // text) answers the question by itself — move on right away
+              // instead of waiting for a separate Continue click.
+              if (question.multiSelect || isCustomId(question, optionId)) {
+                return;
+              }
+              if (last) finish(nextAnswers, custom);
+              else setStep(index + 1);
+            }}
             onCustom={(value) => {
               setCustom((current) => ({ ...current, [question.id]: value }));
               setAnswers((current) => {
