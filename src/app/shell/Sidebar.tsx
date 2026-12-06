@@ -371,6 +371,7 @@ type Props = {
   onSelectAgent?: (sessionId: string) => void;
   onSelectProject?: (path: string) => void;
   onOpenProject?: () => void;
+  onAddProjectToGroup?: (groupId: string) => void;
   onRemoveProject?: (path: string, options: { purgeData: boolean }) => void;
   onNew?: () => string | void;
   onNewTerminal?: () => void;
@@ -484,6 +485,7 @@ function SidebarComponent({
   onSelectAgent,
   onSelectProject,
   onOpenProject,
+  onAddProjectToGroup,
   onRemoveProject,
   onNew,
   onSearch,
@@ -2582,6 +2584,7 @@ function SidebarComponent({
               }}
               onProjectContextMenu={headerProjectMenu.open}
               onGroupContextMenu={headerProjectMenu.openGroupMenu}
+              onAddProjectToGroup={onAddProjectToGroup}
             />
           ) : null}
           {/* The inset sidebar has no tabs: the project tools live in the

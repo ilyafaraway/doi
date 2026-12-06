@@ -14,6 +14,7 @@ import {
 import {
   loadProjectGroupAssignments,
   projectGroupIdForPath,
+  setProjectGroupAssignment,
 } from "../features/projects/model/projectGroups";
 import { sessionConversationPage } from "../features/agent-app/model/sessionConversation";
 import { useMobileWorkspace } from "../features/mobile/hooks/useMobileWorkspace";
@@ -6643,6 +6644,17 @@ function Workspace({
     // the last one selected ends up focused.
     openProjects(await pickFolders());
   }, [openProjects]);
+
+  // doi fork: the Contexts picker's per-group "+" adds a folder to that group
+  // without leaving the picker, unlike `pickProject` which jumps to the space.
+  const addProjectToGroup = useCallback(async (groupId: string) => {
+    const paths = await pickFolders();
+    for (const path of paths) {
+      if (!looksLikeProject(path)) continue;
+      setRecents(rememberProject(path));
+      setProjectGroupAssignment(path, groupId);
+    }
+  }, []);
 
   const onPlaceSessionInFolder = useCallback(
     (sessionId: string, target: SessionFolderTarget) => {
@@ -14254,6 +14266,7 @@ function Workspace({
       onSelectAgent={onSelectLiveAgent}
       onSelectProject={onSelectProject}
       onOpenProject={pickProject}
+      onAddProjectToGroup={addProjectToGroup}
       onRemoveProject={onRemoveProject}
       monos={sidebarMonos}
       monoViewActive={monoCovers}

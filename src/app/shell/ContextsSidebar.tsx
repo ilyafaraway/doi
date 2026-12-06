@@ -212,6 +212,7 @@ export function ContextPicker({
   onSelectProject,
   onProjectContextMenu,
   onGroupContextMenu,
+  onAddProjectToGroup,
 }: {
   contexts: ReadonlyMap<string, ProjectContext>;
   activeId?: string;
@@ -221,6 +222,7 @@ export function ContextPicker({
   onSelectProject: (path: string) => void;
   onProjectContextMenu: MenuOpener;
   onGroupContextMenu: (groupId: string, x: number, y: number) => void;
+  onAddProjectToGroup?: (groupId: string) => void;
 }) {
   const busy = [...(busyPaths ?? [])];
   const isBusy = (path: string) =>
@@ -282,6 +284,7 @@ export function ContextPicker({
           dropTargetId={dropTargetId}
           onDropTargetChange={setDropTargetId}
           onMoveProjectToSection={moveProjectToSection}
+          onAddProjectToGroup={onAddProjectToGroup}
         />
       ))}
     </div>
@@ -303,6 +306,7 @@ function ContextPickerSection({
   dropTargetId,
   onDropTargetChange,
   onMoveProjectToSection,
+  onAddProjectToGroup,
 }: {
   context: ProjectContext;
   active: boolean;
@@ -318,6 +322,7 @@ function ContextPickerSection({
   dropTargetId: string | null;
   onDropTargetChange: (id: string | null) => void;
   onMoveProjectToSection: (path: string, sectionId: string) => void;
+  onAddProjectToGroup?: (groupId: string) => void;
 }) {
   const group = context.group;
   const expanded = !group || !group.collapsed;
@@ -405,6 +410,22 @@ function ContextPickerSection({
             {group?.name ?? "Unassigned"}
           </span>
         </button>
+        {group && onAddProjectToGroup ? (
+          <button
+            type="button"
+            data-no-drag
+            aria-label={`Add project to ${group.name}`}
+            title="Add project"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onAddProjectToGroup(group.id);
+            }}
+            className="grid size-7 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/8 hover:text-content"
+          >
+            <Plus className="size-3.5" strokeWidth={1.75} />
+          </button>
+        ) : null}
         {group ? (
           <button
             type="button"
