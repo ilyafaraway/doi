@@ -72,10 +72,24 @@ export function MonoTelegramSettings({ monoId }: { monoId: string }) {
     }
   };
 
+  const reset = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      const bots = await invoke<BotStatus[]>("telegram_reset", { monoId });
+      const mine = bots.find((bot) => bot.monoId === monoId);
+      setConnected(mine?.connected ?? false);
+    } catch (caught) {
+      setError(message(caught));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const status = !enabled
     ? ""
     : connected
-      ? "Подключён."
+      ? "Подключён. Отвечает только тому, кто написал первым — остальных не слушает."
       : "Включён — ждём, когда вы первым напишете боту в Telegram.";
 
   return (
@@ -104,6 +118,17 @@ export function MonoTelegramSettings({ monoId }: { monoId: string }) {
         >
           {enabled ? "Отключить" : "Включить"}
         </button>
+        {enabled && connected ? (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void reset()}
+            title="Забыть, кто сейчас привязан, и ждать нового первого сообщения"
+            className="h-8 shrink-0 rounded-md border border-stroke px-3 text-[12px] text-content/70 hover:bg-content/5"
+          >
+            Отвязать
+          </button>
+        ) : null}
       </div>
       {status ? (
         <p className="text-[12px] leading-5 text-content/50">{status}</p>

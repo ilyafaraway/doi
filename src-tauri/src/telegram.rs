@@ -257,18 +257,27 @@ fn handle_update(bridge: &Telegram, mono_id: &str, update: &Value) {
     let message = &update["message"];
     let text = message["text"].as_str().unwrap_or("").to_string();
     let chat_id = message["chat"]["id"].as_i64();
+    // First sender after pairing becomes the only one this bot will ever
+    // listen to; anyone else's messages are dropped silently so the bot
+    // can't be hijacked by someone else finding or being sent its username.
+    let mut from_owner = false;
     {
         let mut inner = lock(&bridge.inner);
         if let Some(bot) = inner.bots.iter_mut().find(|bot| bot.mono_id == mono_id) {
             bot.offset = update_id + 1;
-            if let Some(chat_id) = chat_id {
-                bot.chat_id = Some(chat_id);
+            match (bot.chat_id, chat_id) {
+                (None, Some(incoming)) => {
+                    bot.chat_id = Some(incoming);
+                    from_owner = true;
+                }
+                (Some(paired), Some(incoming)) => from_owner = paired == incoming,
+                _ => {}
             }
         }
         let bots = inner.bots.clone();
         let _ = write_config(&bridge.path, &bots);
     }
-    if text.trim().is_empty() || chat_id.is_none() {
+    if !from_owner || text.trim().is_empty() {
         return;
     }
     let app = lock(&bridge.inner).app.clone();
@@ -277,6 +286,20 @@ fn handle_update(bridge: &Telegram, mono_id: &str, update: &Value) {
 
 #[tauri::command]
 pub fn telegram_list(bridge: State<'_, Telegram>) -> Result<Vec<BotStatus>, String> {
+    Ok(status_of(&bridge))
+}
+
+#[tauri::command]
+pub fn telegram_reset(
+    bridge: State<'_, Telegram>,
+    mono_id: String,
+) -> Result<Vec<BotStatus>, String> {
+    let mut inner = lock(&bridge.inner);
+    if let Some(bot) = inner.bots.iter_mut().find(|bot| bot.mono_id == mono_id) {
+        bot.chat_id = None;
+    }
+    let bots = inner.bots.clone();
+    write_config(&bridge.path, &bots)?;
     Ok(status_of(&bridge))
 }
 
