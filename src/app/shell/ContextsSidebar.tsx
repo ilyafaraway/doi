@@ -4,7 +4,7 @@
  * and opens a picker of all groups; a strip under it lists the active
  * context's projects.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CurrentProjectIcon, useProjectLabel } from "../../features/projects/ui/CurrentProjectIcon";
 import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
 import {
@@ -13,13 +13,17 @@ import {
   projectGroupColor,
   projectGroupIdForPath,
   reorderProjectGroups,
+  setProjectGroupAssignment,
   updateProjectGroup,
   type ProjectGroup,
 } from "../../features/projects/model/projectGroups";
 import { useAnimatedReorder } from "../../shared/hooks/useAnimatedReorder";
 import {
+  loadProjectRailOrder,
   looksLikeProject,
+  notifyProjectPathsChanged,
   projectRailItems,
+  saveProjectRailOrder,
   sameProjectPath,
   subscribeProjectPathsChanged,
   type RecentProject,
@@ -171,10 +175,33 @@ type MenuOpener = (
   trigger: HTMLElement,
 ) => void;
 
+type SortableHandle = ReturnType<typeof useAnimatedReorder>;
+
+/** Mirrors `ProjectRail.tsx`'s own `reorderSubset`: the full rail order, with
+ * this subset's slots refilled in its new sequence. */
+function reorderRailSubset(
+  fullOrder: string[],
+  subsetOrder: string[],
+  subsetPaths: Set<string>,
+): string[] {
+  const next: string[] = [];
+  let index = 0;
+  for (const path of fullOrder) {
+    if (!subsetPaths.has(path)) {
+      next.push(path);
+      continue;
+    }
+    if (index < subsetOrder.length) next.push(subsetOrder[index++]);
+  }
+  return next;
+}
+
 /**
  * The context picker: every group as a plain heading with its projects under
  * it, then the projects outside any group. A heading switches to its group;
- * right-click opens the group's menu (rename, color, delete).
+ * right-click opens the group's menu (rename, color, delete). Both groups and
+ * projects can be dragged to reorder; dragging a project onto another
+ * group's section moves it there.
  */
 export function ContextPicker({
   contexts,
@@ -207,117 +234,225 @@ export function ContextPicker({
     context.group ? [context.group.id] : [],
   );
   const groupSortable = useAnimatedReorder(groupIds, reorderProjectGroups, "y");
+
+  // Shared across every section's project list, so dropping one onto another
+  // group can find it and light it up while the pointer is over it.
+  const sectionRefs = useRef(new Map<string, HTMLElement>());
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const registerSectionRef = useCallback(
+    (id: string, el: HTMLElement | null) => {
+      if (el) sectionRefs.current.set(id, el);
+      else sectionRefs.current.delete(id);
+    },
+    [],
+  );
+  const hitTest = useCallback((x: number, y: number, excludeId: string) => {
+    for (const [id, el] of sectionRefs.current) {
+      if (id === excludeId) continue;
+      const rect = el.getBoundingClientRect();
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+        return id;
+      }
+    }
+    return undefined;
+  }, []);
+  const moveProjectToSection = useCallback((path: string, sectionId: string) => {
+    setProjectGroupAssignment(
+      path,
+      sectionId === UNGROUPED_CONTEXT ? null : sectionId,
+    );
+  }, []);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-none px-2 pb-2 pt-1">
-      {ordered.map((context) => {
-        const group = context.group;
-        const active = context.id === activeId;
-        const expanded = !group || !group.collapsed;
-        return (
-          <section
-            key={context.id || "unassigned"}
-            aria-label={group?.name ?? "Unassigned"}
-            ref={
-              group
-                ? (el) => groupSortable.setItemRef(group.id, el)
-                : undefined
-            }
-            className={group ? "reorder-item" : undefined}
-          >
-            <div
-              className="flex h-7 items-stretch"
-              onPointerDown={
-                group
-                  ? (event) => groupSortable.onItemPointerDown(group.id, event)
-                  : undefined
-              }
-            >
-              <button
-                type="button"
-                title={
-                  context.projects.length
-                    ? `Switch to ${group?.name ?? "Unassigned"}`
-                    : "No projects in this group yet"
-                }
-                onClick={() => {
-                  if (group && groupSortable.consumeClick()) return;
-                  onActivate(context.id);
-                }}
-                onContextMenu={(event) => {
-                  if (!group) return;
-                  event.preventDefault();
-                  onGroupContextMenu(group.id, event.clientX, event.clientY);
-                }}
-                className={`flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-[12px] font-semibold hover:bg-content/6 ${
-                  active ? "text-content" : "text-content/50"
-                }`}
-              >
-                <span className="grid size-4 shrink-0 place-items-center">
-                  {group ? (
-                    <ProjectMascot
-                      project={group.id}
-                      color={projectGroupColor(group)}
-                      name={group.mascot ?? null}
-                      className="size-3"
-                    />
-                  ) : (
-                    <Folder className="size-3.5" strokeWidth={1.75} />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1 truncate">
-                  {group?.name ?? "Unassigned"}
-                </span>
-              </button>
-              {group ? (
-                <button
-                  type="button"
-                  data-no-drag
-                  aria-expanded={expanded}
-                  aria-label={
-                    expanded ? `Collapse ${group.name}` : `Expand ${group.name}`
-                  }
-                  title={expanded ? "Collapse" : "Expand"}
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    updateProjectGroup(group.id, (current) => ({
-                      ...current,
-                      collapsed: !current.collapsed,
-                    }));
-                  }}
-                  className="grid size-7 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/8 hover:text-content"
-                >
-                  <ChevronDown
-                    className={`size-3.5 transition-transform ${expanded ? "" : "-rotate-90"}`}
-                    strokeWidth={1.75}
-                  />
-                </button>
-              ) : null}
-            </div>
-            {expanded ? (
-              context.projects.length === 0 ? (
-                <p className="pl-8 text-[11px] leading-6 text-content/35">
-                  Empty. Right-click a project → Move to group
-                </p>
-              ) : (
-                <div className="flex flex-col gap-px">
-                  {context.projects.map((path) => (
-                    <PickerProjectRow
-                      key={path}
-                      path={path}
-                      current={sameProjectPath(path, cwd)}
-                      busy={isBusy(path)}
-                      onSelect={onSelectProject}
-                      onContextMenu={onProjectContextMenu}
-                    />
-                  ))}
-                </div>
-              )
-            ) : null}
-          </section>
-        );
-      })}
+      {ordered.map((context) => (
+        <ContextPickerSection
+          key={context.id || "unassigned"}
+          context={context}
+          active={context.id === activeId}
+          cwd={cwd}
+          isBusy={isBusy}
+          onActivate={onActivate}
+          onSelectProject={onSelectProject}
+          onProjectContextMenu={onProjectContextMenu}
+          onGroupContextMenu={onGroupContextMenu}
+          groupSortable={groupSortable}
+          registerSectionRef={registerSectionRef}
+          hitTest={hitTest}
+          dropTargetId={dropTargetId}
+          onDropTargetChange={setDropTargetId}
+          onMoveProjectToSection={moveProjectToSection}
+        />
+      ))}
     </div>
+  );
+}
+
+function ContextPickerSection({
+  context,
+  active,
+  cwd,
+  isBusy,
+  onActivate,
+  onSelectProject,
+  onProjectContextMenu,
+  onGroupContextMenu,
+  groupSortable,
+  registerSectionRef,
+  hitTest,
+  dropTargetId,
+  onDropTargetChange,
+  onMoveProjectToSection,
+}: {
+  context: ProjectContext;
+  active: boolean;
+  cwd: string;
+  isBusy: (path: string) => boolean;
+  onActivate: (contextId: string) => void;
+  onSelectProject: (path: string) => void;
+  onProjectContextMenu: MenuOpener;
+  onGroupContextMenu: (groupId: string, x: number, y: number) => void;
+  groupSortable: SortableHandle;
+  registerSectionRef: (id: string, el: HTMLElement | null) => void;
+  hitTest: (x: number, y: number, excludeId: string) => string | undefined;
+  dropTargetId: string | null;
+  onDropTargetChange: (id: string | null) => void;
+  onMoveProjectToSection: (path: string, sectionId: string) => void;
+}) {
+  const group = context.group;
+  const expanded = !group || !group.collapsed;
+  const isDropTarget = dropTargetId === context.id;
+  const sortable = useAnimatedReorder<string>(
+    context.projects,
+    (ids) => {
+      const next = reorderRailSubset(
+        loadProjectRailOrder(),
+        ids,
+        new Set(ids),
+      );
+      saveProjectRailOrder(next);
+      notifyProjectPathsChanged();
+    },
+    "y",
+    {
+      onMove: (_path, event) => {
+        const target = hitTest(event.clientX, event.clientY, context.id);
+        onDropTargetChange(target ?? null);
+        return target != null;
+      },
+      onDrop: (path, event) => {
+        const target = hitTest(event.clientX, event.clientY, context.id);
+        if (!target) return false;
+        onMoveProjectToSection(path, target);
+        return true;
+      },
+      onEnd: () => onDropTargetChange(null),
+    },
+  );
+
+  return (
+    <section
+      aria-label={group?.name ?? "Unassigned"}
+      ref={(el) => {
+        registerSectionRef(context.id, el);
+        if (group) groupSortable.setItemRef(group.id, el);
+      }}
+      className={`rounded-lg transition-colors ${group ? "reorder-item" : ""} ${
+        isDropTarget ? "bg-content/8 ring-1 ring-inset ring-content/20" : ""
+      }`}
+    >
+      <div
+        className="flex h-7 items-stretch"
+        onPointerDown={
+          group
+            ? (event) => groupSortable.onItemPointerDown(group.id, event)
+            : undefined
+        }
+      >
+        <button
+          type="button"
+          title={
+            context.projects.length
+              ? `Switch to ${group?.name ?? "Unassigned"}`
+              : "No projects in this group yet"
+          }
+          onClick={() => {
+            if (group && groupSortable.consumeClick()) return;
+            onActivate(context.id);
+          }}
+          onContextMenu={(event) => {
+            if (!group) return;
+            event.preventDefault();
+            onGroupContextMenu(group.id, event.clientX, event.clientY);
+          }}
+          className={`flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-[12px] font-semibold hover:bg-content/6 ${
+            active ? "text-content" : "text-content/50"
+          }`}
+        >
+          <span className="grid size-4 shrink-0 place-items-center">
+            {group ? (
+              <ProjectMascot
+                project={group.id}
+                color={projectGroupColor(group)}
+                name={group.mascot ?? null}
+                className="size-3"
+              />
+            ) : (
+              <Folder className="size-3.5" strokeWidth={1.75} />
+            )}
+          </span>
+          <span className="min-w-0 flex-1 truncate">
+            {group?.name ?? "Unassigned"}
+          </span>
+        </button>
+        {group ? (
+          <button
+            type="button"
+            data-no-drag
+            aria-expanded={expanded}
+            aria-label={
+              expanded ? `Collapse ${group.name}` : `Expand ${group.name}`
+            }
+            title={expanded ? "Collapse" : "Expand"}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              updateProjectGroup(group.id, (current) => ({
+                ...current,
+                collapsed: !current.collapsed,
+              }));
+            }}
+            className="grid size-7 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/8 hover:text-content"
+          >
+            <ChevronDown
+              className={`size-3.5 transition-transform ${expanded ? "" : "-rotate-90"}`}
+              strokeWidth={1.75}
+            />
+          </button>
+        ) : null}
+      </div>
+      {expanded ? (
+        context.projects.length === 0 ? (
+          <p className="pl-8 text-[11px] leading-6 text-content/35">
+            Empty. Right-click a project → Move to group
+          </p>
+        ) : (
+          <div className="flex flex-col gap-px p-0.5">
+            {context.projects.map((path) => (
+              <PickerProjectRow
+                key={path}
+                path={path}
+                current={sameProjectPath(path, cwd)}
+                busy={isBusy(path)}
+                sortable={sortable}
+                onSelect={onSelectProject}
+                onContextMenu={onProjectContextMenu}
+              />
+            ))}
+          </div>
+        )
+      ) : null}
+    </section>
   );
 }
 
@@ -325,12 +460,14 @@ function PickerProjectRow({
   path,
   current,
   busy,
+  sortable,
   onSelect,
   onContextMenu,
 }: {
   path: string;
   current: boolean;
   busy: boolean;
+  sortable: SortableHandle;
   onSelect: (path: string) => void;
   onContextMenu: MenuOpener;
 }) {
@@ -340,13 +477,21 @@ function PickerProjectRow({
       type="button"
       title={path}
       aria-current={current || undefined}
-      onClick={() => onSelect(path)}
+      ref={(el) => sortable.setItemRef(path, el)}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        sortable.onItemPointerDown(path, event);
+      }}
+      onClick={() => {
+        if (sortable.consumeClick()) return;
+        onSelect(path);
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();
         onContextMenu(path, event.clientX, event.clientY, event.currentTarget);
       }}
-      className={`flex h-7 min-w-0 items-center gap-2 rounded-md pl-8 pr-2 text-left text-[13px] ${
+      className={`reorder-item flex h-7 min-w-0 touch-none items-center gap-2 rounded-md pl-8 pr-2 text-left text-[13px] ${
         current
           ? "bg-content/8 text-content"
           : "text-content/70 hover:bg-content/5 hover:text-content"

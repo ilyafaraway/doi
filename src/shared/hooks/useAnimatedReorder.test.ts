@@ -457,4 +457,40 @@ describe("workspace tab gestures", () => {
     expect(tabs.every((tab) => tab.style.transform === "")).toBe(true);
     expect(reorder.consumeClick()).toBe(true);
   });
+
+  it("still hands a single-item list's drag to an external target", () => {
+    const externalDrop: ReorderExternalDrop<string> = {
+      onMove: vi.fn((_id, event) => event.clientY > 100),
+      onDrop: vi.fn((_id, event) => event.clientY > 100),
+      onEnd: vi.fn(),
+    };
+    const { press, reorder, onReorder } = setup(false, "x", externalDrop, [
+      { top: 0, height: 32 },
+    ]);
+    press();
+    pointer("pointermove", 180);
+    pointer("pointerup", 180);
+    vi.runAllTimers();
+
+    expect(externalDrop.onMove).toHaveBeenCalled();
+    expect(externalDrop.onDrop).toHaveBeenCalledExactlyOnceWith(
+      "sessions",
+      expect.objectContaining({ clientX: 180, clientY: 180 }),
+    );
+    expect(externalDrop.onEnd).toHaveBeenCalledWith("sessions");
+    expect(onReorder).not.toHaveBeenCalled();
+    expect(reorder.consumeClick()).toBe(true);
+  });
+
+  it("does nothing for a single-item list without an external target", () => {
+    const { press, reorder } = setup(false, "x", undefined, [
+      { top: 0, height: 32 },
+    ]);
+    press();
+    pointer("pointermove", 180);
+    pointer("pointerup", 180);
+    vi.runAllTimers();
+
+    expect(reorder.consumeClick()).toBe(false);
+  });
 });

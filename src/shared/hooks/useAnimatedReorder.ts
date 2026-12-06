@@ -60,7 +60,14 @@ export function useAnimatedReorder<T extends string>(
       suppressClickUntil.current = 0;
       const items = latest.current.ids;
       const from = items.indexOf(id);
-      if (items.length < 2 || from < 0) return;
+      // A single-item list has nothing to reorder, but an external drop
+      // target (e.g. another list to move the item into) still applies.
+      if (
+        (items.length < 2 && !latest.current.externalDrop) ||
+        from < 0
+      ) {
+        return;
+      }
       const elements = items.map((item) => nodes.current.get(item));
       if (elements.some((element) => !element)) return;
       const tabs = elements as HTMLElement[];
@@ -88,7 +95,9 @@ export function useAnimatedReorder<T extends string>(
             };
       });
       const gap =
-        rects[1].start - rects[0].end - margins[0].after - margins[1].before;
+        items.length > 1
+          ? rects[1].start - rects[0].end - margins[0].after - margins[1].before
+          : 0;
       const origin = rects[0].start - margins[0].before;
       /** Start position of each item when the dragged item is moved to index `to`. */
       const layout = (to: number) => {
