@@ -370,6 +370,7 @@ import {
   runHarnessTextPrompt,
   sendHarnessTurn,
   steerHarnessTurn,
+  TurnNotReadyError,
   startHarnessBridge,
   stopHarnessSession,
   configureHarnessIdlePark,
@@ -7656,6 +7657,10 @@ function Workspace({
         });
         sessionsRef.current = nextSessions;
         setSessions(nextSessions);
+        const steeredBlocks = nextSessions.find(
+          (s) => s.id === sessionId,
+        )?.blocks;
+        const steeredBlockId = steeredBlocks?.[steeredBlocks.length - 1]?.id;
         void (async () => {
           try {
             const prepared = await prepareAttachments(attachments);
@@ -7677,6 +7682,25 @@ function Workspace({
               attachments: prepared,
             });
           } catch (error: unknown) {
+            if (error instanceof TurnNotReadyError) {
+              // The turn actually finished right before this follow-up
+              // arrived. Undo the optimistic steer and resend as a fresh
+              // turn instead of silently dropping the message.
+              const dropSteeredBlock = (s: Session): Session =>
+                s.id === sessionId
+                  ? {
+                      ...s,
+                      busy: false,
+                      blocks: s.blocks.filter(
+                        (block) => block.id !== steeredBlockId,
+                      ),
+                    }
+                  : s;
+              sessionsRef.current = sessionsRef.current.map(dropSteeredBlock);
+              setSessions((prev) => prev.map(dropSteeredBlock));
+              submitSessionRef.current(sessionId, text, attachments, options);
+              return;
+            }
             const message =
               error instanceof Error
                 ? error.message
@@ -14163,6 +14187,7 @@ function Workspace({
       onOpenFilesSearch={onFindInProject}
       searchFocusToken={searchFocusToken}
       sessions={sidebarHistory}
+      allHistory={history}
       busySessionIds={busySessionIds}
       approvalSessionIds={approvalSessionIds}
       activeSessionId={activeSessionId}
