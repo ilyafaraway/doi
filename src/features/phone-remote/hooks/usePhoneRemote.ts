@@ -85,12 +85,17 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+// doi fork: отключено по просьбе владельца вместе с «Mobile» —
+// обе функции про телефон временно убраны из интерфейса.
+// Чтобы включить обратно — верни true.
+const PHONE_REMOTE_ENABLED = false;
 export function usePhoneRemote(options: Options) {
   const current = useRef(options);
   current.current = options;
   const state = useRef<PhoneState | null>(null);
 
   useEffect(() => {
+    if (!PHONE_REMOTE_ENABLED) return;
     let disposed = false;
     const listening = listen<Request>(
       "monocode-phone-remote-request",

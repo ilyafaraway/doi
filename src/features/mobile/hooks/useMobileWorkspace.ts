@@ -59,6 +59,10 @@ type Options = {
     commandId: string,
   ) => Promise<unknown>;
 };
+// doi fork: отключено по просьбе владельца (лишний QR-пэйринг с телефоном
+// и из-за него постоянный запрос пароля от Keychain при каждом запуске).
+// Чтобы включить обратно — верни true.
+const MOBILE_PAIRING_ENABLED = false;
 export function useMobileWorkspace(options: Options) {
   const current = useRef(options);
   current.current = options;
@@ -68,8 +72,11 @@ export function useMobileWorkspace(options: Options) {
     () => undefined,
   );
   // Every session change, a streamed token included, may be news for a phone.
-  useEffect(() => wake.current?.(), [options.sessions]);
   useEffect(() => {
+    if (MOBILE_PAIRING_ENABLED) wake.current?.();
+  }, [options.sessions]);
+  useEffect(() => {
+    if (!MOBILE_PAIRING_ENABLED) return;
     let disposed = false;
     const watches = new Map<
       string,

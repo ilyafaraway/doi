@@ -47,6 +47,7 @@
 | Аккаунты на каждую папку | `src/features/providers/model/providerAccounts.ts`, `src-tauri/src/provider_router.rs` | Свой Claude/Codex на папку. Роутер по API, ключи в macOS Keychain. |
 | Только локально | `src/shared/localOnly.ts`, `src-tauri/src/local_only.rs`, `crates/monocode-core/src/local_only.rs` | Приложение не ходит к серверам автора. |
 | Телефон через Tailscale | `src-tauri/src/phone_remote.rs`, `docs/phone-remote.md` | Страница в браузере телефона. Без Expo и без сервера автора. |
+| Mobile-пэйринг и Phone via Tailscale спрятаны и выключены (2026-12-06) | `src-tauri/src/lib.rs`, `src/features/mobile/hooks/useMobileWorkspace.ts`, `src/features/phone-remote/hooks/usePhoneRemote.ts`, `src/features/settings/ui/SettingsView.tsx`, `src/features/settings/model/settings.ts` | По просьбе владельца: обе функции про телефон не видны и не работают (код не удалён, легко включить обратно). |
 | Синхронизация с автором | `.github/workflows/sync-upstream.yml`, `scripts/sync-upstream.sh` | Раз в неделю на GitHub, не на Mac. Сейчас выключена вместе с Actions. |
 | Имя и иконка doi | `src-tauri/tauri.conf.json`, `src-tauri/Info.plist`, `src-tauri/icons/` | Своё название и иконка в Dock. Каталог `Assets.car` автора отключён. |
 | Облачная сборка | `.github/workflows/doi-build.yml`, `scripts/doi-cloud-build.sh` | Собирает doi.app на Маке GitHub по кнопке «Газ». Остальные workflow выключены поштучно. |

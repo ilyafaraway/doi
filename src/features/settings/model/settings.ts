@@ -175,18 +175,22 @@ export type SettingsEntry = {
 };
 
 export const SETTINGS_INDEX: SettingsEntry[] = [
-  {
-    id: "mobile-access",
-    section: "connections",
-    label: "Your phones",
-    keywords: "mobile phone iphone qr pair code router device",
-  },
-  {
-    id: "phone-remote",
-    section: "connections",
-    label: "Phone browser",
-    keywords: "tailscale remote phone browser password awake laptop private",
-  },
+  // doi fork: обе записи про телефон спрятаны вместе с панелями в
+  // SettingsView.tsx (PHONE_SETTINGS_ENABLED) — иначе поиск в настройках
+  // находил бы строки, которых нет на экране. Чтобы включить обратно —
+  // верни PHONE_SETTINGS_ENABLED в true и раскомментируй эти записи.
+  // {
+  //   id: "mobile-access",
+  //   section: "connections",
+  //   label: "Your phones",
+  //   keywords: "mobile phone iphone qr pair code router device",
+  // },
+  // {
+  //   id: "phone-remote",
+  //   section: "connections",
+  //   label: "Phone browser",
+  //   keywords: "tailscale remote phone browser password awake laptop private",
+  // },
   {
     id: "remote-machines",
     section: "connections",

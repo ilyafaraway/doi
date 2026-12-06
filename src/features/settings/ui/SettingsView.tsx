@@ -12,8 +12,12 @@ import { localOnly } from "../../../shared/localOnly";
 import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConnectionsSettings } from "../../connections/ui/ConnectionsSettings";
-import { MobileSettings } from "../../mobile/ui/MobileSettings";
-import { PhoneRemoteSettings } from "../../phone-remote/ui/PhoneRemoteSettings";
+// doi fork: обе функции про телефон (Mobile-пэйринг и Phone via Tailscale)
+// спрятаны по просьбе владельца — см. PHONE_SETTINGS_ENABLED ниже.
+// Чтобы включить обратно — верни true и раскомментируй импорты.
+// import { MobileSettings } from "../../mobile/ui/MobileSettings";
+// import { PhoneRemoteSettings } from "../../phone-remote/ui/PhoneRemoteSettings";
+const PHONE_SETTINGS_ENABLED = false;
 import { ask } from "@tauri-apps/plugin-dialog";
 import {
   ArrowDownCircle,
@@ -661,8 +665,12 @@ export function SettingsView({
               {section === "connections" ? (
                 <div className="flex flex-col gap-10">
                   <ConnectionsSettings />
-                  <MobileSettings />
-                  <PhoneRemoteSettings />
+                  {PHONE_SETTINGS_ENABLED ? (
+                    <>
+                      {/* <MobileSettings /> */}
+                      {/* <PhoneRemoteSettings /> */}
+                    </>
+                  ) : null}
                 </div>
               ) : null}
               {section === "appearance" ? (

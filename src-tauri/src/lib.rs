@@ -297,8 +297,15 @@ pub fn run() {
             harness::reap_orphaned_harness_processes();
             session_store::init(app.handle())?;
             control::init(app.handle())?;
-            mobile_access::init(app.handle())?;
-            phone_remote::init(app.handle())?;
+            // doi fork: обе функции про телефон отключены по просьбе владельца —
+            // QR-пэйринг с мобильным приложением (mobile_access) и просмотр
+            // через Tailscale (phone_remote). Причина: mobile_access читал
+            // Keychain при каждом запуске и вызывал всплывающий запрос пароля.
+            // Код оставлен нетронутым, команды остаются зарегистрированы ниже,
+            // просто не стартуют. Чтобы включить обратно — раскомментируй эти
+            // две строки.
+            // mobile_access::init(app.handle())?;
+            // phone_remote::init(app.handle())?;
             reminders::init(app.handle());
             integration_secrets::migrate_on_startup(app.handle()); // doi fork
             checkpoint::init(app.handle())?;
