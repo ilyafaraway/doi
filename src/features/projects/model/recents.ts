@@ -5,8 +5,8 @@ const KEY = "monocode.recentProjects";
 const RAIL_ORDER_KEY = "monocode.projectRailOrder";
 const RAIL_PINNED_KEY = "monocode.projectRailPinned";
 const ARCHIVED_KEY = "monocode.archivedProjects";
-const ARCHIVED_CHANGED = "monocode:archived-projects-changed";
-const PROJECT_PATHS_CHANGED = "monocode:project-paths-changed";
+const ARCHIVED_CHANGED = "doi:archived-projects-changed";
+const PROJECT_PATHS_CHANGED = "doi:project-paths-changed";
 const MAX = 20;
 
 export type RecentProject = {

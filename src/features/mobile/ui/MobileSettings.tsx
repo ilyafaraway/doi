@@ -155,7 +155,7 @@ export function MobileSettings() {
             </span>
           </div>
           <p className="mt-1 text-[12px] leading-relaxed text-content/45">
-            Check on projects and conversations from the MonoCode mobile
+            Check on projects and conversations from the doi mobile
             app. Your phone connects straight to this desktop.
           </p>
           {!localOnly() && (

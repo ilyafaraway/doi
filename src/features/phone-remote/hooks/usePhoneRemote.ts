@@ -98,7 +98,7 @@ export function usePhoneRemote(options: Options) {
     if (!PHONE_REMOTE_ENABLED) return;
     let disposed = false;
     const listening = listen<Request>(
-      "monocode-phone-remote-request",
+      "doi-phone-remote-request",
       ({ payload }) => {
         void (async () => {
           const reply = async (response: {

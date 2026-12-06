@@ -515,10 +515,10 @@ fn build(
 
     #[cfg(target_os = "macos")]
     {
-        let quit = MenuItemBuilder::with_id("quit", "Quit MonoCode")
+        let quit = MenuItemBuilder::with_id("quit", "Quit doi")
             .accelerator("CmdOrCtrl+Q")
             .build(app)?;
-        let app_menu = SubmenuBuilder::new(app, "MonoCode")
+        let app_menu = SubmenuBuilder::new(app, "doi")
             .about(Some(AboutMetadata::default()))
             .separator()
             .item(&open_settings)
@@ -540,7 +540,7 @@ fn build(
             // Help only opened the author's site and issue tracker.
             return Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window_menu]);
         }
-        let website = MenuItemBuilder::with_id("help_website", "MonoCode Website").build(app)?;
+        let website = MenuItemBuilder::with_id("help_website", "doi Website").build(app)?;
         let github = MenuItemBuilder::with_id("help_github", "View on GitHub").build(app)?;
         let report_bug = MenuItemBuilder::with_id("help_report_bug", "Report a Bug…").build(app)?;
         let request_feature =

@@ -55,7 +55,7 @@ export type Mono = {
 };
 
 const ROSTER_KEY = "monocode:mono-roster";
-const MONOS_CHANGED = "monocode:monos-changed";
+const MONOS_CHANGED = "doi:monos-changed";
 export const HANDED_KEY = "monocode:mono-handed";
 
 /** Storage from when each project had one Mono, keyed by project. */

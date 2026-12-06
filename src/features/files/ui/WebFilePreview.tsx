@@ -80,7 +80,7 @@ export function HtmlFilePreview({
       if (!frame || event.source !== frame.contentWindow) return;
       const data = event.data as { type?: unknown; url?: unknown } | null;
       if (
-        data?.type === "monocode:open-link" &&
+        data?.type === "doi:open-link" &&
         typeof data.url === "string" &&
         /^https?:\/\//i.test(data.url) &&
         document.activeElement === frame

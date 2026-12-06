@@ -103,12 +103,12 @@ export function useStreamPresentation(
           if (!showing.current || document.hidden) return;
           const presented = performance.now();
           if (
-            performance.getEntriesByName("monocode:stream-visible").length >=
+            performance.getEntriesByName("doi:stream-visible").length >=
             300
           )
-            performance.clearMeasures("monocode:stream-visible");
+            performance.clearMeasures("doi:stream-visible");
           for (const sample of shown)
-            performance.measure("monocode:stream-visible", {
+            performance.measure("doi:stream-visible", {
               start: sample.received,
               end: presented,
               detail: {

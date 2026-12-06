@@ -113,7 +113,7 @@ export async function runUpdateFlow(
     onProgress?.(idle);
     if (manual) {
       await message(packageManagerHint(managed), {
-        title: "MonoCode",
+        title: "doi",
       });
     }
     return idle;
@@ -126,7 +126,7 @@ export async function runUpdateFlow(
       const current: UpdaterSnapshot = { phase: "current", currentVersion };
       onProgress?.(current);
       if (manual) {
-        await message("You're on the latest version.", { title: "MonoCode" });
+        await message("You're on the latest version.", { title: "doi" });
       }
       return current;
     }
@@ -145,7 +145,7 @@ export async function runUpdateFlow(
     const notes = update.body?.trim();
     const detail = notes ? `\n\n${notes}` : "";
     const yes = await ask(
-      `MonoCode ${update.version} is available (you have ${currentVersion}).${detail}\n\nInstall now?`,
+      `doi ${update.version} is available (you have ${currentVersion}).${detail}\n\nInstall now?`,
       { title: "Update available", kind: "info" },
     );
     if (!yes) return available;
@@ -159,7 +159,7 @@ export async function runUpdateFlow(
       if (manual) {
         await message(
           `Automatic updates aren't configured for this build.\n\nDownload releases at ${RELEASES_URL}`,
-          { title: "MonoCode" },
+          { title: "doi" },
         );
       }
       return idle;
@@ -173,7 +173,7 @@ export async function runUpdateFlow(
       if (manual) {
         await message(
           `Automatic updates aren't available for this install yet.\n\nDownload releases at ${RELEASES_URL}`,
-          { title: "MonoCode" },
+          { title: "doi" },
         );
       }
       return idle;
@@ -184,7 +184,7 @@ export async function runUpdateFlow(
     onProgress?.(failed);
     if (manual) {
       await message(`Couldn't check for updates.\n\n${error}`, {
-        title: "MonoCode",
+        title: "doi",
       });
     }
     return failed;
@@ -251,7 +251,7 @@ export async function installPendingUpdate(
       error,
     };
     onProgress?.(failed);
-    await message(`Couldn't install the update.\n\n${error}`, { title: "MonoCode" });
+    await message(`Couldn't install the update.\n\n${error}`, { title: "doi" });
     return failed;
   }
 }

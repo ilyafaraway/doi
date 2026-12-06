@@ -646,15 +646,15 @@ fn capture_workspace(root: &Path, reference: &str) -> Result<String, String> {
         return Err("Workspace checkpoints are unavailable for sparse checkouts".into());
     }
     let index = PrivateIndex(
-        std::env::temp_dir().join(format!("monocode-checkpoint-{}", uuid::Uuid::new_v4())),
+        std::env::temp_dir().join(format!("doi-checkpoint-{}", uuid::Uuid::new_v4())),
     );
     let run = |args: &[&str]| {
         checked_output(
             git_command(root, args)
                 .env("GIT_INDEX_FILE", &index.0)
-                .env("GIT_AUTHOR_NAME", "MonoCode")
+                .env("GIT_AUTHOR_NAME", "doi")
                 .env("GIT_AUTHOR_EMAIL", "checkpoint@monocode.local")
-                .env("GIT_COMMITTER_NAME", "MonoCode")
+                .env("GIT_COMMITTER_NAME", "doi")
                 .env("GIT_COMMITTER_EMAIL", "checkpoint@monocode.local"),
         )
     };
@@ -678,7 +678,7 @@ fn capture_workspace(root: &Path, reference: &str) -> Result<String, String> {
             "commit-tree",
             tree.trim(),
             "-m",
-            "MonoCode workspace checkpoint",
+            "doi workspace checkpoint",
         ],
     ]
     .concat())?)

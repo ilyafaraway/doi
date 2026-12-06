@@ -281,7 +281,7 @@ fn menu(
     let mut builder = MenuBuilder::new(app).item(&header).separator();
     if monos.is_empty() {
         let empty =
-            MenuItemBuilder::with_id("mono-chat-empty", "Create a Mono in MonoCode to chat here")
+            MenuItemBuilder::with_id("mono-chat-empty", "Create a Mono in doi to chat here")
                 .enabled(false)
                 .build(app)?;
         builder = builder.item(&empty);
@@ -291,7 +291,7 @@ fn menu(
             if let Some(icon) = menu_bar::icon_for(&mono.id, mascots) {
                 item = item.icon(icon);
             } else {
-                eprintln!("monocode: missing menu portrait for Mono {}", mono.id);
+                eprintln!("doi: missing menu portrait for Mono {}", mono.id);
             }
             let item = item.build(app)?;
             builder = builder.item(&item);
@@ -478,7 +478,7 @@ pub fn open(app: &AppHandle, mono_id: String) -> Result<(), String> {
     let handle = app.clone();
     app.run_on_main_thread(move || {
         if let Err(error) = select(&handle, &mono_id) {
-            eprintln!("monocode: open floating Mono: {error}");
+            eprintln!("doi: open floating Mono: {error}");
             handle
                 .state::<MonoChatState>()
                 .0
@@ -569,7 +569,7 @@ pub fn mono_chat_switch(
             None => select(&handle, &to),
         };
         if let Err(error) = result {
-            eprintln!("monocode: switch floating Mono: {error}");
+            eprintln!("doi: switch floating Mono: {error}");
             handle
                 .state::<MonoChatState>()
                 .0
@@ -703,7 +703,7 @@ pub async fn mono_chat_ready(app: AppHandle, window: WebviewWindow) -> Result<()
                 .ready
                 .insert(window.label().to_owned());
         } else if let Err(error) = &result {
-            eprintln!("monocode: {error}");
+            eprintln!("doi: {error}");
         }
         let _ = tx.try_send(result);
     })

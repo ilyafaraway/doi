@@ -14,7 +14,7 @@ import {
 const KEY = "monocode:project-chat-backgrounds";
 
 export const PROJECT_CHAT_BACKGROUND_CHANGED =
-  "monocode:project-chat-background-changed";
+  "doi:project-chat-background-changed";
 
 export type ProjectChatBackground = {
   path: string;

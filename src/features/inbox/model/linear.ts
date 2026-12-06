@@ -64,7 +64,7 @@ export type LinearStatus = {
 };
 
 const TEAM_IDS_KEY = "monocode.linearHiddenTeams";
-export const LINEAR_CHANGE_EVENT = "monocode:linear-change";
+export const LINEAR_CHANGE_EVENT = "doi:linear-change";
 
 const detailsById = new Map<string, LinearIssueDetails>();
 const threadById = new Map<string, LinearIssueThread>();

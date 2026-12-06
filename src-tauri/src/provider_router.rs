@@ -270,7 +270,7 @@ mod tests {
     impl TempDir {
         fn new() -> Self {
             let path =
-                std::env::temp_dir().join(format!("monocode-router-{}", uuid::Uuid::new_v4()));
+                std::env::temp_dir().join(format!("doi-router-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&path).unwrap();
             Self(path)
         }

@@ -2,7 +2,7 @@
 //!
 //! [`enabled`] is true in this fork. It turns off the author update feed,
 //! GitHub-star checks, npm CLI version checks, Devin's API, link previews,
-//! and downloads of MonoCode Host from the author's GitHub releases.
+//! and downloads of doi Host from the author's GitHub releases.
 //! Official local agent CLIs, git, Linear, Jira, GitLab, and MCP stay.
 //! The phone server stays; Expo push lives in the native app and is gated
 //! there. Return false from [`enabled`] to restore the upstream behavior.

@@ -425,7 +425,7 @@ fn start_ssh_job(
                 if upgrade {
                     remote_ssh::refuse_author_host_package()?;
                     let platform = remote_ssh::detect_platform(&target, &job, &askpass)?;
-                    job.message("Updating MonoCode Host on the machine…");
+                    job.message("Updating doi Host on the machine…");
                     let output = remote_ssh::run_script(
                         &target,
                         platform,
@@ -449,7 +449,7 @@ fn start_ssh_job(
             } else {
                 remote_ssh::refuse_author_host_package()?;
                 let platform = remote_ssh::detect_platform(&target, &job, &askpass)?;
-                job.message("Installing or starting MonoCode Host…");
+                job.message("Installing or starting doi Host…");
                 let output = remote_ssh::run_script(
                     &target,
                     platform,
@@ -532,7 +532,7 @@ fn start_ssh_job(
                     || !supports("files.create")
                     || !supports("files.searchContent")
                 {
-                    return Err("The installed host package still lacks Explorer and Changes. Install a newer MonoCode release with updated host packages.".into());
+                    return Err("The installed host package still lacks Explorer and Changes. Install a newer doi release with updated host packages.".into());
                 }
             }
             if machine.name.trim().is_empty() {

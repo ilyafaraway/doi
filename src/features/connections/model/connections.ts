@@ -13,15 +13,15 @@ import {
 import { remoteProjectFor } from "./remoteProjects";
 import { withRemoteAttachmentPreviews } from "./remoteAttachmentPreviews";
 
-const CHANGE = "monocode:remote-machines";
-export const REMOTE_HISTORY_CHANGE = "monocode:remote-history";
-export const REMOTE_HISTORY_UPDATED = "monocode:remote-history-updated";
+const CHANGE = "doi:remote-machines";
+export const REMOTE_HISTORY_CHANGE = "doi:remote-history";
+export const REMOTE_HISTORY_UPDATED = "doi:remote-history-updated";
 export const refreshRemoteProjectSessions = () =>
   window.dispatchEvent(new Event(REMOTE_HISTORY_CHANGE));
 let cachedMachines: RemoteMachine[] = [];
 let machinesLoaded = false;
-export const OPEN_CONNECTIONS_EVENT = "monocode:open-connections";
-export const OPEN_REMOTE_PROJECT_EVENT = "monocode:open-remote-project";
+export const OPEN_CONNECTIONS_EVENT = "doi:open-connections";
+export const OPEN_REMOTE_PROJECT_EVENT = "doi:open-remote-project";
 export const refreshRemoteMachines = () =>
   window.dispatchEvent(new Event(CHANGE));
 const TAB_KEY = "monocode.remote-tabs.v2";
@@ -289,7 +289,7 @@ export function useRemoteMachines(enabled = true): {
   return state;
 }
 
-const STATUS = "monocode:remote-machine-status";
+const STATUS = "doi:remote-machine-status";
 const machineOnline = new Map<string, boolean>();
 const statusWatchers = new Map<
   string,

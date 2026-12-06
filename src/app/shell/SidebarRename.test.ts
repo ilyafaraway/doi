@@ -177,7 +177,7 @@ describe("inset session previews", () => {
       title: "Review hover previews",
       harness: "claude",
       model: "claude:sonnet-4.6",
-      repo: "monocode",
+      repo: "doi",
       branch: "feature/session-preview",
       worktreeCwd: "/workspace/worktrees/session-preview",
       additions: 42,
@@ -808,27 +808,27 @@ describe("sidebar session IDs", () => {
     await act(async () => copyHarnessId.click());
     expect(copyText).toHaveBeenNthCalledWith(1, "harness-session-2");
 
-    const monocodeMenu = openCopyIdMenu("session-2");
-    const copyMonoCodeId = Array.from(
-      monocodeMenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ).find((item) => item.textContent === "MonoCode session ID")!;
-    expect(copyMonoCodeId.disabled).toBe(false);
-    await act(async () => copyMonoCodeId.click());
+    const doiMenu = openCopyIdMenu("session-2");
+    const copyDoiId = Array.from(
+      doiMenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ).find((item) => item.textContent === "doi session ID")!;
+    expect(copyDoiId.disabled).toBe(false);
+    await act(async () => copyDoiId.click());
     expect(copyText).toHaveBeenNthCalledWith(2, "session-2");
   });
 
-  it("keeps the MonoCode ID available before the harness supplies an ID", async () => {
+  it("keeps the doi ID available before the harness supplies an ID", async () => {
     act(() => render());
     const copyMenu = openCopyIdMenu("session-1");
     const copyHarnessId = Array.from(
       copyMenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
     ).find((item) => item.textContent === "Harness session ID")!;
-    const copyMonoCodeId = Array.from(
+    const copyDoiId = Array.from(
       copyMenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ).find((item) => item.textContent === "MonoCode session ID")!;
+    ).find((item) => item.textContent === "doi session ID")!;
     expect(copyHarnessId.disabled).toBe(true);
-    expect(copyMonoCodeId.disabled).toBe(false);
-    await act(async () => copyMonoCodeId.click());
+    expect(copyDoiId.disabled).toBe(false);
+    await act(async () => copyDoiId.click());
     expect(copyText).toHaveBeenCalledExactlyOnceWith("session-1");
   });
 });

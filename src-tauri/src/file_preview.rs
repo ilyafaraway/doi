@@ -29,7 +29,7 @@ const PAGE_CSP: &str = "sandbox allow-scripts allow-modals; default-src 'none'; 
     form-action 'none'; base-uri 'self' monofile: http://monofile.localhost";
 
 /// Sends web links to the default browser instead of the preview frame.
-const PAGE_BOOTSTRAP: &str = r#"<script>(function(){document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a[href]"):null,u;if(!a||parent===window)return;try{u=new URL(a.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();if(e.isTrusted)parent.postMessage({type:"monocode:open-link",url:u.href},"*");},true);})();</script>"#;
+const PAGE_BOOTSTRAP: &str = r#"<script>(function(){document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a[href]"):null,u;if(!a||parent===window)return;try{u=new URL(a.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();if(e.isTrusted)parent.postMessage({type:"doi:open-link",url:u.href},"*");},true);})();</script>"#;
 
 /// Lets the next preview load files from `root` and everything below it.
 #[tauri::command(async)]

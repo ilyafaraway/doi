@@ -55,7 +55,7 @@ describe("updater", () => {
     });
     expect(message).toHaveBeenCalledWith(
       expect.stringContaining("https://github.com/hardbeat920/monocode/releases/latest"),
-      { title: "MonoCode" },
+      { title: "doi" },
     );
   });
 
@@ -92,7 +92,7 @@ describe("updater", () => {
     });
     expect(check).not.toHaveBeenCalled();
     expect(message).toHaveBeenCalledWith(expect.stringContaining(hint), {
-      title: "MonoCode",
+      title: "doi",
     });
   });
 
@@ -128,7 +128,7 @@ describe("updater", () => {
     });
     expect(message).toHaveBeenCalledWith(
       expect.stringContaining("aren't available for this install yet"),
-      { title: "MonoCode" },
+      { title: "doi" },
     );
   });
 });

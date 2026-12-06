@@ -1,7 +1,7 @@
 /**
  * Fork switch for a from-source build that stays on this Mac.
  *
- * `localOnly()` is true in this fork. It turns off MonoCode's own update
+ * `localOnly()` is true in this fork. It turns off doi's own update
  * feed, the GitHub star prompt, npm checks for newer CLIs, Devin, link
  * previews, and Expo push. Official local agent CLIs, git, Linear, Jira,
  * GitLab, and MCP stay. The phone protocol stays too; only the Expo hop is

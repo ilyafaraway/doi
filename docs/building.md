@@ -94,7 +94,7 @@ no hot reload or automatic rebuild on save. Ctrl+C stops the runner and app.
 The build command does not launch the app. On macOS, open the result with:
 
 ```sh
-open "crates/monocode-gpui/target/release/Monocode Native.app"
+open "crates/doi-gpui/target/release/Monocode Native.app"
 ```
 
 The release app reads and writes your installed MonoCode data. It is locally

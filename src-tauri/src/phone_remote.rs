@@ -684,7 +684,7 @@ fn login_page(failed: bool) -> String {
     };
     format!(
         r#"<!DOCTYPE html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MonoCode</title>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>doi</title>
 <style>
 body {{ margin: 0; font: 16px/1.4 -apple-system, sans-serif; background: #141414; color: #f3f3f3; }}
 main {{ max-width: 24rem; margin: 0 auto; padding: 2rem 1rem; }}
@@ -693,7 +693,7 @@ input {{ border: 1px solid #333; background: #1c1c1c; color: inherit; }}
 button {{ border: 0; background: #2f6fed; color: white; }}
 .error {{ color: #ffb4b4; }}
 </style></head><body><main>
-<h1>MonoCode</h1>
+<h1>doi</h1>
 <p>Введите пароль с компьютера.</p>
 {message}
 <form method="post" action="/login">
@@ -753,7 +753,7 @@ fn ask_desktop(bridge: &PhoneRemote, action: &str, body: &Value) -> Result<Value
         if inner.pending.len() >= 8 {
             return Err("Слишком много запросов. Подождите.".into());
         }
-        let app = inner.app.clone().ok_or("Окно MonoCode недоступно")?;
+        let app = inner.app.clone().ok_or("Окно doi недоступно")?;
         let payload = json!({
             "id": id,
             "action": action,
@@ -772,15 +772,15 @@ fn ask_desktop(bridge: &PhoneRemote, action: &str, body: &Value) -> Result<Value
         lock(&bridge.inner).pending.remove(&id);
     })?;
     if app
-        .emit_to(&label, "monocode-phone-remote-request", &payload)
+        .emit_to(&label, "doi-phone-remote-request", &payload)
         .is_err()
     {
         lock(&bridge.inner).pending.remove(&id);
-        return Err("Окно MonoCode недоступно".into());
+        return Err("Окно doi недоступно".into());
     }
     let response = receiver.recv_timeout(Duration::from_secs(25));
     lock(&bridge.inner).pending.remove(&id);
-    response.map_err(|_| "Компьютер не ответил. Проверьте, что MonoCode открыт.".to_string())
+    response.map_err(|_| "Компьютер не ответил. Проверьте, что doi открыт.".to_string())
 }
 
 fn target_label(app: &AppHandle) -> Result<String, String> {
@@ -789,7 +789,7 @@ fn target_label(app: &AppHandle) -> Result<String, String> {
         .iter()
         .find(|window| window.is_focused().unwrap_or(false))
         .or_else(|| windows.first())
-        .ok_or("Окно MonoCode закрыто. Откройте программу на компьютере.")?;
+        .ok_or("Окно doi закрыто. Откройте программу на компьютере.")?;
     Ok(window.label().to_string())
 }
 

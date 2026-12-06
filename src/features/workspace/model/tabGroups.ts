@@ -26,13 +26,13 @@ export function tabGroupColor(project: string): string {
 const COLOR_KEY = "monocode:tab-group:colors";
 const CUSTOM_COLOR_KEY = "monocode:tab-group:custom-colors";
 const LABEL_KEY = "monocode:tab-group:labels";
-const LABELS_CHANGED = "monocode:tab-group-labels-changed";
+const LABELS_CHANGED = "doi:tab-group-labels-changed";
 const LOGO_KEY = "monocode:tab-group:logos";
 const MASCOT_KEY = "monocode:tab-group:mascots";
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-export const TAB_GROUP_LOGOS_CHANGED = "monocode:tab-group-logos-changed";
+export const TAB_GROUP_LOGOS_CHANGED = "doi:tab-group-logos-changed";
 
 let logoDisplayRevision = 0;
 

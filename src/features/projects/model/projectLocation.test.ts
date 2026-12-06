@@ -35,22 +35,22 @@ beforeEach(() => {
 describe("project location synchronization", () => {
   it("records an identity and uses it to follow a rename", async () => {
     vi.mocked(resolveProjectLocation)
-      .mockResolvedValueOnce({ path: "/work/monocode", identity: "unix:1:2" })
+      .mockResolvedValueOnce({ path: "/work/doi", identity: "unix:1:2" })
       .mockResolvedValueOnce({
-        path: "/work/monocode-personal",
+        path: "/work/doi-personal",
         identity: "unix:1:2",
       });
 
-    await rememberProjectLocation("/work/monocode");
-    await expect(synchronizeProjectLocation("/work/monocode")).resolves.toEqual(
+    await rememberProjectLocation("/work/doi");
+    await expect(synchronizeProjectLocation("/work/doi")).resolves.toEqual(
       {
-        path: "/work/monocode-personal",
+        path: "/work/doi-personal",
         identity: "unix:1:2",
         moved: true,
       },
     );
     expect(resolveProjectLocation).toHaveBeenLastCalledWith(
-      "/work/monocode",
+      "/work/doi",
       "unix:1:2",
     );
   });

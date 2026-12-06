@@ -7,7 +7,7 @@ import type { HarnessId } from "../../sessions/model/session";
 
 const ACCOUNTS_KEY = "monocode.providerAccounts.v1";
 const SELECTIONS_KEY = "monocode.providerAccountSelections.v1";
-const CHANGE_EVENT = "monocode-provider-accounts-changed";
+const CHANGE_EVENT = "doi-provider-accounts-changed";
 /** doi fork: selection key prefix for a project group's own account pick. */
 const GROUP_SELECTION_PREFIX = "group:";
 

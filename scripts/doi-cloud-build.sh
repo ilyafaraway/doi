@@ -63,6 +63,11 @@ echo "Собрано за ~$MINUTES мин."
 
 if [[ "$INSTALL" == 1 ]]; then
   ditto "$TMP/doi.app" /Applications/doi.app
+  # ditto only adds files; drop executables the new build no longer has
+  # (the binary was called "monocode" before the rename) so the signature stays valid.
+  for old in /Applications/doi.app/Contents/MacOS/*; do
+    [[ -e "$TMP/doi.app/Contents/MacOS/$(basename "$old")" ]] || rm -f "$old"
+  done
   rm -rf "$TMP"
   echo "Готово: /Applications/doi.app обновлён. Перезапусти doi."
 else

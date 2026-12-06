@@ -429,13 +429,13 @@ const resetMetrics = () => {
 };
 const metrics = () => ({
   navigation: performance
-    .getEntriesByName("monocode:tab-switch")
+    .getEntriesByName("doi:tab-switch")
     .map((entry) => ({
       duration: entry.duration,
       detail: (entry as PerformanceMeasure).detail,
     })),
   streaming: performance
-    .getEntriesByName("monocode:stream-visible")
+    .getEntriesByName("doi:stream-visible")
     .map((entry) => ({
       duration: entry.duration,
       detail: (entry as PerformanceMeasure).detail,

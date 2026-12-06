@@ -148,7 +148,7 @@ type SessionIndex = {
 };
 
 const index: SessionIndex = { sessions: new Map() };
-const INDEX_CHANGED = "monocode:mono-card-sessions";
+const INDEX_CHANGED = "doi:mono-card-sessions";
 
 /** The app keeps session cards current by publishing what they point at. */
 export function publishCardSessions(
