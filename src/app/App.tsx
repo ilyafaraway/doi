@@ -611,6 +611,8 @@ import {
   setWindowFocused,
 } from "../features/notifications/model/notifications";
 import { useInputNotifications } from "../features/notifications/hooks/useInputNotifications";
+import { useTelegramBridge, sendMonoReplyToTelegram } from "../features/telegram/hooks/useTelegramBridge";
+import { lastMonoReplyText } from "../features/telegram/model/telegramReply";
 import { archiveFocusedSession } from "../features/sessions/model/archiveShortcut";
 import {
   adjacentItemId,
@@ -8689,6 +8691,10 @@ function Workspace({
             // A habit's hidden run speaks through its Mono's chat instead.
             if (finished && !isHabitRun(sessionId))
               void announceSessionFinished(finished, visible);
+            // doi fork: if a bot is listening for this Mono, it gets the
+            // same reply. A no-op when none is configured.
+            if (finished && isMonoSession(sessionId))
+              sendMonoReplyToTelegram(sessionId, lastMonoReplyText(finished));
           }, 0);
           notifyReviewChanged(sessionId);
           notifyGitChanged();
@@ -9347,6 +9353,16 @@ function Workspace({
     },
     openSession: (sessionId) => ensureOpenSessionRef.current(sessionId),
     actions: phoneRemoteActions,
+  });
+
+  // doi fork: a Mono with a Telegram bot configured gets its messages here.
+  useTelegramBridge({
+    openSession: (sessionId) => ensureOpenSessionRef.current(sessionId),
+    submit: (sessionId, text, requestId) =>
+      !!submitSessionRef.current(sessionId, text, [], {
+        appRequestId: requestId,
+        followsUp: true,
+      }),
   });
 
   const appReceipts = useRef(

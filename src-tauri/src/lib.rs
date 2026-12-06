@@ -63,6 +63,7 @@ pub mod ssh_askpass;
 mod tool_detail;
 #[cfg(target_os = "macos")]
 mod trackpad_zoom;
+mod telegram; // doi fork
 #[cfg(target_os = "windows")]
 mod tray;
 mod window;
@@ -308,6 +309,7 @@ pub fn run() {
             // phone_remote::init(app.handle())?;
             reminders::init(app.handle());
             integration_secrets::migrate_on_startup(app.handle()); // doi fork
+            telegram::init(app.handle())?; // doi fork
             checkpoint::init(app.handle())?;
             menu::install(app.handle())?;
             #[cfg(target_os = "windows")]
@@ -345,6 +347,10 @@ pub fn run() {
             phone_remote::phone_remote_status,
             phone_remote::phone_remote_configure,
             phone_remote::phone_remote_reply,
+            telegram::telegram_list,
+            telegram::telegram_set,
+            telegram::telegram_remove,
+            telegram::telegram_send,
             remote::remote_machines,
             remote::remote_connect,
             remote::remote_disconnect,

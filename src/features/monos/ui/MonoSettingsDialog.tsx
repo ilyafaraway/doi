@@ -15,6 +15,7 @@ import type { HarnessId, RuntimeMode } from "../../sessions/model/session";
 import { AccessPicker } from "../../sessions/ui/AccessPicker";
 import { ModelPicker, ModelSettingRows } from "../../sessions/ui/ModelPicker";
 import { PixelMascot } from "../../projects/ui/PixelMascot";
+import { MonoTelegramSettings } from "../../telegram/ui/MonoTelegramSettings";
 import {
   defaultMonoName,
   findMono,
@@ -240,6 +241,14 @@ function GeneralSection({
             )
           }
         />
+      </SettingGroup>
+
+      <GroupHeading
+        title="Telegram"
+        description="Пишите ему из Telegram и получайте ответы там же."
+      />
+      <SettingGroup>
+        <MonoTelegramSettings monoId={monoId} />
       </SettingGroup>
 
       {onReset ? (
