@@ -14,3 +14,14 @@ export function inProjectScope(
   if (!path || !looksLikeProject(path)) return true;
   return sameProjectPath(path, scope);
 }
+
+/** Same as {@link inProjectScope}, but the scope is a group's project paths
+ * (`null`/empty keeps everything, like no scope). */
+export function inProjectGroupScope(
+  path: string | null | undefined,
+  scope: readonly string[] | null | undefined,
+): boolean {
+  if (scope == null) return true;
+  if (!path || !looksLikeProject(path)) return true;
+  return scope.some((candidate) => sameProjectPath(path, candidate));
+}

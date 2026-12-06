@@ -11,6 +11,7 @@ import {
   CircleX,
   Copy,
   ExternalLink,
+  Folder,
   GitCompare,
   GitMerge,
   GitPullRequest,
@@ -102,7 +103,10 @@ import {
 } from "../model/inboxFilters";
 import { copyText } from "../../../platform/tauri/clipboard";
 import { projectKey, projectName } from "../../../shared/lib/paths";
-import { inProjectScope } from "../../projects/model/projectScope";
+import { inProjectGroupScope, inProjectScope } from "../../projects/model/projectScope";
+import { projectGroupColor } from "../../projects/model/projectGroups";
+import type { ProjectContext } from "../../../app/shell/ContextsSidebar";
+import { ALL_PROJECTS_GROUP } from "../model/inboxScopeGroup";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { playCue } from "../../settings/model/sounds";
 import {
@@ -379,6 +383,15 @@ type Props = {
   cwd: string;
   /** Shows only this project's items, plus ones not tied to any project. */
   scopeProject?: string;
+  /** doi fork: Contexts layout only. Shows a group switcher ("All" plus
+   * every project group) instead of the single-project `scopeProject`. */
+  groupSwitcherEnabled?: boolean;
+  /** The switcher's options; only groups, "All" is implicit. */
+  inboxGroups?: readonly ProjectContext[];
+  selectedInboxGroupId?: string;
+  onSelectInboxGroup?: (groupId: string) => void;
+  /** The selected group's project paths, or `null` for "All" (no filter). */
+  groupScopeProjects?: readonly string[] | null;
   recents: RecentProject[];
   besideRail?: boolean;
   compactRail?: boolean;
@@ -395,6 +408,112 @@ type Props = {
   onOpenIntegrations: (source: ConnectableInboxSource) => void;
 };
 
+/** doi fork: Contexts layout's Inbox group filter — "All" plus every project
+ * group, independent of the sidebar's own active group. */
+function InboxGroupSwitcher({
+  groups,
+  selectedId,
+  onSelect,
+}: {
+  groups: readonly ProjectContext[];
+  selectedId: string;
+  onSelect: (groupId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLButtonElement | null>(null);
+  const active = groups.find((context) => context.id === selectedId);
+  const activeGroup = active?.group;
+  return (
+    <>
+      <button
+        ref={anchorRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Filter by project group"
+        onClick={() => setOpen((value) => !value)}
+        className={`flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-[12px] leading-none ${
+          open
+            ? "bg-selection text-content"
+            : "text-content/50 hover:bg-content/8 hover:text-content"
+        }`}
+      >
+        <span className="grid size-3.5 shrink-0 place-items-center">
+          {activeGroup ? (
+            <ProjectMascot
+              project={activeGroup.id}
+              color={projectGroupColor(activeGroup)}
+              name={activeGroup.mascot ?? null}
+              className="size-3"
+            />
+          ) : (
+            <Folder className="size-3" strokeWidth={1.75} />
+          )}
+        </span>
+        <span className="max-w-[120px] truncate">
+          {activeGroup?.name ?? "All"}
+        </span>
+        <ChevronDown
+          className={`size-3 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+          strokeWidth={1.75}
+        />
+      </button>
+      {open ? (
+        <Popover
+          anchor={anchorRef}
+          gap={4}
+          width={176}
+          align="start"
+          onDismiss={() => setOpen(false)}
+          role="menu"
+          aria-label="Filter by project group"
+          className="flex flex-col gap-0.5 p-1"
+        >
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={selectedId === ALL_PROJECTS_GROUP}
+            onClick={() => {
+              onSelect(ALL_PROJECTS_GROUP);
+              setOpen(false);
+            }}
+            className={`flex h-7 items-center rounded-md px-2 text-left text-[13px] hover:bg-content/8 ${
+              selectedId === ALL_PROJECTS_GROUP ? "bg-content/8" : ""
+            }`}
+          >
+            All
+          </button>
+          {groups
+            .filter((context) => context.group)
+            .map((context) => (
+              <button
+                key={context.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={selectedId === context.id}
+                onClick={() => {
+                  onSelect(context.id);
+                  setOpen(false);
+                }}
+                className={`flex h-7 items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-content/8 ${
+                  selectedId === context.id ? "bg-content/8" : ""
+                }`}
+              >
+                <ProjectMascot
+                  project={context.group!.id}
+                  color={projectGroupColor(context.group!)}
+                  name={context.group!.mascot ?? null}
+                  className="size-3 shrink-0"
+                />
+                <span className="min-w-0 truncate">{context.group!.name}</span>
+              </button>
+            ))}
+        </Popover>
+      ) : null}
+    </>
+  );
+}
+
 export function InboxView({
   tabbed = false,
   active = true,
@@ -403,6 +522,11 @@ export function InboxView({
   onAskMount,
   cwd,
   scopeProject,
+  groupSwitcherEnabled = false,
+  inboxGroups = [],
+  selectedInboxGroupId,
+  onSelectInboxGroup,
+  groupScopeProjects = null,
   recents,
   besideRail = false,
   compactRail = false,
@@ -485,15 +609,23 @@ export function InboxView({
         ? projects.filter((project) =>
             sameProjectPath(project.path, scopeProject),
           )
-        : projects,
-    [projects, scopeProject],
+        : groupScopeProjects
+          ? projects.filter((project) =>
+              inProjectGroupScope(project.path, groupScopeProjects),
+            )
+          : projects,
+    [projects, scopeProject, groupScopeProjects],
   );
   const scopedItems = useMemo(
     () =>
       scopeProject
         ? items.filter((item) => inProjectScope(item.projectPath, scopeProject))
-        : items,
-    [items, scopeProject],
+        : groupScopeProjects
+          ? items.filter((item) =>
+              inProjectGroupScope(item.projectPath, groupScopeProjects),
+            )
+          : items,
+    [items, scopeProject, groupScopeProjects],
   );
   const projectOptions = useMemo(
     () => inboxProjectOptions(shownProjects, logos),
@@ -1189,6 +1321,15 @@ export function InboxView({
               strokeWidth={1.75}
             />
             <span className="min-w-0 truncate text-content">Inbox</span>
+            {groupSwitcherEnabled &&
+            inboxGroups.some((context) => context.group) &&
+            onSelectInboxGroup ? (
+              <InboxGroupSwitcher
+                groups={inboxGroups}
+                selectedId={selectedInboxGroupId ?? ALL_PROJECTS_GROUP}
+                onSelect={onSelectInboxGroup}
+              />
+            ) : null}
           </div>
           {IS_MAC ? null : <WindowControls />}
         </div>

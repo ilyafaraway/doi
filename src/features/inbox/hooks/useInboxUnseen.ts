@@ -43,7 +43,10 @@ import {
 import { loadHiddenLinearTeamIds } from "../model/linear";
 import { JIRA_CHANGE_EVENT, loadHiddenJiraProjectIds } from "../model/jira";
 import type { RecentProject } from "../../projects/model/recents";
-import { inProjectScope } from "../../projects/model/projectScope";
+import {
+  inProjectGroupScope,
+  inProjectScope,
+} from "../../projects/model/projectScope";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import { playCue } from "../../settings/model/sounds";
 import {
@@ -110,6 +113,9 @@ export function useInboxActivity(
     /** Only this project's items (and project-less ones) light the badge.
      * Polling, chimes and linked sessions still cover every project. */
     scopeProject?: string;
+    /** Same idea, but for a whole group of projects (Contexts layout).
+     * Mutually exclusive with `scopeProject` in practice. */
+    scopeProjects?: readonly string[] | null;
   },
 ): InboxActivity {
   const [unseen, setUnseen] = useState(false);
@@ -123,8 +129,11 @@ export function useInboxActivity(
   const sessionsRef = useRef(sessions);
   const onAppearedRef = useRef(options?.onAppeared);
   const scopeProject = options?.scopeProject;
+  const scopeProjects = options?.scopeProjects;
   const scopeRef = useRef(scopeProject);
   scopeRef.current = scopeProject;
+  const scopeGroupRef = useRef(scopeProjects);
+  scopeGroupRef.current = scopeProjects;
   const lastPulledAt = useRef<number | null>(null);
 
   const applyUnseen = useCallback(() => {
@@ -135,6 +144,7 @@ export function useInboxActivity(
         entriesRef.current.filter(
           (entry) =>
             inProjectScope(entry.projectPath, scopeRef.current) &&
+            inProjectGroupScope(entry.projectPath, scopeGroupRef.current) &&
             allowsProjectNotificationIndicator(entry, preferences),
         ),
       ),
@@ -147,7 +157,7 @@ export function useInboxActivity(
 
   useEffect(() => {
     applyUnseen();
-  }, [applyUnseen, scopeProject]);
+  }, [applyUnseen, scopeProject, scopeProjects]);
 
   useLayoutEffect(() => {
     onAppearedRef.current = options?.onAppeared;

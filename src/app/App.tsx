@@ -1,5 +1,14 @@
 import { recoverMobileUsage } from "../features/mobile/model/mobileUsageLimit";
-import { loadContextsLayout } from "../features/settings/model/contextsLayout";
+import {
+  loadContextsLayout,
+  useContextsLayout,
+} from "../features/settings/model/contextsLayout";
+import { useProjectContexts } from "./shell/ContextsSidebar";
+import {
+  ALL_PROJECTS_GROUP,
+  loadInboxScopeGroup,
+  saveInboxScopeGroup,
+} from "../features/inbox/model/inboxScopeGroup";
 // doi fork: top tabs per thread.
 import {
   currentThreadTabId,
@@ -2138,8 +2147,34 @@ function Workspace({
   sidebarCwdRef.current = sidebarCwd;
   // Each inset space is one project, so its Inbox, Notes and Automations (and
   // the Inbox dot) show that project's items; the classic layout shows all.
+  // doi fork: Contexts is the exception — its Inbox scopes to a whole group
+  // instead, picked by its own switcher, see `inboxScopeGroupId` below.
+  const contextsLayoutActive = useContextsLayout();
+  const contextsMode = insetLayout && contextsLayoutActive;
   const appViewScope =
-    insetLayout && looksLikeProject(sidebarCwd) ? sidebarCwd : undefined;
+    insetLayout && !contextsMode && looksLikeProject(sidebarCwd)
+      ? sidebarCwd
+      : undefined;
+  const inboxProjectContexts = useProjectContexts(
+    recents,
+    sidebarCwd,
+    contextsMode,
+  );
+  const [inboxScopeGroupId, setInboxScopeGroupIdState] = useState(
+    loadInboxScopeGroup,
+  );
+  const setInboxScopeGroupId = useCallback((groupId: string) => {
+    setInboxScopeGroupIdState(groupId);
+    saveInboxScopeGroup(groupId);
+  }, []);
+  const inboxGroupScopeProjects = useMemo(
+    () =>
+      contextsMode && inboxScopeGroupId !== ALL_PROJECTS_GROUP
+        ? (inboxProjectContexts.contexts.get(inboxScopeGroupId)?.projects ??
+          [])
+        : null,
+    [contextsMode, inboxScopeGroupId, inboxProjectContexts],
+  );
   const [sidebarTabSelection, setSidebarTabSelection] = useState<{
     project: string;
     tab: SidebarTabId;
@@ -12246,6 +12281,7 @@ function Workspace({
   } = useInboxActivity(recents, sidebarCwd, sidebarHistory, {
     onAppeared: onInboxAppeared,
     scopeProject: appViewScope,
+    scopeProjects: inboxGroupScopeProjects,
   });
   linkedSessionUpdatesRef.current = linkedSessionUpdates;
   const inboxRelatedSessions = useMemo(() => {
@@ -14789,6 +14825,11 @@ function Workspace({
                         active={inboxViewOpen}
                         cwd={sidebarCwd}
                         scopeProject={appViewScope}
+                        groupSwitcherEnabled={contextsMode}
+                        inboxGroups={[...inboxProjectContexts.contexts.values()]}
+                        selectedInboxGroupId={inboxScopeGroupId}
+                        onSelectInboxGroup={setInboxScopeGroupId}
+                        groupScopeProjects={inboxGroupScopeProjects}
                         recents={recents}
                         besideRail={
                           insetLayout || projectRailOpen || compactProjectRail
