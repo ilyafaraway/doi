@@ -8729,8 +8729,14 @@ function Workspace({
               void announceSessionFinished(finished, visible);
             // doi fork: if a bot is listening for this Mono, it gets the
             // same reply. A no-op when none is configured.
-            if (finished && isMonoSession(sessionId))
-              sendMonoReplyToTelegram(sessionId, lastMonoReplyText(finished));
+            if (finished) {
+              const repliedMono = monoForSession(sessionId);
+              if (repliedMono)
+                sendMonoReplyToTelegram(
+                  repliedMono.id,
+                  lastMonoReplyText(finished),
+                );
+            }
           }, 0);
           notifyReviewChanged(sessionId);
           notifyGitChanged();
