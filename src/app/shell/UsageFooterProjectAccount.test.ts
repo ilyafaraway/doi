@@ -122,14 +122,15 @@ describe("UsageFooter account per project", () => {
     let session = newSession("claude", PROJECT_A, "claude:opus-5");
 
     // Project A: the user picks Work. App stamps the blank session
-    // (onSelectProviderAccount) and the footer saves the project selection.
+    // (onSelectProviderAccount). doi fork: the folder default stays as it
+    // was; a chat's account never rewrites the folder's.
     await renderFooter(session, (_provider, accountId) => {
       session = { ...session, providerAccountId: accountId };
     });
     await openAccountPicker();
     await act(async () => button("Work").click());
     expect(selectedProviderAccountId("claude", PROJECT_A)).toBe(
-      WORK_ACCOUNT_ID,
+      DEFAULT_PROVIDER_ACCOUNT_ID,
     );
     expect(session.providerAccountId).toBe(WORK_ACCOUNT_ID);
 
@@ -143,5 +144,51 @@ describe("UsageFooter account per project", () => {
     await openAccountPicker();
     expect(button("Personal").getAttribute("aria-pressed")).toBe("true");
     expect(button("Work").getAttribute("aria-pressed")).toBe("false");
+  });
+});
+
+describe("UsageFooter every account (doi fork)", () => {
+  it("shows each signed-in account and plates the chat's own", async () => {
+    setCachedRateLimits("codex", DEFAULT_PROVIDER_ACCOUNT_ID, {
+      ...claudeLimits(),
+      provider: "codex",
+      status: "unavailable",
+      session: null,
+      error: "Not signed in",
+    });
+    const session = {
+      ...newSession("claude", PROJECT_A, "claude:opus-5"),
+      providerAccountId: WORK_ACCOUNT_ID,
+    };
+    await act(async () =>
+      root.render(
+        createElement(UsageFooter, {
+          providers: ["claude"],
+          project: session.cwd,
+          session: {
+            id: session.id,
+            harness: session.harness,
+            model: session.model,
+            providerAccountId: session.providerAccountId,
+          },
+          allAccounts: true,
+        }),
+      ),
+    );
+    const chips = [
+      ...document.querySelectorAll<HTMLButtonElement>("button"),
+    ].filter((item) =>
+      (item.getAttribute("aria-label") ?? "").includes(" usage, "),
+    );
+    const labels = chips.map((item) => item.getAttribute("aria-label"));
+    expect(labels).toEqual([
+      "Claude Code usage, Personal",
+      "Claude Code usage, Work",
+    ]);
+    expect(chips[0]!.getAttribute("aria-current")).toBeNull();
+    expect(chips[1]!.getAttribute("aria-current")).toBe("true");
+    expect(selectedProviderAccountId("claude", PROJECT_A)).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
   });
 });

@@ -113,6 +113,9 @@ export function UsageProviderChip({
   onReconnect,
   presentation,
   variant = "footer",
+  label,
+  highlighted = false,
+  compact = false,
 }: {
   limits: ProviderRateLimits;
   now: number;
@@ -127,6 +130,12 @@ export function UsageProviderChip({
   onReconnect?: () => Promise<void>;
   /** `composer` matches the quiet tool buttons under a Mono's composer. */
   variant?: UsageChipVariant;
+  /** doi fork: always name the account on the chip (all-accounts strip). */
+  label?: string;
+  /** doi fork: the account the open chat runs on gets a backing plate. */
+  highlighted?: boolean;
+  /** doi fork: percentages only; reset times stay in the tooltip. */
+  compact?: boolean;
 }) {
   const showRemaining = useShowRemainingUsage();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -166,9 +175,10 @@ export function UsageProviderChip({
   const iconHarness = presentation?.harness ?? limits.provider;
   const activeAccount = accounts.find((account) => account.id === accountId);
   const accountMark =
-    accounts.length > 1 && activeAccount
+    label ??
+    (accounts.length > 1 && activeAccount
       ? providerAccountChoiceLabel(activeAccount)
-      : null;
+      : null);
   const canManageAccounts = Boolean(onSelectAccount && onAddAccount);
   const activeAccountLabel = activeAccount
     ? providerAccountChoiceLabel(activeAccount)
@@ -269,7 +279,15 @@ export function UsageProviderChip({
       <button
         ref={trigger}
         type="button"
-        className={USAGE_CHIP_CLASSES[variant]}
+        className={
+          highlighted
+            ? USAGE_CHIP_CLASSES[variant].replace(
+                "text-content/55",
+                "bg-content/[0.1] text-content ring-1 ring-inset ring-content/15",
+              )
+            : USAGE_CHIP_CLASSES[variant]
+        }
+        aria-current={highlighted ? "true" : undefined}
         aria-label={
           accountMark
             ? `${providerLabel} usage, ${accountMark}`
@@ -293,7 +311,9 @@ export function UsageProviderChip({
         ) : disconnected ? (
           <>
             {accountMark ? (
-              <span className="max-w-36 truncate text-content/70">
+              <span
+                className={`${compact ? "max-w-24" : "max-w-36"} truncate ${highlighted ? "text-content" : "text-content/70"}`}
+              >
                 {accountMark}
               </span>
             ) : null}
@@ -302,7 +322,9 @@ export function UsageProviderChip({
         ) : windows.length === 0 ? (
           <>
             {accountMark ? (
-              <span className="max-w-36 truncate text-content/70">
+              <span
+                className={`${compact ? "max-w-24" : "max-w-36"} truncate ${highlighted ? "text-content" : "text-content/70"}`}
+              >
                 {accountMark}
               </span>
             ) : null}
@@ -311,7 +333,9 @@ export function UsageProviderChip({
         ) : (
           <>
             {accountMark ? (
-              <span className="max-w-36 truncate text-content/70">
+              <span
+                className={`${compact ? "max-w-24" : "max-w-36"} truncate ${highlighted ? "text-content" : "text-content/70"}`}
+              >
                 {accountMark}
               </span>
             ) : null}
@@ -330,8 +354,10 @@ export function UsageProviderChip({
                       showRemaining
                         ? 100 - clampUsedPercent(entry.window.usedPercent)
                         : entry.window.usedPercent,
-                    )}{" "}
-                    {formatRateLimitWindowChipLabel(entry.window, now)}
+                    )}
+                    {compact
+                      ? null
+                      : ` ${formatRateLimitWindowChipLabel(entry.window, now)}`}
                   </span>
                 </span>
               ))}

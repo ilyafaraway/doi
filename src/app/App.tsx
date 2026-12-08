@@ -14441,6 +14441,7 @@ function Workspace({
         inset={insetLayout}
         onOpenProjectPicker={contextsMode ? onOpenProjectPicker : undefined}
         onCloseProjectPicker={contextsMode ? onCloseProjectPicker : undefined}
+        allAccounts
       />
     );
 

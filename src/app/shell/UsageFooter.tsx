@@ -12,6 +12,7 @@ import { Popover, type PopoverDismissReason } from "../../shared/ui/Popover";
 import { consumeCodexRateLimitResetCredit } from "../../features/providers/model/rateLimitsFetch";
 import {
   errorRateLimits,
+  idleRateLimits,
   unavailableRateLimits,
   type RateLimitProvider,
 } from "../../features/providers/model/rateLimits";
@@ -48,14 +49,19 @@ import {
 } from "../../features/sessions/ui/ProviderSignInPanel";
 import {
   newProviderAccount,
+  providerAccountChoiceLabel,
   providerAccountExists,
   providerAccounts,
   saveProviderAccount,
-  selectProviderAccount,
   selectedProviderAccountId,
   subscribeProviderAccounts,
+  type ProviderAccount,
   type ProviderAccountProvider,
 } from "../../features/providers/model/providerAccounts";
+import {
+  accountUsageKey,
+  useProviderAccountUsage,
+} from "../../features/providers/model/accountUsage";
 
 const CLOCK_MS = 30_000;
 
@@ -84,6 +90,7 @@ export function UsageFooter({
   pressureSlot,
   onOpenProjectPicker,
   onCloseProjectPicker,
+  allAccounts = false,
 }: {
   providers: RateLimitProvider[];
   session?: UsageFooterSession;
@@ -109,6 +116,8 @@ export function UsageFooter({
   onOpenProjectPicker?: () => void;
   /** doi fork: leaves the picker for the open project (opt-right). */
   onCloseProjectPicker?: () => void;
+  /** doi fork: show every signed-in Claude/Codex account, see UsageChips. */
+  allAccounts?: boolean;
 }) {
   const opencode = useCachedRateLimits("opencode");
   const showUsage =
@@ -151,6 +160,7 @@ export function UsageFooter({
         onSelectAccount={onSelectAccount}
         onManageAccounts={onManageAccounts}
         variant={inset ? "inset" : "footer"}
+        allAccounts={allAccounts}
         fallback={
           session ? (
             <SessionChip
@@ -246,6 +256,7 @@ export function UsageChips({
   accountPicker = true,
   fallback = null,
   variant = "footer",
+  allAccounts = false,
 }: {
   providers: RateLimitProvider[];
   session?: UsageFooterSession;
@@ -259,6 +270,9 @@ export function UsageChips({
   /** Shown when there is no usage to show. */
   fallback?: ReactNode;
   variant?: UsageChipVariant;
+  /** doi fork: one chip per signed-in Claude and Codex account, so every
+   * plan's limits stay in view. The open chat's account gets a plate. */
+  allAccounts?: boolean;
 }) {
   const wantClaude = providers.includes("claude");
   const wantCodex = providers.includes("codex");
@@ -283,6 +297,12 @@ export function UsageChips({
     claudeAccountId,
   );
   const codexAccountAvailable = providerAccountExists("codex", codexAccountId);
+  const allUsage = useProviderAccountUsage(
+    [...claudeAccounts, ...codexAccounts]
+      .map((account) => accountUsageKey(account))
+      .join("|"),
+    { enabled: allAccounts },
+  );
   const cachedClaude = useCachedRateLimits("claude", claudeAccountId);
   const cachedCodex = useCachedRateLimits("codex", codexAccountId);
   const opencode = useCachedRateLimits("opencode");
@@ -460,10 +480,12 @@ export function UsageChips({
 
   const selectAccount = useCallback(
     (provider: ProviderAccountProvider, accountId: string) => {
-      selectProviderAccount(provider, project, accountId);
+      // doi fork: picking an account here moves only this chat. The
+      // folder/group default changes in Settings and the group menu, never
+      // from a chat, so the binding can be trusted without checking.
       onSelectAccount?.(provider, accountId);
     },
-    [onSelectAccount, project],
+    [onSelectAccount],
   );
 
   const addAccount = useCallback(
@@ -479,7 +501,9 @@ export function UsageChips({
 
   const showOpencodeChip = wantOpencode && opencode.status !== "unavailable";
   const showUsage = wantClaude || wantCodex || showOpencodeChip || wantDevin;
-  const claudeAccountProps = accountPicker
+  // doi fork: without a chat there is nothing to move to another account.
+  const canPickAccount = accountPicker && Boolean(session);
+  const claudeAccountProps = canPickAccount
     ? {
         accounts: claudeAccounts,
         accountId: claudeAccountId,
@@ -491,7 +515,7 @@ export function UsageChips({
           : undefined,
       }
     : {};
-  const codexAccountProps = accountPicker
+  const codexAccountProps = canPickAccount
     ? {
         accounts: codexAccounts,
         accountId: codexAccountId,
@@ -504,20 +528,86 @@ export function UsageChips({
       }
     : {};
 
-  if (session?.harness === "pi") {
-    return (
+  const piUsage =
+    session?.harness === "pi" ? (
       <PiUsage
         key={`${session.id}:${session.model}`}
         model={session.model}
         now={now}
         variant={variant}
       />
+    ) : null;
+
+  // doi fork: every account, the chat's own one highlighted. Accounts that
+  // are not signed in stay out of the strip (Settings lists them), except
+  // the one this chat runs on, so a sign-in prompt is never hidden.
+  const accountChip = (
+    provider: ProviderAccountProvider,
+    account: ProviderAccount | null,
+  ) => {
+    const active =
+      session?.harness === provider &&
+      (account === null ||
+        account.id ===
+          (provider === "claude" ? claudeAccountId : codexAccountId));
+    const id = account?.id ?? "removed";
+    const limits = active
+      ? provider === "claude"
+        ? claude
+        : codex
+      : (allUsage.usage[accountUsageKey(account!)] ?? idleRateLimits(provider));
+    if (!active && limits.status === "unavailable") return null;
+    const accountProps = active
+      ? provider === "claude"
+        ? claudeAccountProps
+        : codexAccountProps
+      : { accounts: [account!], accountId: id };
+    return (
+      <UsageProviderChip
+        key={`${provider}:${id}`}
+        limits={limits}
+        now={now}
+        project={project}
+        variant={variant}
+        compact
+        highlighted={active}
+        label={account ? providerAccountChoiceLabel(account) : "Removed account"}
+        {...accountProps}
+        onConsumeReset={
+          provider === "codex" && active ? consumeCodexReset : undefined
+        }
+        onReconnect={
+          active
+            ? provider === "claude"
+              ? reconnectClaude
+              : reconnectCodex
+            : () => reconnectProvider(provider, id)
+        }
+      />
     );
+  };
+  const accountChips = allAccounts
+    ? [
+        ...(session?.harness === "claude" && !claudeAccountAvailable
+          ? [accountChip("claude", null)]
+          : []),
+        ...claudeAccounts.map((account) => accountChip("claude", account)),
+        ...(session?.harness === "codex" && !codexAccountAvailable
+          ? [accountChip("codex", null)]
+          : []),
+        ...codexAccounts.map((account) => accountChip("codex", account)),
+      ].filter((chip) => chip !== null)
+    : [];
+
+  if (piUsage && !allAccounts) return piUsage;
+  if (!showUsage && accountChips.length === 0 && !piUsage) {
+    return <>{fallback}</>;
   }
-  if (!showUsage) return <>{fallback}</>;
   return (
     <>
-      {wantClaude ? (
+      {piUsage}
+      {accountChips}
+      {wantClaude && !allAccounts ? (
         <UsageProviderChip
           limits={claude}
           now={now}
@@ -526,7 +616,7 @@ export function UsageChips({
           onReconnect={reconnectClaude}
         />
       ) : null}
-      {wantCodex ? (
+      {wantCodex && !allAccounts ? (
         <UsageProviderChip
           limits={codex}
           now={now}
@@ -560,11 +650,14 @@ export function UsageChips({
         className={USAGE_REFRESH_CLASSES[variant]}
         aria-label="Refresh usage"
         title="Refresh usage"
-        disabled={refreshing}
-        onClick={() => void refresh()}
+        disabled={refreshing || allUsage.refreshing}
+        onClick={() => {
+          if (allAccounts) allUsage.refresh();
+          void refresh();
+        }}
       >
         <RefreshCw
-          className={`size-2.5 ${refreshing ? "animate-spin" : ""}`}
+          className={`size-2.5 ${refreshing || allUsage.refreshing ? "animate-spin" : ""}`}
           strokeWidth={1.75}
           aria-hidden
         />
