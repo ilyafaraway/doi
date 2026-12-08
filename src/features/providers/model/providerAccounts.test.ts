@@ -308,15 +308,30 @@ describe("provider accounts", () => {
     );
   });
 
-  it("renames but does not remove the provider-owned default account", () => {
+  it("renames the provider-owned default account", () => {
     expect(renameProviderAccount("codex", "default", "  Personal  ")).toEqual({
       id: DEFAULT_PROVIDER_ACCOUNT_ID,
       provider: "codex",
       label: "Personal",
       isDefault: true,
     });
-    expect(removeProviderAccount("codex", "default")).toBe(false);
     expect(providerAccounts("codex")[0]?.label).toBe("Personal");
+  });
+
+  it("removes the default account from the list and falls back to the next one", () => {
+    saveProviderAccount({ id: "account-work", provider: "codex", label: "Work" });
+    selectProviderAccount("codex", "/repo", DEFAULT_PROVIDER_ACCOUNT_ID);
+    expect(removeProviderAccount("codex", "default")).toBe(true);
+    expect(providerAccounts("codex").map((account) => account.id)).toEqual([
+      "account-work",
+    ]);
+    expect(explicitProviderAccountId("codex", "/repo")).toBeUndefined();
+    expect(selectedProviderAccountId("codex", GLOBAL_PROVIDER_ACCOUNT_SCOPE)).toBe(
+      "account-work",
+    );
+    expect(providerAccounts("claude")[0]?.id).toBe(DEFAULT_PROVIDER_ACCOUNT_ID);
+    expect(removeProviderAccount("codex", "account-work")).toBe(true);
+    expect(providerAccounts("codex")).toEqual([]);
   });
 
   it("preserves a custom default name when named profiles change", () => {

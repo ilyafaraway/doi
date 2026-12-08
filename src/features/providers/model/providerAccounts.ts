@@ -7,6 +7,8 @@ import type { HarnessId } from "../../sessions/model/session";
 
 const ACCOUNTS_KEY = "doi.providerAccounts.v1";
 const SELECTIONS_KEY = "doi.providerAccountSelections.v1";
+/** doi fork: providers whose CLI-native "Default account" the user removed. */
+const HIDDEN_DEFAULTS_KEY = "doi.providerAccountsHiddenDefault.v1";
 const CHANGE_EVENT = "doi-provider-accounts-changed";
 /** doi fork: selection key prefix for a project group's own account pick. */
 const GROUP_SELECTION_PREFIX = "group:";
@@ -123,6 +125,7 @@ export function providerAccounts(
     }
     return [profile];
   });
+  if (defaultAccountHidden(provider)) return profiles;
   return [
     {
       id: DEFAULT_PROVIDER_ACCOUNT_ID,
@@ -132,6 +135,32 @@ export function providerAccounts(
     },
     ...profiles,
   ];
+}
+
+/** doi fork: true once the user removed the CLI's own login from the list. */
+export function defaultAccountHidden(provider: ProviderAccountProvider): boolean {
+  const hidden = readJson<unknown>(HIDDEN_DEFAULTS_KEY, []);
+  return Array.isArray(hidden) && hidden.includes(provider);
+}
+
+/** doi fork: show the CLI's own login again (e.g. after signing in to it). */
+export function showDefaultProviderAccount(provider: ProviderAccountProvider): void {
+  if (!defaultAccountHidden(provider)) return;
+  const hidden = readJson<unknown>(HIDDEN_DEFAULTS_KEY, []);
+  writeJson(
+    HIDDEN_DEFAULTS_KEY,
+    (Array.isArray(hidden) ? hidden : []).filter((entry) => entry !== provider),
+  );
+  announceChange();
+}
+
+/**
+ * doi fork: account used when nothing more specific is chosen. The CLI's own
+ * login, unless the user removed it — then the first remaining account.
+ */
+function fallbackProviderAccountId(provider: ProviderAccountProvider): string {
+  if (!defaultAccountHidden(provider)) return DEFAULT_PROVIDER_ACCOUNT_ID;
+  return providerAccounts(provider)[0]?.id ?? DEFAULT_PROVIDER_ACCOUNT_ID;
 }
 
 export function newProviderAccount(
@@ -201,16 +230,23 @@ export function removeProviderAccount(
   provider: ProviderAccountProvider,
   accountId: string,
 ): boolean {
-  if (accountId === DEFAULT_PROVIDER_ACCOUNT_ID || !validAccountId(accountId)) {
-    return false;
-  }
+  if (!validAccountId(accountId)) return false;
   const accounts = providerAccounts(provider);
   if (!accounts.some((account) => account.id === accountId)) return false;
-  const stored = readRecord<StoredAccounts>(ACCOUNTS_KEY);
-  stored[provider] = serializeProviderAccounts(
-    accounts.filter((account) => account.id !== accountId),
-  );
-  writeJson(ACCOUNTS_KEY, stored);
+  if (accountId === DEFAULT_PROVIDER_ACCOUNT_ID) {
+    // doi fork: the CLI's own login has no stored entry; hide it instead.
+    const hidden = readJson<unknown>(HIDDEN_DEFAULTS_KEY, []);
+    writeJson(HIDDEN_DEFAULTS_KEY, [
+      ...(Array.isArray(hidden) ? hidden : []),
+      provider,
+    ]);
+  } else {
+    const stored = readRecord<StoredAccounts>(ACCOUNTS_KEY);
+    stored[provider] = serializeProviderAccounts(
+      accounts.filter((account) => account.id !== accountId),
+    );
+    writeJson(ACCOUNTS_KEY, stored);
+  }
 
   const selections = readRecord<StoredSelections>(SELECTIONS_KEY);
   for (const [key, selection] of Object.entries(selections)) {
@@ -377,9 +413,12 @@ export function selectedProviderAccountId(
   const explicit = explicitProviderAccountId(provider, project);
   if (explicit) return explicit;
   if (selectionKey(project) === GLOBAL_PROVIDER_ACCOUNT_SCOPE) {
-    return DEFAULT_PROVIDER_ACCOUNT_ID;
+    return fallbackProviderAccountId(provider);
   }
-  return inheritedProviderAccountId(provider, project) ?? DEFAULT_PROVIDER_ACCOUNT_ID;
+  return (
+    inheritedProviderAccountId(provider, project) ??
+    fallbackProviderAccountId(provider)
+  );
 }
 
 /** doi fork: bind a project group's new projects to an account. */
@@ -507,7 +546,13 @@ export function providerAccountLabel(
 export function subscribeProviderAccounts(listener: () => void): () => void {
   const local = () => listener();
   const storage = (event: StorageEvent) => {
-    if (event.key === ACCOUNTS_KEY || event.key === SELECTIONS_KEY) listener();
+    if (
+      event.key === ACCOUNTS_KEY ||
+      event.key === SELECTIONS_KEY ||
+      event.key === HIDDEN_DEFAULTS_KEY
+    ) {
+      listener();
+    }
   };
   window.addEventListener(CHANGE_EVENT, local);
   window.addEventListener("storage", storage);
