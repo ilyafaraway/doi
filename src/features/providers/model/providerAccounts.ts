@@ -4,6 +4,7 @@ import {
   projectGroupIdForPath,
 } from "../../projects/model/projectGroups";
 import type { HarnessId } from "../../sessions/model/session";
+import { profileAccountId } from "../../profiles/model/profiles";
 
 const ACCOUNTS_KEY = "doi.providerAccounts.v1";
 const SELECTIONS_KEY = "doi.providerAccountSelections.v1";
@@ -369,6 +370,14 @@ export function inheritedProviderAccountId(
   provider: ProviderAccountProvider,
   project: string | undefined,
 ): string | undefined {
+  // doi fork: the project's profile (its own pick or its group's) decides
+  // the account first; a group's separate account choice is the fallback.
+  if (provider === "claude" || provider === "codex") {
+    const fromProfile = profileAccountId(provider, project);
+    if (fromProfile && providerAccountExists(provider, fromProfile)) {
+      return fromProfile;
+    }
+  }
   const groupId = groupIdForProject(project);
   const fromGroup = groupId
     ? explicitGroupProviderAccountId(provider, groupId)

@@ -527,7 +527,7 @@ pub fn run() {
             mcp::mcp_discover,
             mcp_access::mcp_vault_list,
             mcp_access::mcp_vault_add,
-            mcp_access::mcp_vault_set_owner,
+            mcp_access::mcp_vault_set_profile,
             mcp_access::mcp_vault_remove,
             mcp_access::mcp_vault_candidates,
             mcp_access::mcp_vault_import,

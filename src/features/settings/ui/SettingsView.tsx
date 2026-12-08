@@ -58,8 +58,7 @@ import { Popover } from "../../../shared/ui/Popover";
 import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
 import { JiraSettings } from "./JiraSettings";
 import { GradientBlurBackground } from "./GradientBlurBackground";
-import { McpSettings } from "./McpSettings";
-import { McpAccessSettings } from "./McpAccessSettings";
+import { ProfilesSettings } from "./ProfilesSettings";
 import { InboxProviderMark } from "../../inbox/ui/InboxProviderMark";
 import { RemoveProjectDialog } from "../../projects/ui/RemoveProjectDialog";
 import { WindowControls } from "../../../app/shell/WindowControls";
@@ -681,11 +680,8 @@ export function SettingsView({
               {section === "keybindings" ? <KeybindingsPage /> : null}
               {section === "monos" ? <MonosPage /> : null}
               {section === "mcp" ? (
-                <div className="space-y-10">
-                  {/* doi fork: per-project MCP access */}
-                  <McpAccessSettings cwd={cwd} recents={recents} />
-                  <McpSettings cwd={cwd} recents={recents} />
-                </div>
+                // doi fork: profiles replace the per-CLI MCP list.
+                <ProfilesSettings cwd={cwd} recents={recents} />
               ) : null}
               {section === "providers" ? (
                 <ProvidersPage cwd={cwd} recents={recents} />

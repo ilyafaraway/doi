@@ -4,8 +4,9 @@
 //! live in `mcp-vault.json` in the app data folder; each server's full config,
 //! which often carries tokens, lives in the system keychain.
 //!
-//! The UI decides which connections a folder may use and passes them with the
-//! spawn. Claude Code then runs with `--strict-mcp-config` and only those
+//! Every connection belongs to one profile (a job: "fanta", "sk", "im").
+//! The UI works out the project's profile and passes it with the spawn; only
+//! that profile's connections are loaded. Claude Code then runs with `--strict-mcp-config` and only those
 //! servers; Codex gets every server from its own config switched off and only
 //! the granted ones added. Other harnesses are not isolated.
 
@@ -24,9 +25,9 @@ pub struct VaultEntry {
     pub id: String,
     pub name: String,
     pub transport: String,
-    /// Only projects in this group may be granted the connection.
+    /// The profile this connection belongs to. Without one it is never used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub owner_group_id: Option<String>,
+    pub profile_id: Option<String>,
     /// Where it was imported from, for display only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -42,14 +43,15 @@ struct VaultFile {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpAccess {
+    /// The project's profile. None: no connections at all.
     #[serde(default)]
-    pub server_ids: Vec<String>,
+    pub profile_id: Option<String>,
+    /// Profile connections this project opted out of.
+    #[serde(default)]
+    pub excluded_ids: Vec<String>,
     /// Let Claude Code load the claude.ai connectors of its account.
     #[serde(default)]
     pub claude_ai: bool,
-    /// The project's group, checked against each entry's owner group.
-    #[serde(default)]
-    pub group_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -119,7 +121,7 @@ fn store_entry(
     app: &AppHandle,
     name: String,
     config: Value,
-    owner_group_id: Option<String>,
+    profile_id: String,
     source: Option<String>,
 ) -> Result<VaultEntry, String> {
     if !valid_name(&name) {
@@ -127,16 +129,23 @@ fn store_entry(
     }
     let path = vault_path(app)?;
     let mut vault = read_vault_at(&path)?;
-    if vault.entries.iter().any(|entry| entry.name == name) {
+    if profile_id.is_empty() {
+        return Err("Pick a profile for the connection".into());
+    }
+    if vault
+        .entries
+        .iter()
+        .any(|entry| entry.name == name && entry.profile_id.as_deref() == Some(&profile_id))
+    {
         return Err(format!(
-            "A connection named “{name}” already exists. Pick another name."
+            "This profile already has a connection named “{name}”. Pick another name."
         ));
     }
     let entry = VaultEntry {
         id: uuid::Uuid::new_v4().to_string(),
         name,
         transport: transport_of(&config),
-        owner_group_id: owner_group_id.filter(|id| !id.is_empty()),
+        profile_id: Some(profile_id),
         source,
     };
     let body = serde_json::to_string(&config).map_err(|e| e.to_string())?;
@@ -161,17 +170,17 @@ pub fn mcp_vault_add(
     app: AppHandle,
     name: String,
     config: String,
-    owner_group_id: Option<String>,
+    profile_id: String,
 ) -> Result<VaultEntry, String> {
     let (name, server) = crate::mcp::server_from_json("claude", &name, &config)?;
-    store_entry(&app, name, server, owner_group_id, Some("Added in doi".into()))
+    store_entry(&app, name, server, profile_id, Some("Added in doi".into()))
 }
 
 #[tauri::command(async)]
-pub fn mcp_vault_set_owner(
+pub fn mcp_vault_set_profile(
     app: AppHandle,
     id: String,
-    owner_group_id: Option<String>,
+    profile_id: String,
 ) -> Result<(), String> {
     let path = vault_path(&app)?;
     let mut vault = read_vault_at(&path)?;
@@ -180,7 +189,7 @@ pub fn mcp_vault_set_owner(
         .iter_mut()
         .find(|entry| entry.id == id)
         .ok_or("Connection not found")?;
-    entry.owner_group_id = owner_group_id.filter(|id| !id.is_empty());
+    entry.profile_id = Some(profile_id).filter(|id| !id.is_empty());
     write_vault_at(&path, &vault)
 }
 
@@ -386,7 +395,7 @@ pub fn mcp_vault_import(
     path: String,
     name: String,
     as_name: Option<String>,
-    owner_group_id: Option<String>,
+    profile_id: String,
 ) -> Result<VaultEntry, String> {
     let (candidate, config) = collect_candidates(&app, &cwd)
         .into_iter()
@@ -417,33 +426,32 @@ pub fn mcp_vault_import(
         .map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or(candidate.name);
-    store_entry(&app, name, config, owner_group_id, Some(source))
+    store_entry(&app, name, config, profile_id, Some(source))
 }
 
 // ---------------------------------------------------------------- spawn
 
-/// Servers this spawn may use, with their configs, in grant order.
+/// The profile's connections minus the project's opt-outs, with configs.
 fn granted_servers(
     entries: &[VaultEntry],
     access: &McpAccess,
     read_config: impl Fn(&str) -> Result<Option<String>, String>,
 ) -> Result<Vec<(String, Value)>, String> {
     let mut out = Vec::new();
-    for id in &access.server_ids {
-        let Some(entry) = entries.iter().find(|entry| &entry.id == id) else {
-            continue;
-        };
-        if let Some(owner) = &entry.owner_group_id {
-            if access.group_id.as_ref() != Some(owner) {
-                continue;
-            }
-        }
-        if out.iter().any(|(name, _)| name == &entry.name) {
+    let Some(profile) = access.profile_id.as_deref() else {
+        return Ok(out);
+    };
+    for entry in entries {
+        if entry.profile_id.as_deref() != Some(profile) || access.excluded_ids.contains(&entry.id)
+        {
             continue;
         }
-        let raw = read_config(id)?.ok_or_else(|| {
+        if out.iter().any(|(name, _): &(String, Value)| name == &entry.name) {
+            continue;
+        }
+        let raw = read_config(&entry.id)?.ok_or_else(|| {
             format!(
-                "The MCP connection “{}” has no config in the keychain. Remove it in Settings → MCP and add it again.",
+                "The MCP connection “{}” has no config in the keychain. Remove it in Settings → Profiles and add it again.",
                 entry.name
             )
         })?;
@@ -652,43 +660,49 @@ pub(crate) fn apply(
 mod tests {
     use super::*;
 
-    fn entry(id: &str, name: &str, owner: Option<&str>) -> VaultEntry {
+    fn entry(id: &str, name: &str, profile: Option<&str>) -> VaultEntry {
         VaultEntry {
             id: id.into(),
             name: name.into(),
             transport: "stdio".into(),
-            owner_group_id: owner.map(str::to_owned),
+            profile_id: profile.map(str::to_owned),
             source: None,
         }
     }
 
     #[test]
-    fn grants_respect_owner_group_and_skip_unknown_ids() {
+    fn only_the_profiles_connections_minus_opt_outs() {
         let entries = vec![
-            entry("a", "gitlab-work1", Some("work1")),
-            entry("b", "linear-work2", Some("work2")),
+            entry("a", "gitlab", Some("fanta")),
+            entry("b", "slack", Some("sk")),
             entry("c", "notes", None),
+            entry("d", "jira", Some("fanta")),
+            entry("e", "github", Some("sk")),
         ];
+        let read = |_: &str| Ok(Some(r#"{"command":"x"}"#.to_string()));
         let access = McpAccess {
-            server_ids: vec!["a".into(), "b".into(), "c".into(), "zzz".into()],
+            profile_id: Some("fanta".into()),
+            excluded_ids: vec!["d".into()],
             claude_ai: false,
-            group_id: Some("work1".into()),
         };
-        let servers = granted_servers(&entries, &access, |_| {
-            Ok(Some(r#"{"command":"x"}"#.into()))
-        })
-        .unwrap();
+        let servers = granted_servers(&entries, &access, read).unwrap();
         let names: Vec<_> = servers.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names, ["gitlab-work1", "notes"]);
+        assert_eq!(names, ["gitlab"]);
+        let none = McpAccess {
+            profile_id: None,
+            excluded_ids: vec![],
+            claude_ai: true,
+        };
+        assert!(granted_servers(&entries, &none, read).unwrap().is_empty());
     }
 
     #[test]
     fn missing_keychain_config_fails_closed() {
-        let entries = vec![entry("a", "gitlab", None)];
+        let entries = vec![entry("a", "gitlab", Some("im"))];
         let access = McpAccess {
-            server_ids: vec!["a".into()],
+            profile_id: Some("im".into()),
+            excluded_ids: vec![],
             claude_ai: false,
-            group_id: None,
         };
         assert!(granted_servers(&entries, &access, |_| Ok(None)).is_err());
     }

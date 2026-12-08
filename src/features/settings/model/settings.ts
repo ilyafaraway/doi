@@ -105,11 +105,11 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
     id: "mcp",
     group: "agents",
-    label: "MCP",
+    label: "Profiles",
     description:
-      "Find MCP servers across providers and manage their connections.",
+      "Jobs with their own accounts and MCP connections. Groups and projects pick a profile.",
     keywords:
-      "tools servers connections oauth authenticate login claude codex cursor opencode",
+      "profiles mcp tools servers connections claude codex cursor accounts work personal",
   },
   {
     id: "skills",
@@ -198,17 +198,11 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "ssh remote connect host server environment",
   },
   {
-    id: "mcp-access",
+    id: "profiles",
     section: "mcp",
-    label: "MCP project access",
+    label: "Profiles",
     keywords:
-      "project group grant allow access connectors claude.ai vault keychain import isolate per project",
-  },
-  {
-    id: "mcp-servers",
-    section: "mcp",
-    label: "MCP servers",
-    keywords: "claude tools connections oauth authenticate login add remove",
+      "mcp connections servers tools group project account claude codex claude.ai keychain import isolate work personal",
   },
   {
     id: "monos-enabled",
