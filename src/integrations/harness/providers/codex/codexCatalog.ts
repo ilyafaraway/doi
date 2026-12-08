@@ -30,6 +30,44 @@ const REASONING_LABELS: Record<string, string> = {
   ultra: "Ultra",
 };
 
+type AccountCatalog = {
+  models: AgentModel[];
+  status: "idle" | "loading" | "ready" | "error";
+};
+
+const emptyCatalog: AccountCatalog = { models: [], status: "idle" };
+const accountCatalogs = new Map<string, AccountCatalog>();
+const catalogListeners = new Set<() => void>();
+
+export function subscribeCodexAccountCatalog(listener: () => void) {
+  catalogListeners.add(listener);
+  return () => {
+    catalogListeners.delete(listener);
+  };
+}
+
+export function codexAccountCatalog(accountId: string): AccountCatalog {
+  return accountCatalogs.get(accountId) ?? emptyCatalog;
+}
+
+function setAccountCatalog(accountId: string, catalog: AccountCatalog) {
+  accountCatalogs.set(accountId, catalog);
+  for (const listener of catalogListeners) listener();
+}
+
+export async function refreshCodexAccountCatalog(accountId: string) {
+  if (codexAccountCatalog(accountId).status === "loading") return;
+  const { models } = codexAccountCatalog(accountId);
+  setAccountCatalog(accountId, { models, status: "loading" });
+  try {
+    const discovered = await discoverCodexModels(undefined, accountId);
+    setAccountCatalog(accountId, { models: discovered, status: "ready" });
+  } catch (error) {
+    console.debug("[doi] codex account catalog", error);
+    setAccountCatalog(accountId, { models, status: "error" });
+  }
+}
+
 let inflight: Promise<void> | null = null;
 
 export function refreshCodexCatalog(): Promise<void> {
@@ -49,6 +87,7 @@ export function refreshCodexCatalog(): Promise<void> {
 
 export async function discoverCodexModels(
   workingDirectory?: string,
+  accountId?: string,
 ): Promise<AgentModel[]> {
   const { path } = await resolveCodexBinary();
   const cwd = workingDirectory ?? (await homeDir());
@@ -76,7 +115,14 @@ export async function discoverCodexModels(
   );
 
   try {
-    await spawnChild(probeId, path, ["app-server"], cwd, undefined, "codex");
+    await spawnChild(
+      probeId,
+      path,
+      ["app-server"],
+      cwd,
+      accountId ? { provider: "codex", id: accountId } : undefined,
+      "codex",
+    );
     return await withTimeout(
       DISCOVERY_TIMEOUT_MS,
       async () => {

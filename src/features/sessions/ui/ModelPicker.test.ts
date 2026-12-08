@@ -128,6 +128,97 @@ function inputText(input: HTMLInputElement, value: string) {
 }
 
 describe("model picker", () => {
+  it("opens only the current provider's models directly", () => {
+    setHarnessModels("codex", [
+      { id: "codex:fixture", name: "Codex fixture", harness: "codex" },
+    ]);
+    const onChange = vi.fn();
+    act(() =>
+      root.render(
+        createElement(ModelPicker, {
+          harness: "codex",
+          model: "codex:fixture",
+          values: {},
+          hideSettings: true,
+          currentProviderOnly: true,
+          onChange,
+          onSettingsChange: vi.fn(),
+        }),
+      ),
+    );
+
+    act(() => container.querySelector("button")!.click());
+
+    expect(container.querySelector('[role="tablist"]')).toBeNull();
+    const option = container.querySelector<HTMLButtonElement>('[role="option"]')!;
+    expect(option.textContent).toContain("Codex fixture");
+    act(() => option.click());
+    expect(onChange).toHaveBeenCalledWith("codex", "codex:fixture");
+  });
+
+  it("toggles Codex Fast independently of reasoning", () => {
+    setHarnessModels("codex", [
+      {
+        id: "codex:fixture",
+        name: "Codex fixture",
+        harness: "codex",
+        settings: [
+          {
+            id: "reasoningEffort",
+            label: "Reasoning",
+            kind: "select",
+            value: "high",
+            options: [{ value: "high", label: "High" }],
+          },
+          {
+            id: "serviceTier",
+            label: "Service Tier",
+            kind: "select",
+            value: "default",
+            options: [
+              { value: "default", label: "Standard" },
+              { value: "priority", label: "Fast" },
+            ],
+          },
+        ],
+      },
+    ]);
+    const onSettingsChange = vi.fn();
+    const render = (serviceTier: string) =>
+      act(() =>
+        root.render(
+          createElement(ModelControlPills, {
+            harness: "codex",
+            model: "codex:fixture",
+            values: { reasoningEffort: "high", serviceTier },
+            separateSpeed: true,
+            onSettingsChange,
+          }),
+        ),
+      );
+
+    render("default");
+    expect(
+      container.querySelector('button[aria-label="Reasoning: High"]'),
+    ).toBeTruthy();
+    const fastButton = () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label^="Fast:"]')!;
+    expect(fastButton().getAttribute("aria-pressed")).toBe("false");
+    act(() => fastButton().click());
+    expect(onSettingsChange).toHaveBeenLastCalledWith({
+      reasoningEffort: "high",
+      serviceTier: "priority",
+    });
+
+    render("priority");
+    expect(fastButton().getAttribute("aria-pressed")).toBe("true");
+    act(() => fastButton().click());
+    expect(onSettingsChange).toHaveBeenLastCalledWith({
+      reasoningEffort: "high",
+      serviceTier: "default",
+    });
+  });
+
   it("shows the model name and effort in the combined picker", () => {
     const onChange = vi.fn();
     const onSettingsChange = vi.fn();

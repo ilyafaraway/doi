@@ -362,10 +362,16 @@ function lookupModel(id: string): AgentModel | undefined {
   return findModel(id) ?? bundledById.get(id);
 }
 
-export function resolveModel(harness: HarnessId, id?: string): AgentModel {
-  const available = modelsFor(harness);
+export function resolveModel(
+  harness: HarnessId,
+  id?: string,
+  accountModels?: AgentModel[],
+): AgentModel {
+  const available = accountModels ?? modelsFor(harness);
   if (id) {
-    const exact = findModel(id);
+    const exact = accountModels
+      ? available.find((item) => item.id === id)
+      : findModel(id);
     if (exact && exact.harness === harness) return exact;
     const slug = nativeIdFrom(id);
     const byNative = available.find(
@@ -435,7 +441,7 @@ export function resolveModel(harness: HarnessId, id?: string): AgentModel {
   }
   // Codex has no built-in catalog. During startup, retain the saved model
   // until discovery finishes instead of borrowing another provider's model.
-  if (available.length === 0) {
+  if (available.length === 0 || (accountModels && id)) {
     const requested = id?.trim() ?? "";
     const modelId =
       requested &&
@@ -457,6 +463,7 @@ export function resolveModel(harness: HarnessId, id?: string): AgentModel {
       nativeId,
     };
   }
+  if (accountModels) return available[0];
   const fallbackId = defaultModelId(harness);
   return (fallbackId ? findModel(fallbackId) : undefined) ?? available[0];
 }
@@ -553,7 +560,7 @@ export function mergeModelSettings(
   model: AgentModel,
   current?: Record<string, string>,
 ): Record<string, string> {
-  if (modelsFor(model.harness).length === 0) return { ...current };
+  if (!model.settings && modelsFor(model.harness).length === 0) return { ...current };
   const next = defaultModelSettings(model);
   if (!current) return next;
   for (const setting of model.settings ?? []) {
@@ -606,7 +613,7 @@ export function preferredModelSettings(
   model: AgentModel,
   current?: Record<string, string>,
 ): Record<string, string> {
-  if (modelsFor(model.harness).length === 0) return { ...current };
+  if (!model.settings && modelsFor(model.harness).length === 0) return { ...current };
   return mergeModelSettings(model, {
     ...current,
     ...loadLastModelSettings(),

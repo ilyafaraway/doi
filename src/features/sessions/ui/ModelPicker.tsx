@@ -63,6 +63,7 @@ type Props = {
   hideSettings?: boolean;
   /** Limit provider tabs for surfaces that only support one harness. */
   allowedHarnesses?: readonly HarnessId[];
+  currentProviderOnly?: boolean;
   hotkeys?: boolean;
   /** Which way the menus open; the composer sits low, so they open up. */
   side?: "top" | "bottom";
@@ -315,6 +316,7 @@ export function ModelPicker({
   project,
   hideSettings = false,
   allowedHarnesses,
+  currentProviderOnly = false,
   hotkeys = false,
   side = "top",
   variant = "pill",
@@ -424,9 +426,9 @@ export function ModelPicker({
     project,
   ]);
   const providerKey = pickerHarnesses.join(",");
-  const visibleTab = coerceModelPickerTab(tab, (id) =>
-    pickerHarnesses.includes(id),
-  );
+  const visibleTab = currentProviderOnly
+    ? harness
+    : coerceModelPickerTab(tab, (id) => pickerHarnesses.includes(id));
 
   const visibleModels = useMemo(() => {
     void catalogVersion;
@@ -468,7 +470,10 @@ export function ModelPicker({
   const openRecentMenu = () => {
     const selected = currentRef.current;
     if (!selected) return;
-    const models = recentMenuModels(selected, source);
+    const recent = recentMenuModels(selected, source);
+    const models = currentProviderOnly
+      ? recent.filter((item) => item.harness === selected.harness)
+      : recent;
     const selectedIndex = models.findIndex((item) => item.id === selected.id);
     setOpen(false);
     setSubmenu(null);
@@ -587,7 +592,7 @@ export function ModelPicker({
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("open_model_picker", onMenu);
     };
-  }, [hotkeys, source]);
+  }, [hotkeys, source, currentProviderOnly]);
 
   const setSetting = (setting: ModelSetting, value: string) => {
     onSettingsChange({ ...values, [setting.id]: value });
@@ -801,6 +806,7 @@ export function ModelPicker({
           anchor={button}
           side={side}
           autoFocusSearch
+          currentProviderOnly={currentProviderOnly}
           onDismiss={(reason) => dismiss(reason === "escape")}
           harnesses={pickerHarnesses}
           tab={visibleTab}
@@ -1091,6 +1097,7 @@ export function ModelControlPills({
   values,
   variant = "pill",
   labelClassName,
+  separateSpeed = false,
   onSettingsChange,
   onClose,
 }: Pick<
@@ -1102,7 +1109,7 @@ export function ModelControlPills({
   | "labelClassName"
   | "onSettingsChange"
   | "onClose"
->) {
+> & { separateSpeed?: boolean }) {
   const catalogVersion = useSyncExternalStore(
     subscribeModels,
     getModelSnapshot,
@@ -1115,8 +1122,8 @@ export function ModelControlPills({
     (setting) => setting.kind === "select" && isEffortSetting(setting),
   );
   const groupedSettings = effort
-    ? pills.filter(
-        (setting) => setting.id === "fast" || setting.id === "serviceTier",
+    ? pills.filter(({ id }) =>
+        separateSpeed ? id === "context" : id === "fast" || id === "serviceTier",
       )
     : [];
   if (pills.length === 0) return null;
@@ -1126,10 +1133,22 @@ export function ModelControlPills({
         if (groupedSettings.some((grouped) => grouped.id === setting.id)) {
           return null;
         }
-        return setting.kind === "toggle" ? (
+        const fast =
+          separateSpeed &&
+          setting.id === "serviceTier" &&
+          setting.options.length === 2 &&
+          setting.options.some(({ value }) => value === "default")
+            ? setting.options.find(
+                ({ value, label }) =>
+                  value === "fast" || label.toLowerCase() === "fast",
+              )
+            : undefined;
+        return setting.kind === "toggle" || fast ? (
           <TogglePill
             key={setting.id}
-            setting={setting}
+            setting={fast ? { ...setting, label: "Fast" } : setting}
+            onValue={fast?.value}
+            offValue={fast ? "default" : undefined}
             values={values}
             variant={variant}
             onSettingsChange={onSettingsChange}
@@ -1234,18 +1253,25 @@ export function ModelSettingRows({
 
 function TogglePill({
   setting,
+  onValue = "true",
+  offValue = "false",
   values,
   variant = "pill",
   onSettingsChange,
 }: {
   setting: ModelSetting;
+  onValue?: string;
+  offValue?: string;
   values: Record<string, string>;
   variant?: Variant;
   onSettingsChange: (settings: Record<string, string>) => void;
 }) {
-  const on = settingValue(setting, values) === "true";
+  const value = settingValue(setting, values);
+  const on =
+    value === onValue ||
+    (setting.id === "serviceTier" && (value === "fast" || value === "priority"));
   const toggle = () =>
-    onSettingsChange({ ...values, [setting.id]: on ? "false" : "true" });
+    onSettingsChange({ ...values, [setting.id]: on ? offValue : onValue });
   if (variant === "plain") {
     // A compact switch, short enough to keep its row the height of the rest.
     return (
@@ -1473,6 +1499,7 @@ function ModelFlyout({
   anchor,
   side = "right",
   autoFocusSearch = false,
+  currentProviderOnly = false,
   onDismiss,
   harnesses,
   tab,
@@ -1491,6 +1518,7 @@ function ModelFlyout({
   anchor: HTMLButtonElement | { current: HTMLButtonElement | null };
   side?: "right" | "top" | "bottom";
   autoFocusSearch?: boolean;
+  currentProviderOnly?: boolean;
   onDismiss?: (reason: "outside" | "escape") => void;
   harnesses: HarnessId[];
   tab: ModelPickerTab;
@@ -1558,7 +1586,7 @@ function ModelFlyout({
       side={side}
       gap={side === "right" ? SUBMENU_OVERLAP : undefined}
       width={MODEL_MENU_WIDTH}
-      minHeight={MODEL_MENU_FRAME_HEIGHT}
+      minHeight={currentProviderOnly ? undefined : MODEL_MENU_FRAME_HEIGHT}
       maxHeight={MODEL_MENU_FRAME_HEIGHT}
       layer={LAYER.submenu}
       role="dialog"
@@ -1597,37 +1625,39 @@ function ModelFlyout({
       data-model-picker
       // Popover caps the height to the viewport; a fixed max here would
       // clip the bottom rows (and tabs) out of reach on short or zoomed windows.
-      style={{ height: MODEL_MENU_HEIGHT }}
+      style={currentProviderOnly ? undefined : { height: MODEL_MENU_HEIGHT }}
       className="flex min-h-0 overflow-hidden font-sans"
     >
-      <nav
-        role="tablist"
-        aria-label="Providers"
-        aria-orientation="vertical"
-        className="flex w-11 shrink-0 flex-col items-center gap-1 overflow-y-auto overscroll-none border-r border-stroke p-1.5"
-      >
-        <ProviderTabButton
-          title="Favorites"
-          selected={tab === "favorites"}
-          onSelect={() => onSelectTab("favorites")}
+      {!currentProviderOnly ? (
+        <nav
+          role="tablist"
+          aria-label="Providers"
+          aria-orientation="vertical"
+          className="flex w-11 shrink-0 flex-col items-center gap-1 overflow-y-auto overscroll-none border-r border-stroke p-1.5"
         >
-          <Star
-            className="size-4"
-            strokeWidth={1.75}
-            fill={tab === "favorites" ? "currentColor" : "none"}
-          />
-        </ProviderTabButton>
-        {harnesses.map((harness) => (
           <ProviderTabButton
-            key={harness}
-            title={HARNESS_TITLE[harness]}
-            selected={tab === harness}
-            onSelect={() => onSelectTab(harness)}
+            title="Favorites"
+            selected={tab === "favorites"}
+            onSelect={() => onSelectTab("favorites")}
           >
-            <HarnessIcon harness={harness} className="size-4" />
+            <Star
+              className="size-4"
+              strokeWidth={1.75}
+              fill={tab === "favorites" ? "currentColor" : "none"}
+            />
           </ProviderTabButton>
-        ))}
-      </nav>
+          {harnesses.map((harness) => (
+            <ProviderTabButton
+              key={harness}
+              title={HARNESS_TITLE[harness]}
+              selected={tab === harness}
+              onSelect={() => onSelectTab(harness)}
+            >
+              <HarnessIcon harness={harness} className="size-4" />
+            </ProviderTabButton>
+          ))}
+        </nav>
+      ) : null}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <label className="flex shrink-0 items-center gap-2 border-b border-stroke px-3 py-2.5 text-content/50">
@@ -1657,7 +1687,11 @@ function ModelFlyout({
                 : tab !== "favorites" && !source.available(tab)
                   ? harnessUnavailableHint(tab)
                   : tab === "codex" && !query.trim()
-                    ? "Loading Codex models…"
+                    ? source.codexCatalogStatus === "loading" || source.codexCatalogStatus === "idle"
+                      ? "Loading Codex models…"
+                      : source.codexCatalogStatus === "error"
+                        ? "Could not load Codex models. Reopen to retry."
+                        : "No Codex models available"
                     : "No matching models"}
             </div>
           ) : (

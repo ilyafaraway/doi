@@ -205,6 +205,7 @@ import {
   worktreeSessionIds,
   type Worktree,
 } from "../features/source-control/model/worktrees";
+import { codexAccountCatalog } from "../integrations/harness/providers/codex/codexCatalog";
 import { UsageFooter } from "./shell/UsageFooter";
 import { useProjectBranches } from "../features/source-control/hooks/useProjectBranches";
 import { useInboxActivity } from "../features/inbox/hooks/useInboxUnseen";
@@ -7072,11 +7073,19 @@ function Workspace({
   }, []);
 
   const onModelChange = useCallback(
-    (sessionId: string, harness: HarnessId, model: string) => {
+    (sessionId: string, harness: HarnessId, model: string, accountId?: string) => {
       const current = sessionsRef.current.find((s) => s.id === sessionId);
       if (!current) return;
       if (isPreparingHandoff(current)) return;
-      const resolved = resolveModel(harness, model);
+      const accountModels =
+        harness === "codex" && (accountId || current.harness === "codex")
+          ? codexAccountCatalog(
+              accountId ??
+                current.providerAccountId ??
+                selectedProviderAccountId("codex", current.cwd),
+            ).models
+          : undefined;
+      const resolved = resolveModel(harness, model, accountModels);
       saveRecentModelChoice(resolved.harness, resolved.id);
       if (current.modelSettings) {
         saveLastModelSettings(current.modelSettings, "fill");
@@ -9952,7 +9961,11 @@ function Workspace({
           : { ...session, providerAccountId: accountId };
 
       if (current.harness !== provider) {
-        onModelChange(sessionId, provider, preferredModelId(provider));
+        const model =
+          provider === "codex"
+            ? codexAccountCatalog(accountId).models[0]?.id ?? ""
+            : preferredModelId(provider);
+        onModelChange(sessionId, provider, model, accountId);
         updateSessionState(sessionsRef, setSessions, (sessions) =>
           sessions.map((session) =>
             session.id === sessionId ? stamp(session) : session,

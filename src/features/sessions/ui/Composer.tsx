@@ -116,6 +116,11 @@ import { InboxMiniCard } from "../../inbox/ui/InboxMiniCard";
 import { NoteMiniCard } from "../../notes/ui/NoteMiniCard";
 import { HandoffMiniCard } from "./HandoffMiniCard";
 import { ModelControlPills, ModelPicker } from "./ModelPicker";
+import { ModelSourceContext, useCodexAccountModelSource } from "./modelSource";
+import {
+  selectedProviderAccountId,
+  subscribeProviderAccounts,
+} from "../../providers/model/providerAccounts";
 import { QuestionForm } from "./QuestionForm";
 import { MessageQueue } from "./MessageQueue";
 import { SkillPicker } from "../../skills/ui/SkillPicker";
@@ -523,7 +528,21 @@ export function Composer({
     loadModelControls,
     () => "menu" as const,
   );
-  const controlsBeside = modelControls === "beside";
+  // Local Codex and Claude chats switch providers in the account footer.
+  const currentProviderOnly =
+    !remote && !compact && !allowedModelHarnesses &&
+    (harness === "claude" || harness === "codex");
+  const controlsBeside = currentProviderOnly || modelControls === "beside";
+  const getCodexAccountId = () =>
+    !remote && harness === "codex"
+      ? providerAccountId ?? selectedProviderAccountId("codex", cwd)
+      : undefined;
+  const codexAccountId = useSyncExternalStore(
+    subscribeProviderAccounts,
+    getCodexAccountId,
+    getCodexAccountId,
+  );
+  const modelSource = useCodexAccountModelSource(codexAccountId, enabled);
   const [notes, setNotes] = useState<Note[]>(() => peekNotes() ?? []);
   const [mention, setMention] = useState<MentionToken | null>(null);
   const [mentionActive, setMentionActive] = useState(0);
@@ -2407,31 +2426,35 @@ export function Composer({
               }}
             >
               <div className="flex shrink-0 items-center gap-1">
-                <ModelPicker
-                  harness={harness}
-                  model={model}
-                  values={modelSettings}
-                  allowedHarnesses={allowedModelHarnesses}
-                  project={cwd}
-                  hideSettings={controlsBeside}
-                  hotkeys={hotkeys && enabled}
-                  onChange={onModelChange}
-                  onSettingsChange={(settings) =>
-                    onModelSettingsChange?.(settings)
-                  }
-                  onClose={() => ref.current?.focus()}
-                />
-                {controlsBeside ? (
-                  <ModelControlPills
+                <ModelSourceContext.Provider value={modelSource}>
+                  <ModelPicker
                     harness={harness}
                     model={model}
                     values={modelSettings}
+                    allowedHarnesses={allowedModelHarnesses}
+                    project={cwd}
+                    hideSettings={controlsBeside}
+                    currentProviderOnly={currentProviderOnly}
+                    hotkeys={hotkeys && enabled}
+                    onChange={onModelChange}
                     onSettingsChange={(settings) =>
                       onModelSettingsChange?.(settings)
                     }
                     onClose={() => ref.current?.focus()}
                   />
-                ) : null}
+                  {controlsBeside ? (
+                    <ModelControlPills
+                      separateSpeed={currentProviderOnly}
+                      harness={harness}
+                      model={model}
+                      values={modelSettings}
+                      onSettingsChange={(settings) =>
+                        onModelSettingsChange?.(settings)
+                      }
+                      onClose={() => ref.current?.focus()}
+                    />
+                  ) : null}
+                </ModelSourceContext.Provider>
                 {!compact && harness !== "fx" ? (
                   <AccessPicker
                     value={runtimeMode}
