@@ -46,6 +46,7 @@ fn label(name: &str) -> &'static str {
         GITLAB => "GitLab",
         JIRA => "Jira",
         AZURE_DEVOPS => "Azure DevOps",
+        _ if name.starts_with("mcp:") => "MCP connection",
         _ => "integration",
     }
 }

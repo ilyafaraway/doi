@@ -33,6 +33,7 @@ mod macos;
 #[cfg(target_os = "macos")]
 mod macos_background;
 mod mcp;
+mod mcp_access;
 mod menu;
 mod mobile_access;
 mod mobile_router;
@@ -524,6 +525,12 @@ pub fn run() {
             harness::harness_resolve_claude,
             harness::claude_mcp_list,
             mcp::mcp_discover,
+            mcp_access::mcp_vault_list,
+            mcp_access::mcp_vault_add,
+            mcp_access::mcp_vault_set_owner,
+            mcp_access::mcp_vault_remove,
+            mcp_access::mcp_vault_candidates,
+            mcp_access::mcp_vault_import,
             mcp::mcp_add,
             harness::claude_mcp_add,
             harness::claude_mcp_remove,

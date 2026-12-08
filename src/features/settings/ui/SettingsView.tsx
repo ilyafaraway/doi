@@ -59,6 +59,7 @@ import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
 import { JiraSettings } from "./JiraSettings";
 import { GradientBlurBackground } from "./GradientBlurBackground";
 import { McpSettings } from "./McpSettings";
+import { McpAccessSettings } from "./McpAccessSettings";
 import { InboxProviderMark } from "../../inbox/ui/InboxProviderMark";
 import { RemoveProjectDialog } from "../../projects/ui/RemoveProjectDialog";
 import { WindowControls } from "../../../app/shell/WindowControls";
@@ -680,7 +681,11 @@ export function SettingsView({
               {section === "keybindings" ? <KeybindingsPage /> : null}
               {section === "monos" ? <MonosPage /> : null}
               {section === "mcp" ? (
-                <McpSettings cwd={cwd} recents={recents} />
+                <div className="space-y-10">
+                  {/* doi fork: per-project MCP access */}
+                  <McpAccessSettings cwd={cwd} recents={recents} />
+                  <McpSettings cwd={cwd} recents={recents} />
+                </div>
               ) : null}
               {section === "providers" ? (
                 <ProvidersPage cwd={cwd} recents={recents} />

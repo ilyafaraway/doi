@@ -1,5 +1,6 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { localOnly, localOnlyReason } from "../../../shared/localOnly";
+import { mcpAccessForCwd } from "../../../features/settings/model/mcpAccess";
 import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   runtimeProviderBinaryPath,
@@ -365,6 +366,12 @@ export async function spawnChild(
   const binaryPath = binaryProvider
     ? runtimeProviderBinaryPath(binaryProvider)
     : undefined;
+  // doi fork: Claude Code and Codex only get the MCP servers granted to
+  // this project in Settings → MCP.
+  const mcpAccess =
+    binaryProvider === "claude" || binaryProvider === "codex"
+      ? mcpAccessForCwd(cwd)
+      : undefined;
   const pid = await invoke<number>("harness_spawn", {
     sessionId,
     command,
@@ -375,6 +382,7 @@ export async function spawnChild(
     binaryPath,
     ...(codexStore ? { codexStore } : {}),
     ...(devinAskEdits ? { devinAskEdits } : {}),
+    ...(mcpAccess ? { mcpAccess } : {}),
   });
   if (typeof pid !== "number" || pid <= 0) return;
   livePid.set(sessionId, pid);

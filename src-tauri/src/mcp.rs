@@ -25,7 +25,7 @@ fn claude_desktop_config(home: &Path) -> PathBuf {
     }
 }
 
-fn server_from_json(provider: &str, name: &str, config: &str) -> Result<(String, Value), String> {
+pub(crate) fn server_from_json(provider: &str, name: &str, config: &str) -> Result<(String, Value), String> {
     let value: Value = serde_json::from_str(config).map_err(|e| format!("Invalid JSON: {e}"))?;
     let (name, mut server) = if let Some(servers) = value.get("mcpServers") {
         let servers = servers.as_object().ok_or("mcpServers must be an object")?;
@@ -660,7 +660,7 @@ fn transport(config: &Value) -> &str {
         })
 }
 
-fn read_json(path: &Path) -> Option<Value> {
+pub(crate) fn read_json(path: &Path) -> Option<Value> {
     let raw = std::fs::read_to_string(path).ok()?;
     serde_json::from_str(&raw)
         .or_else(|_| serde_json::from_str(&strip_jsonc(&raw)))

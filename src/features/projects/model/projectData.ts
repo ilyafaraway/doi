@@ -21,6 +21,7 @@ import {
   clearProviderAccountSelections,
   rebaseProviderAccountSelections,
 } from "../../providers/model/providerAccounts";
+import { clearMcpGrants, rebaseMcpGrants } from "../../settings/model/mcpAccess";
 import {
   clearProjectSidebarTab,
   rebaseProjectSidebarTab,
@@ -48,6 +49,7 @@ export async function removeProjectData(path: string): Promise<void> {
   removeProjectGroupAssignment(normalized);
   clearProjectProviders(key);
   clearProviderAccountSelections(key);
+  clearMcpGrants(key);
   clearProjectSidebarTab(normalized);
 }
 
@@ -61,5 +63,6 @@ export function rebaseProjectData(from: string, to: string): void {
   rebaseSessionFolderSettings(from, to);
   rebaseProjectProviders(oldKey, newKey);
   rebaseProviderAccountSelections(oldKey, newKey);
+  rebaseMcpGrants(oldKey, newKey);
   rebaseProjectSidebarTab(from, to);
 }

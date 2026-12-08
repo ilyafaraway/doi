@@ -916,6 +916,7 @@ pub fn harness_spawn(
     binary_path: Option<String>,
     codex_store: Option<String>,
     devin_ask_edits: Option<bool>,
+    mcp_access: Option<crate::mcp_access::McpAccess>,
 ) -> Result<u32, String> {
     let workdir = expand_home(&cwd);
     if !workdir.is_dir() {
@@ -973,6 +974,25 @@ pub fn harness_spawn(
             return Err("Private Mono storage is only supported for Codex app-server".into())
         }
     };
+
+    // doi fork: per-project MCP access. Fails closed: a grant that cannot
+    // be read stops the spawn instead of starting with every server.
+    if let Some(access) = mcp_access.as_ref() {
+        let codex_home = codex_store.as_ref().map(|store| store.home.clone()).or_else(|| {
+            cmd.get_envs()
+                .find(|(key, _)| *key == "CODEX_HOME")
+                .and_then(|(_, value)| value.map(PathBuf::from))
+        });
+        crate::mcp_access::apply(
+            &app,
+            &mut cmd,
+            binary_provider.as_deref(),
+            &args,
+            access,
+            codex_home,
+            &workdir,
+        )?;
+    }
 
     crate::control::configure_child(&app, &session_id, &mut cmd);
 

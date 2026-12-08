@@ -198,6 +198,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "ssh remote connect host server environment",
   },
   {
+    id: "mcp-access",
+    section: "mcp",
+    label: "MCP project access",
+    keywords:
+      "project group grant allow access connectors claude.ai vault keychain import isolate per project",
+  },
+  {
     id: "mcp-servers",
     section: "mcp",
     label: "MCP servers",
