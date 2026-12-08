@@ -3878,7 +3878,7 @@ function ProviderAccountsSettings({
   };
 
   const removeAccount = async (account: ProviderAccount) => {
-    if (account.isDefault || working) return;
+    if (working) return;
     const confirmed = await ask(
       `Remove “${account.label}”? Its stored credentials will be deleted and any running turns for this account will stop. Existing conversations stay in history, but cannot continue until you switch accounts.`,
       {
@@ -4029,22 +4029,20 @@ function ProviderAccountsSettings({
                     >
                       <Pencil className="size-3.5" strokeWidth={1.75} />
                     </button>
-                    {!account.isDefault ? (
-                      <button
-                        type="button"
-                        disabled={Boolean(working)}
-                        aria-label={`Remove ${account.label}`}
-                        title="Remove account"
-                        onClick={() => void removeAccount(account)}
-                        className="grid size-7 place-items-center rounded-md text-content/35 transition-transform duration-150 hover:bg-red-400/10 hover:text-red-400 active:scale-[0.96] disabled:opacity-35"
-                      >
-                        {removing ? (
-                          <Loader className="size-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="size-3.5" strokeWidth={1.75} />
-                        )}
-                      </button>
-                    ) : null}
+                    <button
+                      type="button"
+                      disabled={Boolean(working)}
+                      aria-label={`Remove ${account.label}`}
+                      title="Remove account"
+                      onClick={() => void removeAccount(account)}
+                      className="grid size-7 place-items-center rounded-md text-content/35 transition-transform duration-150 hover:bg-red-400/10 hover:text-red-400 active:scale-[0.96] disabled:opacity-35"
+                    >
+                      {removing ? (
+                        <Loader className="size-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="size-3.5" strokeWidth={1.75} />
+                      )}
+                    </button>
                   </div>
                 </div>
               );

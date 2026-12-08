@@ -1138,12 +1138,19 @@ pub fn provider_account_remove(
     provider: String,
     account_id: String,
 ) -> Result<(), String> {
-    let dir = provider_account_path(&app, &provider, &account_id)?;
     host.kill_account(&provider, &account_id);
+
+    // No app-data profile directory to remove here: the default account is
+    // just the CLI's own native login, so "removing" it means logging it out.
+    if account_id == DEFAULT_PROVIDER_ACCOUNT_ID {
+        return logout_default_provider_account(&provider);
+    }
+
+    let dir = provider_account_path(&app, &provider, &account_id)?;
 
     #[cfg(target_os = "macos")]
     if provider == "claude" {
-        crate::rate_limits::delete_claude_keychain_credentials(&dir)?;
+        crate::rate_limits::delete_claude_keychain_credentials(Some(&dir))?;
     }
     crate::provider_router::delete_secret(&provider, &account_id);
 
@@ -1168,6 +1175,35 @@ pub fn provider_account_remove(
             dir.display()
         )
     })
+}
+
+/// Log out the CLI's own native login (no isolated profile directory exists
+/// for it): the equivalent of running `claude auth logout` / `codex logout`
+/// with no account override, so it affects the same credentials a plain
+/// sign-in without a profile would use.
+fn logout_default_provider_account(provider: &str) -> Result<(), String> {
+    let (binary, args): (PathBuf, &[&str]) = match provider {
+        "claude" => (
+            resolve_claude().ok_or_else(|| "Claude Code CLI not found.".to_string())?,
+            &["auth", "logout"],
+        ),
+        "codex" => (
+            resolve_codex().ok_or_else(|| "Codex CLI not found.".to_string())?,
+            &["logout"],
+        ),
+        _ => return Err("Provider account profiles are not supported for this provider".into()),
+    };
+    let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+    match exec_capture(&binary.to_string_lossy(), &args, None) {
+        Ok(_) => {}
+        Err(error) if error.to_ascii_lowercase().contains("not logged in") => {}
+        Err(error) => return Err(error),
+    }
+    #[cfg(target_os = "macos")]
+    if provider == "claude" {
+        crate::rate_limits::delete_claude_keychain_credentials(None)?;
+    }
+    Ok(())
 }
 
 fn apply_provider_account(

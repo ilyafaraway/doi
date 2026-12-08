@@ -582,9 +582,9 @@ fn claude_keychain_service(config_dir: Option<&std::path::Path>) -> String {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn delete_claude_keychain_credentials(
-    config_dir: &std::path::Path,
+    config_dir: Option<&std::path::Path>,
 ) -> Result<(), String> {
-    let service = claude_keychain_service(Some(config_dir));
+    let service = claude_keychain_service(config_dir);
     let args = vec![
         "delete-generic-password".into(),
         "-s".into(),
