@@ -61,6 +61,21 @@ tar -xzf "$TMP/doi.app.tar.gz" -C "$TMP"
 xattr -dr com.apple.quarantine "$TMP/doi.app" 2>/dev/null || true
 codesign -v "$TMP/doi.app"
 
+# The cloud build is ad-hoc signed, so macOS knows it only by this exact build's hash
+# and forgets every permission (Full Disk Access, Music, Desktop…) after each update.
+# Re-sign with a local Apple Development certificate: permissions then stick to the
+# certificate and survive rebuilds. Override with DOI_SIGN_IDENTITY if needed.
+SIGN_ID="${DOI_SIGN_IDENTITY:-$(security find-identity -v -p codesigning \
+  | sed -n 's/.*"\(Apple Development:[^"]*\)".*/\1/p' | sort | head -1)}"
+if [[ -n "$SIGN_ID" ]]; then
+  codesign --force --options runtime --preserve-metadata=entitlements,identifier \
+    --timestamp=none -s "$SIGN_ID" "$TMP/doi.app"
+  codesign -v --strict "$TMP/doi.app"
+  echo "Подписал сертификатом: $SIGN_ID"
+else
+  echo "Нет сертификата Apple Development: macOS снова спросит доступы после обновления." >&2
+fi
+
 MINUTES=$(gh api "repos/$REPO/actions/runs/$RUN_ID/timing" --jq '((.run_duration_ms // 0) / 60000 | ceil)' 2>/dev/null || echo "?")
 echo "Собрано за ~$MINUTES мин."
 
