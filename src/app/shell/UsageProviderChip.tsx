@@ -116,6 +116,8 @@ export function UsageProviderChip({
   label,
   highlighted = false,
   compact = false,
+  onActivate,
+  activateBlocked,
 }: {
   limits: ProviderRateLimits;
   now: number;
@@ -136,6 +138,11 @@ export function UsageProviderChip({
   highlighted?: boolean;
   /** doi fork: percentages only; reset times stay in the tooltip. */
   compact?: boolean;
+  /** doi fork: a click runs this (move the chat here) instead of opening
+   * the usage popover. */
+  onActivate?: () => void;
+  /** doi fork: why `onActivate` cannot run right now. */
+  activateBlocked?: string;
 }) {
   const showRemaining = useShowRemainingUsage();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -279,14 +286,14 @@ export function UsageProviderChip({
       <button
         ref={trigger}
         type="button"
-        className={
+        className={`${
           highlighted
             ? USAGE_CHIP_CLASSES[variant].replace(
                 "text-content/55",
                 "bg-content/[0.1] text-content ring-1 ring-inset ring-content/15",
               )
             : USAGE_CHIP_CLASSES[variant]
-        }
+        }${onActivate && activateBlocked ? " cursor-default opacity-50" : ""}`}
         aria-current={highlighted ? "true" : undefined}
         aria-label={
           accountMark
@@ -295,15 +302,29 @@ export function UsageProviderChip({
         }
         aria-expanded={open}
         aria-haspopup="dialog"
+        aria-disabled={onActivate && activateBlocked ? "true" : undefined}
         title={
-          [accountMark, tooltip || limits.error].filter(Boolean).join(" · ") ||
-          (disconnected
-            ? "Not connected"
-            : loading
-              ? "Loading usage…"
-              : "Usage details")
+          [
+            onActivate
+              ? (activateBlocked ?? "Click to move this chat here")
+              : null,
+            [accountMark, tooltip || limits.error].filter(Boolean).join(" · ") ||
+              (disconnected
+                ? "Not connected"
+                : loading
+                  ? "Loading usage…"
+                  : "Usage details"),
+          ]
+            .filter(Boolean)
+            .join("\n")
         }
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (onActivate) {
+            if (!activateBlocked) onActivate();
+            return;
+          }
+          setOpen((value) => !value);
+        }}
       >
         <HarnessIcon harness={iconHarness} className="size-3 shrink-0" />
         {loading ? (

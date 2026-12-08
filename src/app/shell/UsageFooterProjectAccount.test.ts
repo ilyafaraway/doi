@@ -191,4 +191,45 @@ describe("UsageFooter every account (doi fork)", () => {
       DEFAULT_PROVIDER_ACCOUNT_ID,
     );
   });
+  it("moves the chat with a click on another account, never while busy", async () => {
+    const picked: string[] = [];
+    const render = (busy: boolean) =>
+      act(async () =>
+        root.render(
+          createElement(UsageFooter, {
+            providers: ["claude"],
+            project: PROJECT_A,
+            session: {
+              id: "chat",
+              harness: "claude",
+              model: "claude:opus-5",
+              providerAccountId: DEFAULT_PROVIDER_ACCOUNT_ID,
+              busy,
+            },
+            onSelectAccount: (_provider, accountId) => picked.push(accountId),
+            allAccounts: true,
+          }),
+        ),
+      );
+    await render(true);
+    await act(async () => button("Claude Code usage, Work").click());
+    expect(picked).toEqual([]);
+
+    await render(false);
+    await act(async () => button("Claude Code usage, Work").click());
+    expect(picked).toEqual([WORK_ACCOUNT_ID]);
+    expect(selectedProviderAccountId("claude", PROJECT_A)).toBe(
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    );
+
+    // The chat's own chip opens the same usage card as any other, with no
+    // account picker inside.
+    await act(async () => button("Claude Code usage, Personal").click());
+    expect(
+      [...document.querySelectorAll("button")].some(
+        (item) =>
+          item.getAttribute("aria-label") === "Switch Claude Code account",
+      ),
+    ).toBe(false);
+  });
 });

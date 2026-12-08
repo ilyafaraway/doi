@@ -71,6 +71,8 @@ export type UsageFooterSession = {
   model?: string;
   authRequired?: boolean;
   providerAccountId?: string;
+  /** doi fork: a turn or handoff is running, so the account cannot move. */
+  busy?: boolean;
 };
 
 export function UsageFooter({
@@ -557,11 +559,12 @@ export function UsageChips({
         : codex
       : (allUsage.usage[accountUsageKey(account!)] ?? idleRateLimits(provider));
     if (!active && limits.status === "unavailable") return null;
-    const accountProps = active
-      ? provider === "claude"
-        ? claudeAccountProps
-        : codexAccountProps
-      : { accounts: [account!], accountId: id };
+    // Every popover is the same usage card; moving the chat is a click on
+    // another chip, not a picker inside the active one.
+    const accountProps = account
+      ? { accounts: [account], accountId: account.id }
+      : {};
+    const canMove = !active && Boolean(session?.id && onSelectAccount);
     return (
       <UsageProviderChip
         key={`${provider}:${id}`}
@@ -573,6 +576,12 @@ export function UsageChips({
         highlighted={active}
         label={account ? providerAccountChoiceLabel(account) : "Removed account"}
         {...accountProps}
+        onActivate={canMove ? () => selectAccount(provider, id) : undefined}
+        activateBlocked={
+          session?.busy
+            ? "Wait until the agent finishes (or stop it) to move this chat"
+            : undefined
+        }
         onConsumeReset={
           provider === "codex" && active ? consumeCodexReset : undefined
         }

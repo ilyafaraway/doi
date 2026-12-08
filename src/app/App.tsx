@@ -455,6 +455,7 @@ import {
   nativeModelId,
   preferredModelSettings,
   resolveModel,
+  preferredModelId,
   saveLastModelSettings,
   saveRecentModelChoice,
 } from "../features/sessions/model/models";
@@ -2311,6 +2312,7 @@ function Workspace({
       harness: usageSource.harness,
       model: usageSource.model,
       authRequired: latestTurnNeedsHarnessLogin(usageSource.blocks),
+      busy: usageSource.busy || isPreparingHandoff(usageSource),
       providerAccountId:
         usageSource.providerAccountId ??
         (usageSource.blocks.some((block) => block.role === "user")
@@ -2323,6 +2325,7 @@ function Workspace({
     usageSource?.model,
     usageSource?.blocks,
     usageSource?.providerAccountId,
+    usageSource?.busy,
   ]);
   const activeProviderSignInRequest = useMemo(() => {
     if (
@@ -2959,62 +2962,6 @@ function Workspace({
       setTabs((prev) => insertBesideActive(prev, tab, cwd));
     },
     [insertBesideActive],
-  );
-
-  const usageLimitAccountChangeRef = useRef<
-    ((sessionId: string, accountId: string) => Promise<void>) | null
-  >(null);
-  const onSelectProviderAccount = useCallback(
-    (provider: ProviderAccountProvider, accountId: string) => {
-      const current = sessionsRef.current.find(
-        (session) => session.id === active?.id,
-      );
-      if (!current || current.harness !== provider) return;
-
-      // A limited session continues in place under the selected account.
-      if (current.usageLimit && !current.busy) {
-        void usageLimitAccountChangeRef.current?.(current.id, accountId);
-        return;
-      }
-
-      if (current.blocks.length === 0 && !current.busy) {
-        if (current.providerAccountId === accountId) return;
-        updateSessionState(sessionsRef, setSessions, (sessions) =>
-          sessions.map((session) =>
-            session.id === current.id
-              ? { ...session, providerAccountId: accountId }
-              : session,
-          ),
-        );
-        return;
-      }
-
-      const currentId =
-        current.providerAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID;
-      if (currentId === accountId) return;
-
-      // Provider thread ids are account-owned. Keep the current conversation
-      // pinned to its account and open a clean one for the selected profile.
-      const session = {
-        ...newSession(
-          current.harness,
-          current.cwd,
-          current.model,
-          current.runtimeMode,
-          current.modelSettings,
-        ),
-        providerAccountId: accountId,
-      };
-      const tab = newTab(session.id);
-      updateSessionState(sessionsRef, setSessions, (sessions) => [
-        ...sessions,
-        session,
-      ]);
-      appendTab(tab, current.cwd);
-      setActiveTabId(tab.id);
-      setComposerFocused(true);
-    },
-    [active?.id, appendTab],
   );
 
   const onOpenWhatsNew = useCallback((version: string) => {
@@ -9975,7 +9922,102 @@ function Workspace({
     },
     [onUsageLimitResume],
   );
-  usageLimitAccountChangeRef.current = onUsageLimitAccountChange;
+
+  // doi fork: a footer account moves this very chat, never the folder's
+  // default. Same provider: the native transcript is copied so the other
+  // account resumes the same conversation (a handoff brief if the copy
+  // fails). Another provider: the composer's model switch with a brief.
+  const switchingChatAccount = useRef(new Set<string>());
+  const onSwitchChatAccount = useCallback(
+    async (
+      sessionId: string,
+      provider: ProviderAccountProvider,
+      accountId: string,
+    ) => {
+      const current = sessionsRef.current.find(
+        (session) => session.id === sessionId,
+      );
+      if (
+        !current ||
+        current.busy ||
+        isPreparingHandoff(current) ||
+        !providerAccountExists(provider, accountId) ||
+        switchingChatAccount.current.has(sessionId)
+      )
+        return;
+      const stamp = (session: Session) =>
+        session.providerSessionId &&
+        !sameProviderAccountId(session.providerAccountId, accountId)
+          ? withUsageLimitAccount(session, accountId, false)
+          : { ...session, providerAccountId: accountId };
+
+      if (current.harness !== provider) {
+        onModelChange(sessionId, provider, preferredModelId(provider));
+        updateSessionState(sessionsRef, setSessions, (sessions) =>
+          sessions.map((session) =>
+            session.id === sessionId ? stamp(session) : session,
+          ),
+        );
+        return;
+      }
+      if (sameProviderAccountId(current.providerAccountId, accountId)) return;
+      if (current.usageLimit) {
+        await onUsageLimitAccountChange(sessionId, accountId);
+        return;
+      }
+      if (!current.providerSessionId) {
+        updateSessionState(sessionsRef, setSessions, (sessions) =>
+          sessions.map((session) =>
+            session.id === sessionId
+              ? { ...session, providerAccountId: accountId }
+              : session,
+          ),
+        );
+        return;
+      }
+      let carried = false;
+      if (
+        current.harness === "claude" ||
+        (current.harness === "codex" && !isMonoSession(sessionId))
+      ) {
+        switchingChatAccount.current.add(sessionId);
+        try {
+          await transferHarnessSessionAccount({
+            harness: current.harness,
+            threadId: sessionId,
+            providerSessionId: current.providerSessionId,
+            cwd: sessionWorkCwd(current),
+            fromAccountId: current.providerAccountId,
+            toAccountId: accountId,
+            blocks: current.blocks,
+          });
+          carried = true;
+        } catch (error) {
+          console.warn(
+            "Could not carry the conversation to the other account; continuing from a handoff",
+            error,
+          );
+        } finally {
+          switchingChatAccount.current.delete(sessionId);
+        }
+      }
+      updateSessionState(sessionsRef, setSessions, (sessions) =>
+        sessions.map((session) =>
+          // Skip if the user moved on while the transcript was copied.
+          session.id === sessionId &&
+          !session.busy &&
+          session.providerSessionId === current.providerSessionId &&
+          sameProviderAccountId(
+            session.providerAccountId,
+            current.providerAccountId,
+          )
+            ? withUsageLimitAccount(session, accountId, carried)
+            : session,
+        ),
+      );
+    },
+    [onModelChange, onUsageLimitAccountChange],
+  );
 
   const [usageLimitTick, setUsageLimitTick] = useState(0);
   useEffect(() => {
@@ -14418,7 +14460,11 @@ function Workspace({
         providers={usageProviders}
         session={usageSession}
         project={usageSource?.cwd ?? projectCwd}
-        onSelectAccount={onSelectProviderAccount}
+        onSelectAccount={(provider, accountId) =>
+          usageSource
+            ? void onSwitchChatAccount(usageSource.id, provider, accountId)
+            : undefined
+        }
         onManageAccounts={() => openSettings("providers", "provider-accounts")}
         // A Mono in full view has no terminal of its own.
         terminals={monoCovers ? undefined : runningTerminals}
