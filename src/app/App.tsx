@@ -12881,6 +12881,19 @@ function Workspace({
     [onSelectProject],
   );
 
+  // doi fork: opt-left/opt-right open and leave the Contexts group picker
+  // (see ContextsSidebar.tsx); a counter instead of a boolean so repeated
+  // presses still signal even while already open or already closed.
+  const [projectPickerOpenToken, setProjectPickerOpenToken] = useState(0);
+  const [projectPickerCloseToken, setProjectPickerCloseToken] = useState(0);
+  const onOpenProjectPicker = useCallback(() => {
+    if (!insetLayoutRef.current || !loadContextsLayout()) return;
+    setProjectPickerOpenToken((value) => value + 1);
+  }, []);
+  const onCloseProjectPicker = useCallback(() => {
+    setProjectPickerCloseToken((value) => value + 1);
+  }, []);
+
   const onSelectTitleTab = useCallback(
     (id: string) => {
       const monoId = monoForTab(id);
@@ -13151,6 +13164,8 @@ function Workspace({
     onToggleProjectTerminal,
     onNavigateSessionList,
     onNavigateProjectList,
+    onOpenProjectPicker,
+    onCloseProjectPicker,
     openSettings,
     onOpenApprovalSession,
   });
@@ -13183,6 +13198,8 @@ function Workspace({
     onToggleProjectTerminal,
     onNavigateSessionList,
     onNavigateProjectList,
+    onOpenProjectPicker,
+    onCloseProjectPicker,
     openSettings,
     onOpenApprovalSession,
   };
@@ -13262,7 +13279,9 @@ function Workspace({
           cmd === "prev-session-in-tab" ||
           cmd === "next-session-in-tab" ||
           cmd === "prev-project" ||
-          cmd === "next-project";
+          cmd === "next-project" ||
+          cmd === "open-project-picker" ||
+          cmd === "close-project-picker";
         if (listNavigation) {
           const blockedTarget = Boolean(
             target?.closest(
@@ -13354,6 +13373,10 @@ function Workspace({
           run("prev-project", () => a.onNavigateProjectList(-1));
         else if (cmd === "next-project")
           run("next-project", () => a.onNavigateProjectList(1));
+        else if (cmd === "open-project-picker")
+          run("open-project-picker", a.onOpenProjectPicker);
+        else if (cmd === "close-project-picker")
+          run("close-project-picker", a.onCloseProjectPicker);
         else if (typeof cmd === "object" && "focus" in cmd)
           run(`focus-${cmd.focus}`, () => a.onFocusDir(cmd.focus));
         else if (typeof cmd === "object" && "activate" in cmd)
@@ -14347,6 +14370,8 @@ function Workspace({
       onOpenProject={pickProject}
       onAddProjectToGroup={addProjectToGroup}
       onRemoveProject={onRemoveProject}
+      contextPickerOpenToken={projectPickerOpenToken}
+      contextPickerCloseToken={projectPickerCloseToken}
       monos={sidebarMonos}
       monoViewActive={monoCovers}
       onNew={onNew}
@@ -14414,6 +14439,8 @@ function Workspace({
         }
         projectTerminalOpen={!monoCovers && !!currentProjectDock?.open}
         inset={insetLayout}
+        onOpenProjectPicker={contextsMode ? onOpenProjectPicker : undefined}
+        onCloseProjectPicker={contextsMode ? onCloseProjectPicker : undefined}
       />
     );
 

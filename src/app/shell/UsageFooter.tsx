@@ -1,5 +1,5 @@
 import { localOnly } from "../../shared/localOnly";
-import { RefreshCw, Terminal } from "../../shared/ui/icons";
+import { ChevronRight, ListBullet, RefreshCw, Terminal } from "../../shared/ui/icons";
 import {
   useCallback,
   useEffect,
@@ -34,7 +34,7 @@ import {
   runningTerminalChipLabel,
   type RunningTerminal,
 } from "../../features/terminal/model/terminalTab";
-import { MOD } from "../../platform/tauri/platform";
+import { ALT, MOD } from "../../platform/tauri/platform";
 import {
   USAGE_CHIP_CLASSES,
   USAGE_REFRESH_CLASSES,
@@ -82,6 +82,8 @@ export function UsageFooter({
   onManageAccounts,
   inset = false,
   pressureSlot,
+  onOpenProjectPicker,
+  onCloseProjectPicker,
 }: {
   providers: RateLimitProvider[];
   session?: UsageFooterSession;
@@ -102,6 +104,11 @@ export function UsageFooter({
   inset?: boolean;
   /** Receives the slot beside the terminal button for the pressure chip. */
   pressureSlot?: (element: HTMLSpanElement | null) => void;
+  /** doi fork: opens the Contexts group/project picker (opt-left). Absent
+   * outside the Contexts layout, which hides both buttons. */
+  onOpenProjectPicker?: () => void;
+  /** doi fork: leaves the picker for the open project (opt-right). */
+  onCloseProjectPicker?: () => void;
 }) {
   const opencode = useCachedRateLimits("opencode");
   const showUsage =
@@ -154,13 +161,42 @@ export function UsageFooter({
           ) : null
         }
       />
-      {showTerminals || showTerminalButton || pressureSlot ? (
+      {showTerminals ||
+      showTerminalButton ||
+      pressureSlot ||
+      onOpenProjectPicker ? (
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {pressureSlot ? (
             <span
               ref={pressureSlot}
               className="flex items-center empty:hidden"
             />
+          ) : null}
+          {onOpenProjectPicker ? (
+            <div className="flex shrink-0 items-center gap-px">
+              <button
+                type="button"
+                className={`inline-flex size-5 shrink-0 items-center justify-center text-content/40 hover:bg-content/10 hover:text-content ${
+                  inset ? "rounded-full" : "rounded-md"
+                }`}
+                aria-label="Show project list"
+                title={`Show project list (${ALT}←)`}
+                onClick={onOpenProjectPicker}
+              >
+                <ListBullet className="size-3.5" strokeWidth={1.75} aria-hidden />
+              </button>
+              <button
+                type="button"
+                className={`inline-flex size-5 shrink-0 items-center justify-center text-content/40 hover:bg-content/10 hover:text-content ${
+                  inset ? "rounded-full" : "rounded-md"
+                }`}
+                aria-label="Back to project"
+                title={`Back to project (${ALT}→)`}
+                onClick={onCloseProjectPicker}
+              >
+                <ChevronRight className="size-3.5" strokeWidth={1.75} aria-hidden />
+              </button>
+            </div>
           ) : null}
           {showTerminals ? (
             <RunningTerminalChip

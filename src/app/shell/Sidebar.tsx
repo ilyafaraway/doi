@@ -374,6 +374,10 @@ type Props = {
   onOpenProject?: () => void;
   onAddProjectToGroup?: (groupId: string) => void;
   onRemoveProject?: (path: string, options: { purgeData: boolean }) => void;
+  /** doi fork: bumped by the App-level opt-left/opt-right shortcuts to open
+   * or leave the Contexts group picker from outside this component. */
+  contextPickerOpenToken?: number;
+  contextPickerCloseToken?: number;
   onNew?: () => string | void;
   onNewTerminal?: () => void;
   onSearch?: () => void;
@@ -489,6 +493,8 @@ function SidebarComponent({
   onOpenProject,
   onAddProjectToGroup,
   onRemoveProject,
+  contextPickerOpenToken = 0,
+  contextPickerCloseToken = 0,
   onNew,
   onSearch,
   onOpenInbox,
@@ -2155,6 +2161,21 @@ function SidebarComponent({
   useEffect(() => {
     if (!contextsMode) setContextPickerOpen(false);
   }, [contextsMode]);
+  // doi fork: the App-level opt-left/opt-right shortcuts (and the matching
+  // footer buttons) signal through these counters instead of a boolean, so a
+  // repeated press still does something even while already open or closed.
+  const contextPickerOpenTokenRef = useRef(contextPickerOpenToken);
+  useEffect(() => {
+    if (contextPickerOpenToken === contextPickerOpenTokenRef.current) return;
+    contextPickerOpenTokenRef.current = contextPickerOpenToken;
+    if (contextsMode) setContextPickerOpen(true);
+  }, [contextPickerOpenToken, contextsMode]);
+  const contextPickerCloseTokenRef = useRef(contextPickerCloseToken);
+  useEffect(() => {
+    if (contextPickerCloseToken === contextPickerCloseTokenRef.current) return;
+    contextPickerCloseTokenRef.current = contextPickerCloseToken;
+    setContextPickerOpen(false);
+  }, [contextPickerCloseToken]);
   useEffect(() => {
     setContextPickerOpen(false);
   }, [cwd]);
@@ -2612,6 +2633,7 @@ function SidebarComponent({
               onProjectContextMenu={headerProjectMenu.open}
               onGroupContextMenu={headerProjectMenu.openGroupMenu}
               onAddProjectToGroup={onAddProjectToGroup}
+              onClose={() => setContextPickerOpen(false)}
             />
           ) : null}
           {/* The inset sidebar has no tabs: the project tools live in the

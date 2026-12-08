@@ -28,6 +28,8 @@
  *   Archive session     shift-cmd-a
  *   Previous project    shift-cmd-left
  *   Next project        shift-cmd-right
+ *   Show project list   opt-left
+ *   Back to project     opt-right
  *   Stop focused turn   escape
  */
 
@@ -56,6 +58,8 @@ export type TabCommand =
   | "archive-session"
   | "prev-project"
   | "next-project"
+  | "open-project-picker"
+  | "close-project-picker"
   | { activate: number }
   | { focus: FocusDir };
 
@@ -70,6 +74,14 @@ export function tabCommand(e: KeyboardEvent): TabCommand | null {
     if (e.key === "ArrowRight") return { focus: "right" };
     if (e.key === "ArrowUp") return { focus: "up" };
     if (e.key === "ArrowDown") return { focus: "down" };
+    return null;
+  }
+
+  // Plain Option-arrow: open or leave the project list. Mod-less so it never
+  // competes with Cmd-Option-arrow's pane focus above.
+  if (!mod && e.altKey && !e.shiftKey) {
+    if (e.key === "ArrowLeft") return "open-project-picker";
+    if (e.key === "ArrowRight") return "close-project-picker";
     return null;
   }
 
@@ -134,6 +146,8 @@ const TAB_COMMAND_KEYBINDINGS: Record<Exclude<TabCommand, object>, string> = {
   "archive-session": "Session: Archive",
   "prev-project": "Project: Previous",
   "next-project": "Project: Next",
+  "open-project-picker": "Project: Show List",
+  "close-project-picker": "Project: Back",
 };
 
 const KEYBINDING_TAB_COMMANDS = new Map<string, TabCommand>(

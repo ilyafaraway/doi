@@ -213,6 +213,7 @@ export function ContextPicker({
   onProjectContextMenu,
   onGroupContextMenu,
   onAddProjectToGroup,
+  onClose,
 }: {
   contexts: ReadonlyMap<string, ProjectContext>;
   activeId?: string;
@@ -223,19 +224,80 @@ export function ContextPicker({
   onProjectContextMenu: MenuOpener;
   onGroupContextMenu: (groupId: string, x: number, y: number) => void;
   onAddProjectToGroup?: (groupId: string) => void;
+  /** Escape, or the opt-right shortcut, leaves the picker without choosing. */
+  onClose?: () => void;
 }) {
   const busy = [...(busyPaths ?? [])];
   const isBusy = (path: string) =>
     busy.some((candidate) => sameProjectPath(candidate, path));
-  const ordered = [...contexts.values()].filter(
-    (context) => context.group || context.projects.length > 0,
-  );
   // Groups first, in their saved order; loose projects last.
-  ordered.sort((a, b) => Number(!a.group) - Number(!b.group));
+  const ordered = useMemo(() => {
+    const list = [...contexts.values()].filter(
+      (context) => context.group || context.projects.length > 0,
+    );
+    list.sort((a, b) => Number(!a.group) - Number(!b.group));
+    return list;
+  }, [contexts]);
   const groupIds = ordered.flatMap((context) =>
     context.group ? [context.group.id] : [],
   );
   const groupSortable = useAnimatedReorder(groupIds, reorderProjectGroups, "y");
+
+  // The projects a keyboard arrow can actually land on: every expanded
+  // group's projects, in the same order they're drawn below.
+  const flatVisible = useMemo(() => {
+    const list: string[] = [];
+    for (const context of ordered) {
+      if (!context.group || !context.group.collapsed) list.push(...context.projects);
+    }
+    return list;
+  }, [ordered]);
+  const [focusedPath, setFocusedPath] = useState<string | null>(null);
+  useEffect(() => {
+    setFocusedPath((prev) => {
+      if (prev && flatVisible.some((path) => sameProjectPath(path, prev))) {
+        return prev;
+      }
+      const current = flatVisible.find((path) => sameProjectPath(path, cwd));
+      return current ?? flatVisible[0] ?? null;
+    });
+  }, [flatVisible, cwd]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (flatVisible.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const delta = e.key === "ArrowDown" ? 1 : -1;
+        setFocusedPath((prev) => {
+          const index = prev
+            ? flatVisible.findIndex((path) => sameProjectPath(path, prev))
+            : -1;
+          const next =
+            (index + delta + flatVisible.length) % flatVisible.length;
+          return flatVisible[next] ?? prev;
+        });
+        return;
+      }
+      if (e.key === "Enter") {
+        if (!focusedPath) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onSelectProject(focusedPath);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose?.();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [flatVisible, focusedPath, onSelectProject, onClose]);
 
   // Shared across every section's project list, so dropping one onto another
   // group can find it and light it up while the pointer is over it.
@@ -273,6 +335,7 @@ export function ContextPicker({
           context={context}
           active={context.id === activeId}
           cwd={cwd}
+          focusedPath={focusedPath}
           isBusy={isBusy}
           onActivate={onActivate}
           onSelectProject={onSelectProject}
@@ -295,6 +358,7 @@ function ContextPickerSection({
   context,
   active,
   cwd,
+  focusedPath,
   isBusy,
   onActivate,
   onSelectProject,
@@ -311,6 +375,7 @@ function ContextPickerSection({
   context: ProjectContext;
   active: boolean;
   cwd: string;
+  focusedPath: string | null;
   isBusy: (path: string) => boolean;
   onActivate: (contextId: string) => void;
   onSelectProject: (path: string) => void;
@@ -464,6 +529,7 @@ function ContextPickerSection({
                 key={path}
                 path={path}
                 current={sameProjectPath(path, cwd)}
+                focused={Boolean(focusedPath) && sameProjectPath(path, focusedPath!)}
                 busy={isBusy(path)}
                 sortable={sortable}
                 onSelect={onSelectProject}
@@ -480,6 +546,7 @@ function ContextPickerSection({
 function PickerProjectRow({
   path,
   current,
+  focused,
   busy,
   sortable,
   onSelect,
@@ -487,6 +554,7 @@ function PickerProjectRow({
 }: {
   path: string;
   current: boolean;
+  focused: boolean;
   busy: boolean;
   sortable: SortableHandle;
   onSelect: (path: string) => void;
@@ -516,7 +584,7 @@ function PickerProjectRow({
         current
           ? "bg-content/8 text-content"
           : "text-content/70 hover:bg-content/5 hover:text-content"
-      }`}
+      } ${focused && !current ? "ring-1 ring-inset ring-content/25" : ""}`}
     >
       <CurrentProjectIcon
         cwd={path}
