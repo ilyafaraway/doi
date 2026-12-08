@@ -16,8 +16,11 @@ cd "$(git rev-parse --show-toplevel)"
 git fetch -q origin main
 LOCAL=$(git rev-parse main)
 REMOTE=$(git rev-parse origin/main)
-if [[ "$LOCAL" != "$REMOTE" ]]; then
-  echo "main на Маке и на GitHub отличаются. Сначала запушь коммиты: git push origin main" >&2
+# Агенты из worktree пушат прямо в origin/main, и локальный main просто
+# отстаёт: это не мешает, собирается origin/main. Стоп только если на Маке
+# есть коммиты main, которых нет на GitHub.
+if [[ "$LOCAL" != "$REMOTE" ]] && ! git merge-base --is-ancestor "$LOCAL" "$REMOTE"; then
+  echo "В main на Маке есть коммиты, которых нет на GitHub. Сначала запушь их: git push origin main" >&2
   exit 1
 fi
 
