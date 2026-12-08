@@ -2444,7 +2444,7 @@ export function Composer({
                   />
                   {controlsBeside ? (
                     <ModelControlPills
-                      separateSpeed={currentProviderOnly}
+                      chatControls={currentProviderOnly}
                       harness={harness}
                       model={model}
                       values={modelSettings}

@@ -1091,13 +1091,50 @@ export function ModelPicker({
   );
 }
 
+type FastSwitch = {
+  setting: ModelSetting;
+  onValue: string;
+  offValue: string;
+};
+
+function fastSwitchFor(setting: ModelSetting): FastSwitch | undefined {
+  if (setting.id === "fast" && setting.kind === "toggle") {
+    return { setting, onValue: "true", offValue: "false" };
+  }
+  if (
+    setting.id !== "serviceTier" ||
+    setting.options.length !== 2 ||
+    !setting.options.some(({ value }) => value === "default")
+  ) {
+    return undefined;
+  }
+  const option = setting.options.find(
+    ({ value, label }) => value === "fast" || label.toLowerCase() === "fast",
+  );
+  return option
+    ? { setting, onValue: option.value, offValue: "default" }
+    : undefined;
+}
+
+function fastSwitchIsOn(
+  fast: FastSwitch,
+  values: Record<string, string>,
+): boolean {
+  const value = settingValue(fast.setting, values);
+  return (
+    value === fast.onValue ||
+    (fast.setting.id === "serviceTier" &&
+      (value === "fast" || value === "priority"))
+  );
+}
+
 export function ModelControlPills({
   harness,
   model,
   values,
   variant = "pill",
   labelClassName,
-  separateSpeed = false,
+  chatControls = false,
   onSettingsChange,
   onClose,
 }: Pick<
@@ -1109,7 +1146,7 @@ export function ModelControlPills({
   | "labelClassName"
   | "onSettingsChange"
   | "onClose"
-> & { separateSpeed?: boolean }) {
+> & { chatControls?: boolean }) {
   const catalogVersion = useSyncExternalStore(
     subscribeModels,
     getModelSnapshot,
@@ -1121,34 +1158,31 @@ export function ModelControlPills({
   const effort = pills.find(
     (setting) => setting.kind === "select" && isEffortSetting(setting),
   );
+  const fast = chatControls
+    ? pills.map(fastSwitchFor).find((candidate) => candidate != null)
+    : undefined;
   const groupedSettings = effort
     ? pills.filter(({ id }) =>
-        separateSpeed ? id === "context" : id === "fast" || id === "serviceTier",
+        chatControls ? id === "context" : id === "fast" || id === "serviceTier",
       )
     : [];
   if (pills.length === 0) return null;
   return (
     <>
       {pills.map((setting) => {
-        if (groupedSettings.some((grouped) => grouped.id === setting.id)) {
+        if (
+          groupedSettings.some((grouped) => grouped.id === setting.id) ||
+          (effort && fast?.setting.id === setting.id)
+        ) {
           return null;
         }
-        const fast =
-          separateSpeed &&
-          setting.id === "serviceTier" &&
-          setting.options.length === 2 &&
-          setting.options.some(({ value }) => value === "default")
-            ? setting.options.find(
-                ({ value, label }) =>
-                  value === "fast" || label.toLowerCase() === "fast",
-              )
-            : undefined;
-        return setting.kind === "toggle" || fast ? (
+        const standaloneFast = fast?.setting.id === setting.id ? fast : undefined;
+        return setting.kind === "toggle" || standaloneFast ? (
           <TogglePill
             key={setting.id}
-            setting={fast ? { ...setting, label: "Fast" } : setting}
-            onValue={fast?.value}
-            offValue={fast ? "default" : undefined}
+            setting={standaloneFast ? { ...setting, label: "Fast" } : setting}
+            onValue={standaloneFast?.onValue}
+            offValue={standaloneFast?.offValue}
             values={values}
             variant={variant}
             onSettingsChange={onSettingsChange}
@@ -1162,6 +1196,8 @@ export function ModelControlPills({
             labelClassName={labelClassName}
             onSettingsChange={onSettingsChange}
             onClose={onClose}
+            chatControls={chatControls}
+            fastSwitch={setting.id === effort?.id ? fast : undefined}
             additionalSettings={
               setting.id === effort?.id ? groupedSettings : undefined
             }
@@ -1266,10 +1302,7 @@ function TogglePill({
   variant?: Variant;
   onSettingsChange: (settings: Record<string, string>) => void;
 }) {
-  const value = settingValue(setting, values);
-  const on =
-    value === onValue ||
-    (setting.id === "serviceTier" && (value === "fast" || value === "priority"));
+  const on = fastSwitchIsOn({ setting, onValue, offValue }, values);
   const toggle = () =>
     onSettingsChange({ ...values, [setting.id]: on ? offValue : onValue });
   if (variant === "plain") {
@@ -1327,6 +1360,8 @@ function SelectPill({
   onSettingsChange,
   onClose,
   additionalSettings,
+  chatControls = false,
+  fastSwitch,
 }: {
   setting: ModelSetting;
   values: Record<string, string>;
@@ -1337,6 +1372,8 @@ function SelectPill({
   onSettingsChange: (settings: Record<string, string>) => void;
   onClose?: () => void;
   additionalSettings?: ModelSetting[];
+  chatControls?: boolean;
+  fastSwitch?: FastSwitch;
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -1344,15 +1381,21 @@ function SelectPill({
   const menuId = useId();
 
   const value = settingValue(setting, values);
-  const valueLabel = settingValueLabel(setting, values);
+  const fastOn = fastSwitch != null && fastSwitchIsOn(fastSwitch, values);
+  const valueLabel = `${settingValueLabel(setting, values)}${fastOn ? " Fast" : ""}`;
   const label = settingLabel(setting);
-  const iconic = isEffortSetting(setting) || setting.id === "serviceTier";
+  const showEffortIcon = isEffortSetting(setting) && !chatControls;
+  const iconic = showEffortIcon || setting.id === "serviceTier";
+  const firstIndex = fastSwitch ? -1 : 0;
   const menuSettings = [setting, ...(additionalSettings ?? [])];
   const grouped = menuSettings.length > 1;
   const menuOptions = menuSettings.flatMap((menuSetting) =>
     menuSetting.options.map((option) => ({ setting: menuSetting, option })),
   );
-  const menuLabels = menuSettings.map(settingLabel);
+  const menuLabels = [
+    ...(fastSwitch ? ["Fast"] : []),
+    ...menuSettings.map(settingLabel),
+  ];
   const menuLabel =
     menuLabels.length < 3
       ? menuLabels.join(" and ")
@@ -1367,6 +1410,13 @@ function SelectPill({
     );
     setActive(selectedIndex >= 0 ? selectedIndex : 0);
     setOpen(true);
+  };
+  const toggleFast = () => {
+    if (!fastSwitch) return;
+    onSettingsChange({
+      ...values,
+      [fastSwitch.setting.id]: fastOn ? fastSwitch.offValue : fastSwitch.onValue,
+    });
   };
   const pick = (pickedSetting: ModelSetting, optionValue: string) => {
     onSettingsChange({ ...values, [pickedSetting.id]: optionValue });
@@ -1387,7 +1437,7 @@ function SelectPill({
         onClick={() => (open ? dismiss(true) : openPicker())}
         className={controlClass(variant, open)}
       >
-        {isEffortSetting(setting) ? (
+        {showEffortIcon ? (
           <Gauge className="size-3.5 shrink-0" strokeWidth={1.75} />
         ) : setting.id === "serviceTier" ? (
           <Zap className="size-3.5 shrink-0" strokeWidth={1.75} />
@@ -1414,26 +1464,57 @@ function SelectPill({
           onDismiss={(reason) => dismiss(reason === "escape")}
           role="menu"
           aria-label={menuLabel}
-          aria-activedescendant={`${menuId}-${active}`}
+          aria-activedescendant={`${menuId}-${Math.max(firstIndex, active)}`}
           tabIndex={-1}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
               const direction = event.key === "ArrowDown" ? 1 : -1;
-              setActive(
-                (index) =>
-                  (index + direction + menuOptions.length) % menuOptions.length,
-              );
+              setActive((index) => {
+                const next = Math.max(firstIndex, index) + direction;
+                if (next < firstIndex) return menuOptions.length - 1;
+                return next >= menuOptions.length ? firstIndex : next;
+              });
               return;
             }
             if (event.key !== "Enter" && event.key !== " ") return;
             event.preventDefault();
+            if (active === -1 && fastSwitch) {
+              toggleFast();
+              return;
+            }
             const item = menuOptions[active];
             if (item) pick(item.setting, item.option.value);
           }}
           data-model-control
           className="p-1 font-sans"
         >
+          {fastSwitch ? (
+            <>
+              <button
+                id={`${menuId}--1`}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={fastOn}
+                tabIndex={-1}
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setActive(-1)}
+                onClick={toggleFast}
+                className={`flex h-8 w-full items-center justify-between rounded-lg px-2 text-left text-[13px] text-content ${active === -1 ? "bg-selection" : ""}`}
+              >
+                Fast
+                <span
+                  aria-hidden="true"
+                  className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${fastOn ? "bg-accent" : "bg-content/20"}`}
+                >
+                  <span
+                    className={`absolute top-0.5 size-3 rounded-full bg-white transition-[left] ${fastOn ? "left-3.5" : "left-0.5"}`}
+                  />
+                </span>
+              </button>
+              <div role="separator" className="my-1 h-px bg-content/10" />
+            </>
+          ) : null}
           {menuSettings.map((menuSetting, groupIndex) => (
             <Fragment key={menuSetting.id}>
               {groupIndex > 0 ? (
@@ -1469,7 +1550,7 @@ function SelectPill({
                       onMouseEnter={() => setActive(index)}
                       onClick={() => pick(menuSetting, option.value)}
                       className={`flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] text-content ${
-                        highlighted ? "bg-selection" : "hover:bg-content/5"
+                        highlighted ? "bg-selection" : chatControls ? "" : "hover:bg-content/5"
                       } ${tileTone ? "codex-effort-option" : ""}`}
                       data-effort-tone={tileTone}
                     >

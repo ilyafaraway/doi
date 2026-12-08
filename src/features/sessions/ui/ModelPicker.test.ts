@@ -156,7 +156,7 @@ describe("model picker", () => {
     expect(onChange).toHaveBeenCalledWith("codex", "codex:fixture");
   });
 
-  it("toggles Codex Fast independently of reasoning", () => {
+  it("toggles Codex Fast from the effort menu without changing the effort", () => {
     setHarnessModels("codex", [
       {
         id: "codex:fixture",
@@ -168,7 +168,10 @@ describe("model picker", () => {
             label: "Reasoning",
             kind: "select",
             value: "high",
-            options: [{ value: "high", label: "High" }],
+            options: [
+              { value: "low", label: "Low" },
+              { value: "high", label: "High" },
+            ],
           },
           {
             id: "serviceTier",
@@ -191,32 +194,52 @@ describe("model picker", () => {
             harness: "codex",
             model: "codex:fixture",
             values: { reasoningEffort: "high", serviceTier },
-            separateSpeed: true,
+            chatControls: true,
             onSettingsChange,
           }),
         ),
       );
 
     render("default");
-    expect(
-      container.querySelector('button[aria-label="Reasoning: High"]'),
-    ).toBeTruthy();
-    const fastButton = () =>
-      container.querySelector<HTMLButtonElement>('button[aria-label^="Fast:"]')!;
-    expect(fastButton().getAttribute("aria-pressed")).toBe("false");
-    act(() => fastButton().click());
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Reasoning: High"]',
+    )!;
+    expect(trigger.textContent).toBe("High");
+    expect(trigger.querySelectorAll("svg")).toHaveLength(1);
+    expect(container.querySelectorAll("button")).toHaveLength(1);
+    act(() => trigger.click());
+
+    const menu = container.querySelector('[role="menu"]')!;
+    const fastButton = menu.querySelector<HTMLButtonElement>(
+      '[role="menuitemcheckbox"]',
+    )!;
+    const [low, high] = menu.querySelectorAll('[role="menuitemradio"]');
+    expect(menu.querySelector("button")).toBe(fastButton);
+    expect(fastButton.nextElementSibling?.getAttribute("role")).toBe("separator");
+    expect(fastButton.getAttribute("aria-checked")).toBe("false");
+    expect(high.classList.contains("bg-selection")).toBe(true);
+    hover(low);
+    expect(low.classList.contains("bg-selection")).toBe(true);
+    expect(high.classList.contains("bg-selection")).toBe(false);
+    expect(high.getAttribute("aria-checked")).toBe("true");
+
+    keyDown(menu, "ArrowUp");
+    expect(fastButton.classList.contains("bg-selection")).toBe(true);
+    keyDown(menu, " ");
     expect(onSettingsChange).toHaveBeenLastCalledWith({
       reasoningEffort: "high",
       serviceTier: "priority",
     });
 
     render("priority");
-    expect(fastButton().getAttribute("aria-pressed")).toBe("true");
-    act(() => fastButton().click());
+    expect(trigger.textContent).toBe("High Fast");
+    expect(fastButton.getAttribute("aria-checked")).toBe("true");
+    act(() => fastButton.click());
     expect(onSettingsChange).toHaveBeenLastCalledWith({
       reasoningEffort: "high",
       serviceTier: "default",
     });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("shows the model name and effort in the combined picker", () => {

@@ -45,7 +45,7 @@
 | Доработка | Где лежит | Зачем |
 | --- | --- | --- |
 | Аккаунты на каждую папку | `src/features/providers/model/providerAccounts.ts`, `src-tauri/src/provider_router.rs` | Свой Claude/Codex на папку. Роутер по API, ключи в macOS Keychain. |
-| Выбор модели и глубины размышления | `src/features/sessions/ui/Composer.tsx`, `src/features/sessions/ui/ModelPicker.tsx`, `src/integrations/harness/providers/codex/codexCatalog.ts` | В чате Claude/Codex отдельные кнопки модели, глубины и Fast. Список Codex загружается для аккаунта чата. |
+| Выбор модели и глубины размышления | `src/features/sessions/ui/Composer.tsx`, `src/features/sessions/ui/ModelPicker.tsx`, `src/integrations/harness/providers/codex/codexCatalog.ts` | В чате Claude/Codex отдельные кнопки модели и глубины. Fast переключается сверху в меню глубины. Список Codex загружается для аккаунта чата. |
 | Только локально | `src/shared/localOnly.ts`, `src-tauri/src/local_only.rs`, `crates/doi-core/src/local_only.rs` | Приложение не ходит к серверам автора. |
 | Телефон через Tailscale | `src-tauri/src/phone_remote.rs`, `docs/phone-remote.md` | Страница в браузере телефона. Без Expo и без сервера автора. |
 | Mobile-пэйринг и Phone via Tailscale спрятаны и выключены (2026-12-06) | `src-tauri/src/lib.rs`, `src/features/mobile/hooks/useMobileWorkspace.ts`, `src/features/phone-remote/hooks/usePhoneRemote.ts`, `src/features/settings/ui/SettingsView.tsx`, `src/features/settings/model/settings.ts` | По просьбе владельца: обе функции про телефон не видны и не работают (код не удалён, легко включить обратно). |
