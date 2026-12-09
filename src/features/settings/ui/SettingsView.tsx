@@ -10,6 +10,8 @@ import {
 } from "../model/contextsLayout";
 // doi fork: Mono layout
 import { saveMonoLayout, useMonoLayout } from "../model/monoLayout";
+import { useSpaces } from "../../spaces/model/spaces";
+import { useSettingsSpace } from "../../spaces/model/spaceAppearance";
 import { localOnly } from "../../../shared/localOnly";
 import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -577,6 +579,13 @@ export function SettingsView({
   // card ends 6px short of the window, so the padding keeps both ends 10px
   // inside the card's edges.
   const inTitleBar = headerHost !== undefined;
+  // doi fork: Mono layout — a space's own settings name the space.
+  const settingsSpaceId = useSettingsSpace();
+  const monoLayoutOn = useMonoLayout();
+  const { spaces: allSpaces } = useSpaces();
+  const settingsSpace = monoLayoutOn
+    ? allSpaces.find((space) => space.id === settingsSpaceId)
+    : undefined;
   const settingsHeader = (
     <>
       <div
@@ -588,6 +597,16 @@ export function SettingsView({
         <span aria-hidden className="shrink-0 text-content/25">
           /
         </span>
+        {settingsSpace ? (
+          <>
+            <span className="shrink-0 text-content/45">
+              {settingsSpace.name}
+            </span>
+            <span aria-hidden className="shrink-0 text-content/25">
+              /
+            </span>
+          </>
+        ) : null}
         <span className="min-w-0 truncate text-content">
           {settingsSectionLabel(section)}
         </span>

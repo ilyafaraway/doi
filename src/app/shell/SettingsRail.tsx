@@ -19,6 +19,24 @@ import {
   settingsSectionsByGroup,
   type SettingsSectionId,
 } from "../../features/settings/model/settings";
+// doi fork: Mono layout — settings of a single space.
+import type { ReactNode } from "react";
+import { useMonoLayout } from "../../features/settings/model/monoLayout";
+import {
+  saveActiveSpaceId,
+  spaceColor,
+  useSpaces,
+} from "../../features/spaces/model/spaces";
+import {
+  openSettingsSpace,
+  useSettingsSpace,
+} from "../../features/spaces/model/spaceAppearance";
+import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
+
+/** doi fork: the sections a space has its own copy of. */
+const SPACE_SECTIONS: { id: SettingsSectionId; label: string }[] = [
+  { id: "appearance", label: "Appearance" },
+];
 
 const SECTION_ICONS: Record<SettingsSectionId, IconComponent> = {
   general: SlidersHorizontal,
@@ -44,6 +62,55 @@ type Props = {
 /** Body of the project rail while settings are open. */
 export function SettingsNav({ section, onSelect, onClose }: Props) {
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
+  // doi fork: Mono layout — a Spaces group, and a second level per space.
+  const monoLayout = useMonoLayout();
+  const { spaces } = useSpaces();
+  const openSpaceId = useSettingsSpace();
+  const openSpace = monoLayout
+    ? spaces.find((space) => space.id === openSpaceId)
+    : undefined;
+
+  if (openSpace) {
+    return (
+      <>
+        <div
+          ref={lockOverscroll}
+          aria-label={`${openSpace.name} settings`}
+          className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-none px-2 py-3"
+        >
+          <NavRow
+            label="Settings"
+            icon={ArrowLeft}
+            onClick={() => openSettingsSpace(null)}
+          />
+          <div className="flex flex-col gap-px">
+            <div className="px-2 pb-1 text-xs font-semibold text-content/35">
+              {openSpace.name}
+            </div>
+            {SPACE_SECTIONS.map((item) => (
+              <NavRow
+                key={item.id}
+                label={item.label}
+                icon={SECTION_ICONS[item.id]}
+                active={item.id === section}
+                onClick={() => onSelect(item.id)}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-col gap-px p-2">
+          <NavRow
+            label="Back"
+            icon={ArrowLeft}
+            onClick={() => {
+              openSettingsSpace(null);
+              onClose();
+            }}
+          />
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -68,6 +135,33 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
             ))}
           </div>
         ))}
+        {monoLayout && spaces.length ? (
+          <div className="flex flex-col gap-px">
+            <div className="px-2 pb-1 text-xs font-semibold text-content/35">
+              Spaces
+            </div>
+            {spaces.map((space) => (
+              <NavRow
+                key={space.id}
+                label={space.name}
+                iconNode={
+                  <ProjectMascot
+                    project={space.id}
+                    color={spaceColor(space)}
+                    name={null}
+                    className="size-4 shrink-0"
+                  />
+                }
+                onClick={() => {
+                  // Its look is the one on screen while its settings are open.
+                  saveActiveSpaceId(space.id);
+                  openSettingsSpace(space.id);
+                  onSelect(SPACE_SECTIONS[0].id);
+                }}
+              />
+            ))}
+          </div>
+        ) : null}
       </div>
       <div className="flex shrink-0 flex-col gap-px p-2">
         <NavRow label="Back" icon={ArrowLeft} onClick={onClose} />
@@ -79,11 +173,14 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
 function NavRow({
   label,
   icon: Icon,
+  iconNode,
   active = false,
   onClick,
 }: {
   label: string;
-  icon: IconComponent;
+  icon?: IconComponent;
+  /** doi fork: a ready-made icon, such as a space's mascot. */
+  iconNode?: ReactNode;
   active?: boolean;
   onClick: () => void;
 }) {
@@ -98,7 +195,10 @@ function NavRow({
           : "text-content/50 hover:bg-content/5 hover:text-content"
       }`}
     >
-      <Icon className="size-4 shrink-0 opacity-70" strokeWidth={1.75} />
+      {iconNode ??
+        (Icon ? (
+          <Icon className="size-4 shrink-0 opacity-70" strokeWidth={1.75} />
+        ) : null)}
       <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">
         {label}
       </span>

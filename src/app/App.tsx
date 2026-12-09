@@ -10,6 +10,12 @@ import {
   useMonoLayout,
 } from "../features/settings/model/monoLayout";
 import {
+  APP_LOOK,
+  captureLook,
+  switchLook,
+} from "../features/spaces/model/spaceAppearance";
+import { reapplyStoredAppearance } from "../features/settings/model/appearance";
+import {
   spaceProjects,
   stepActiveSpace,
   useSpaces,
@@ -2178,6 +2184,26 @@ function Workspace({
         )
       : [];
   }, [insetLayout, monoLayoutActive, monoSpaces, monoActiveSpaceId, recents]);
+  // doi fork: Mono layout — each space has its own look; outside the layout
+  // the app's own look comes back (see spaceAppearance.ts).
+  const lookOwner =
+    insetLayout && monoLayoutActive && monoActiveSpaceId
+      ? monoActiveSpaceId
+      : APP_LOOK;
+  const lookOwnerRef = useRef<string | undefined>(undefined);
+  const [lookRevision, setLookRevision] = useState(0);
+  useEffect(() => {
+    const previous = lookOwnerRef.current;
+    lookOwnerRef.current = lookOwner;
+    if (previous === undefined) {
+      captureLook(lookOwner);
+      return;
+    }
+    if (previous === lookOwner) return;
+    switchLook(previous, lookOwner);
+    reapplyStoredAppearance();
+    setLookRevision((value) => value + 1);
+  }, [lookOwner]);
   const appViewScope =
     insetLayout && !contextsMode && looksLikeProject(sidebarCwd)
       ? sidebarCwd
@@ -15050,6 +15076,9 @@ function Workspace({
                   ) : null}
                   {settingsOpen ? (
                     <SettingsView
+                      // doi fork: Mono layout — reread the look after a
+                      // space switch swapped it.
+                      key={lookRevision}
                       section={settingsSection}
                       anchor={settingsAnchor}
                       notificationProjectPath={notificationProjectPath}

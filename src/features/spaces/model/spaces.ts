@@ -6,6 +6,7 @@ import {
 } from "../../projects/model/projectGroups";
 import { TAB_GROUP_COLORS } from "../../workspace/model/tabGroups";
 import { monoForSession } from "../../monos/model/mono";
+import { forgetLook } from "./spaceAppearance";
 
 /**
  * doi fork: a space is the top level of the Mono layout — one job, or the
@@ -147,6 +148,7 @@ export function updateSpace(
 
 export function deleteSpace(id: string): void {
   saveSpaces(loadSpaces().filter((space) => space.id !== id));
+  forgetLook(id);
   if (loadActiveSpaceId() === id) saveActiveSpaceId(undefined);
 }
 

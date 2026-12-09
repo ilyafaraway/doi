@@ -419,6 +419,24 @@ function applyStoredTheme() {
   applyThemePreference(loadThemePreference());
 }
 
+/**
+ * doi fork: Mono layout — apply whatever look is in storage again, after a
+ * space switch swapped in that space's appearance values.
+ */
+export function reapplyStoredAppearance() {
+  applyStoredTheme();
+  applySidebarOpacity(loadSidebarOpacity());
+  applySidebarBlur(loadSidebarBlur());
+  applyBodyGlass(loadBodyGlass());
+  applyChatBackground(loadChatBackgroundPath());
+  applyChatBackgroundEmptyOpacity(loadChatBackgroundEmptyOpacity());
+  applyChatBackgroundSessionOpacity(loadChatBackgroundSessionOpacity());
+  applyChatBackgroundScope(loadChatBackgroundScope());
+  applyDiffPalette(loadDiffPalette());
+  if (typeof window !== "undefined")
+    window.dispatchEvent(new Event(CHAT_BACKGROUND_PATH_CHANGE_EVENT));
+}
+
 export function initAppearance() {
   document.documentElement.classList.toggle("is-mac", IS_MAC);
   applyStoredTheme();
