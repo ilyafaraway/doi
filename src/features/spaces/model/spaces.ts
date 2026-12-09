@@ -37,6 +37,13 @@ export type Space = {
   accounts?: Partial<Record<SpaceAccountProvider, string>>;
   /** Agents hidden from the model picker in this space. */
   hiddenProviders?: HarnessId[];
+  /**
+   * Whether the space's Mono runs as the Hermes bot of the same name.
+   * Defaults to true (existing spaces keep running on Hermes); set to
+   * false to run the space's Mono like any other, on the model picked in
+   * its own chat (Claude, Codex, ...).
+   */
+  hermesBot?: boolean;
 };
 
 export type SpaceAccountProvider = "claude" | "codex";
@@ -81,6 +88,7 @@ function normalizeSpace(value: unknown): Space | null {
       : {}),
     ...normalizeAccounts(candidate.accounts),
     ...(hiddenProviders.length ? { hiddenProviders } : {}),
+    ...(candidate.hermesBot === false ? { hermesBot: false as const } : {}),
   };
 }
 
@@ -122,6 +130,18 @@ export function setSpaceProviderHidden(
     else hiddenProviders.delete(provider);
     const next: Space = { ...space, hiddenProviders: [...hiddenProviders] };
     if (!next.hiddenProviders?.length) delete next.hiddenProviders;
+    return next;
+  });
+}
+
+/**
+ * Sets whether the space's Mono runs on its Hermes bot (the default) or on
+ * a model picked directly in its own chat, like any other Mono.
+ */
+export function setSpaceHermesBot(spaceId: string, enabled: boolean): void {
+  updateSpace(spaceId, (space) => {
+    const next: Space = { ...space, hermesBot: enabled };
+    if (enabled) delete next.hermesBot;
     return next;
   });
 }
@@ -249,39 +269,59 @@ export function spaceBotName(space: Pick<Space, "name">): string | undefined {
   return name || undefined;
 }
 
+/**
+ * The space's Mono's display name: the bot slug while it runs on Hermes,
+ * the space's own name once that's switched off.
+ */
+export function spaceMonoName(
+  space: Pick<Space, "name" | "hermesBot">,
+): string {
+  if (space.hermesBot === false) return space.name;
+  return spaceBotName(space) ?? space.name;
+}
+
 /** The Hermes bot for a Mono chat that belongs to a space, if any. */
 export function hermesProfileForSession(sessionId: string): string | undefined {
   const mono = monoForSession(sessionId);
-  if (!mono) return undefined;
+  if (mono?.harness !== "hermes") return undefined;
   const space = loadSpaces().find((item) => item.monoId === mono.id);
   return space ? spaceBotName(space) : undefined;
 }
 
 /**
- * The space's Mono, made on first use: named after its bot, started on
- * Hermes, and always given the space's current projects.
+ * The space's Mono, made on first use and always given the space's current
+ * projects. Runs as the Hermes bot of the same name unless the space opted
+ * out (`hermesBot: false`), in which case it keeps whatever model its own
+ * chat is set to, like any other Mono.
  */
 export function ensureSpaceMono(
   space: Space,
   projectPaths: readonly string[],
 ): string {
   const projects = spaceProjects(space, projectPaths);
-  const bot = spaceBotName(space) ?? space.name;
+  const onHermes = space.hermesBot !== false;
+  const bot = spaceMonoName(space);
   const existing =
     space.monoId && findMono(space.monoId) ? space.monoId : undefined;
   if (existing) {
     updateMono(existing, (mono) => {
       const next = { ...mono, projects, name: bot };
-      if (mono.harness === "hermes") return next;
-      // A Mono made before spaces ran on Hermes: its chat starts afresh on
-      // Hermes; the old conversation stays in the history.
+      if (onHermes === (mono.harness === "hermes")) return next;
+      // Switching which bot runs this space's Mono: its chat starts afresh
+      // on the new one; the old conversation stays in the history.
       delete next.sessionId;
-      return { ...next, harness: "hermes" as const };
+      if (onHermes) return { ...next, harness: "hermes" as const };
+      delete next.harness;
+      return next;
     });
     return existing;
   }
   const id = createMono(projects).id;
-  updateMono(id, (mono) => ({ ...mono, name: bot, harness: "hermes" }));
+  updateMono(id, (mono) => ({
+    ...mono,
+    name: bot,
+    ...(onHermes ? { harness: "hermes" as const } : {}),
+  }));
   updateSpace(space.id, (current) => ({ ...current, monoId: id }));
   return id;
 }

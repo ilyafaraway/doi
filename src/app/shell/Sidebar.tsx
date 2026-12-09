@@ -201,7 +201,7 @@ import { MonoSpaceHeader } from "./MonoSpacesSidebar";
 import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
 import {
   saveActiveSpaceId,
-  spaceBotName,
+  spaceMonoName,
   spaceColor,
   ensureSpaceMono,
   useSpaces,
@@ -4120,7 +4120,7 @@ function MonoSpaceBotNav({
   const { spaces, activeId } = useSpaces();
   const space = spaces.find((item) => item.id === activeId);
   if (!space || !monos) return null;
-  const bot = spaceBotName(space) ?? space.name;
+  const bot = spaceMonoName(space);
   const monoId =
     space.monoId && findMono(space.monoId) ? space.monoId : undefined;
   const open = () =>

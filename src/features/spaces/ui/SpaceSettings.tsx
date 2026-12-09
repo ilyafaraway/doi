@@ -23,6 +23,8 @@ import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import {
   setSpaceAccount,
   setSpaceProviderHidden,
+  setSpaceHermesBot,
+  spaceBotName,
   type Space,
   type SpaceAccountProvider,
 } from "../model/spaces";
@@ -68,6 +70,7 @@ function NoGroups({ space }: { space: Space }) {
 
 /** Default Claude and Codex accounts for the space's project folders. */
 export function SpaceAccountsSettings({ space }: { space: Space }) {
+  const botName = spaceBotName(space);
   const version = useVersion();
   const projects = useMemo(() => {
     void version;
@@ -76,6 +79,21 @@ export function SpaceAccountsSettings({ space }: { space: Space }) {
 
   return (
     <section data-setting-id="space-accounts" className="space-y-4">
+      <div data-setting-id="space-mono-hermes" className={`${CARD} space-y-2 p-4`}>
+        <label className="flex items-center gap-2 text-[13px]">
+          <input
+            type="checkbox"
+            checked={space.hermesBot !== false}
+            onChange={(event) => setSpaceHermesBot(space.id, event.target.checked)}
+          />
+          <span>Use Hermes for Mono{botName ? ` (${botName})` : ""}</span>
+        </label>
+        <p className="text-xs text-content/55">
+          Turn this off to choose a model in the Mono chat. Click Mono in the
+          sidebar to apply the change. A fresh chat opens and the previous chat
+          stays in history.
+        </p>
+      </div>
       <p className="max-w-xl text-xs text-content/55">
         The account every project of {space.name} starts chats on, unless the
         project folder, its group or its profile picked one of its own.

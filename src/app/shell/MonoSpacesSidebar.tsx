@@ -17,7 +17,7 @@ import {
   createSpace,
   deleteSpace,
   saveActiveSpaceId,
-  spaceBotName,
+  spaceMonoName,
   updateSpace,
   useSpaces,
   type Space,
@@ -106,7 +106,7 @@ function SpaceNameInput({
       if (space.monoId && findMono(space.monoId))
         updateMono(space.monoId, (mono) => ({
           ...mono,
-          name: spaceBotName({ name: next }) ?? next,
+          name: spaceMonoName({ name: next, hermesBot: space.hermesBot }),
         }));
     }
     onDone();

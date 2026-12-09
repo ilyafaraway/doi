@@ -1,13 +1,17 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from "vitest";
+import { findMono, saveMonoSessionId } from "../../monos/model/mono";
 import { pathKey } from "../../../shared/lib/paths";
 import {
   createSpace,
   deleteSpace,
+  ensureSpaceMono,
+  hermesProfileForSession,
   loadActiveSpaceId,
   loadSpaces,
   resolveActiveSpaceId,
   saveActiveSpaceId,
+  setSpaceHermesBot,
   stepActiveSpace,
   spaceBotName,
   spaceForGroup,
@@ -89,6 +93,30 @@ describe("spaces", () => {
     expect(loadActiveSpaceId()).toBe(a.id);
     stepActiveSpace(-1);
     expect(loadActiveSpaceId()).toBe(b.id);
+  });
+
+  it("switches one space's Mono between Hermes and model selection", () => {
+    const space = createSpace("Work");
+    const other = createSpace("Home");
+    const monoId = ensureSpaceMono(space, []);
+    saveMonoSessionId(monoId, "work-hermes");
+    expect(hermesProfileForSession("work-hermes")).toBe("work");
+
+    setSpaceHermesBot(space.id, false);
+    expect(hermesProfileForSession("work-hermes")).toBe("work");
+    expect(ensureSpaceMono(loadSpaces()[0], [])).toBe(monoId);
+    expect(findMono(monoId)?.sessionId).toBeUndefined();
+    expect(findMono(monoId)?.harness).toBeUndefined();
+    saveMonoSessionId(monoId, "work-chat");
+    ensureSpaceMono(loadSpaces()[0], []);
+    expect(findMono(monoId)?.sessionId).toBe("work-chat");
+    expect(hermesProfileForSession("work-chat")).toBeUndefined();
+    expect(findMono(ensureSpaceMono(other, []))?.harness).toBe("hermes");
+
+    setSpaceHermesBot(space.id, true);
+    expect(ensureSpaceMono(loadSpaces()[0], [])).toBe(monoId);
+    expect(findMono(monoId)?.sessionId).toBeUndefined();
+    expect(findMono(monoId)?.harness).toBe("hermes");
   });
 
   it("names a space's Hermes bot in lowercase letters and digits", () => {
