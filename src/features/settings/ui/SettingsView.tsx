@@ -16,6 +16,7 @@ import { useSettingsSpace } from "../../spaces/model/spaceAppearance";
 import {
   SpaceAccountsSettings,
   SpaceMcpSettings,
+  SpaceProvidersSettings,
 } from "../../spaces/ui/SpaceSettings";
 import { localOnly } from "../../../shared/localOnly";
 import { createPortal } from "react-dom";
@@ -591,7 +592,7 @@ export function SettingsView({
   const settingsSpace = monoLayoutOn
     ? allSpaces.find((space) => space.id === settingsSpaceId)
     : undefined;
-  // doi fork: Mono layout — a space's own Accounts and MCP pages.
+  // doi fork: Mono layout — a space's own Providers and MCP pages.
   const spacePage =
     settingsSpace && (section === "providers" || section === "mcp")
       ? settingsSpace
@@ -599,7 +600,7 @@ export function SettingsView({
   const sectionTitle = spacePage
     ? section === "mcp"
       ? "MCP"
-      : "Accounts"
+      : "Providers & Accounts"
     : settingsSectionLabel(section);
   const sectionDescription = spacePage
     ? ""
@@ -718,12 +719,15 @@ export function SettingsView({
               {section === "chat" ? <ChatPage /> : null}
               {section === "keybindings" ? <KeybindingsPage /> : null}
               {section === "monos" ? <MonosPage /> : null}
-              {/* doi fork: Mono layout — a space's own Accounts and MCP. */}
+              {/* doi fork: Mono layout — a space's own Providers and MCP. */}
               {spacePage && section === "mcp" ? (
                 <SpaceMcpSettings space={spacePage} />
               ) : null}
               {spacePage && section === "providers" ? (
-                <SpaceAccountsSettings space={spacePage} />
+                <div className="flex flex-col gap-10">
+                  <SpaceProvidersSettings space={spacePage} />
+                  <SpaceAccountsSettings space={spacePage} />
+                </div>
               ) : null}
               {!spacePage && section === "mcp" ? (
                 // doi fork: profiles replace the per-CLI MCP list.

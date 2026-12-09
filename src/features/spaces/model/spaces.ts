@@ -3,14 +3,16 @@ import { pathKey } from "../../../shared/lib/paths";
 import {
   loadProjectGroupAssignments,
   loadProjectGroups,
+  projectGroupIdForPath,
 } from "../../projects/model/projectGroups";
-import { TAB_GROUP_COLORS } from "../../workspace/model/tabGroups";
+import { TAB_GROUP_COLORS } from "../../workspace/model/tabGroupColors";
 import {
   createMono,
   findMono,
   monoForSession,
   updateMono,
 } from "../../monos/model/mono";
+import type { HarnessId } from "../../sessions/model/session";
 import { forgetLook } from "./spaceAppearance";
 
 /**
@@ -33,6 +35,8 @@ export type Space = {
    * none themselves (see `inheritedProviderAccountId`).
    */
   accounts?: Partial<Record<SpaceAccountProvider, string>>;
+  /** Agents hidden from the model picker in this space. */
+  hiddenProviders?: HarnessId[];
   /**
    * Whether the space's Mono runs as the Hermes bot of the same name.
    * Defaults to true (existing spaces keep running on Hermes); set to
@@ -65,6 +69,15 @@ function normalizeSpace(value: unknown): Space | null {
         (id): id is string => typeof id === "string" && id.length > 0,
       )
     : [];
+  const hiddenProviders = Array.isArray(candidate.hiddenProviders)
+    ? [
+        ...new Set(
+          candidate.hiddenProviders.filter(
+            (id): id is HarnessId => typeof id === "string" && id.length > 0,
+          ),
+        ),
+      ]
+    : [];
   return {
     id: candidate.id,
     name: candidate.name.trim(),
@@ -74,6 +87,7 @@ function normalizeSpace(value: unknown): Space | null {
       ? { monoId: candidate.monoId }
       : {}),
     ...normalizeAccounts(candidate.accounts),
+    ...(hiddenProviders.length ? { hiddenProviders } : {}),
     ...(candidate.hermesBot === false ? { hermesBot: false as const } : {}),
   };
 }
@@ -104,6 +118,22 @@ export function setSpaceAccount(
   });
 }
 
+/** Sets (or clears) whether a space keeps a provider out of its picker. */
+export function setSpaceProviderHidden(
+  spaceId: string,
+  provider: HarnessId,
+  hidden: boolean,
+): void {
+  updateSpace(spaceId, (space) => {
+    const hiddenProviders = new Set(space.hiddenProviders ?? []);
+    if (hidden) hiddenProviders.add(provider);
+    else hiddenProviders.delete(provider);
+    const next: Space = { ...space, hiddenProviders: [...hiddenProviders] };
+    if (!next.hiddenProviders?.length) delete next.hiddenProviders;
+    return next;
+  });
+}
+
 /**
  * Sets whether the space's Mono runs on its Hermes bot (the default) or on
  * a model picked directly in its own chat, like any other Mono.
@@ -114,6 +144,16 @@ export function setSpaceHermesBot(spaceId: string, enabled: boolean): void {
     if (enabled) delete next.hermesBot;
     return next;
   });
+}
+
+/** The space that owns the project folder's group, if any. */
+export function spaceForProject(
+  project: string | undefined,
+  spaces = loadSpaces(),
+): Space | undefined {
+  if (!project) return undefined;
+  const groupId = projectGroupIdForPath(project, loadProjectGroupAssignments());
+  return groupId ? spaceForGroup(groupId, spaces) : undefined;
 }
 
 /** The default account of the space a project group belongs to, if any. */

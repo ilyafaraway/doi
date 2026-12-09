@@ -402,6 +402,14 @@ fn send(action: &str, input: &Value, request_id: &str, app_mode: bool) -> Result
     } else {
         "DOI_CONTROL_TOKEN"
     };
+    // doi fork: Mono layout — a Hermes bot's commands run outside the
+    // environment doi gave it; fall back to the grant doi left for the bot.
+    let bot_grant = (app_mode && std::env::var_os(endpoint_key).is_none())
+        .then(crate::hermes_bot::read_grant)
+        .flatten();
+    if let Some((endpoint, token)) = bot_grant {
+        return send_to(action, input, request_id, app_mode, endpoint, token);
+    }
     let endpoint = std::env::var(endpoint_key).map_err(|_| {
         unsent(if app_mode {
             "No doi app connection. Start this agent turn in doi."
@@ -411,6 +419,17 @@ fn send(action: &str, input: &Value, request_id: &str, app_mode: bool) -> Result
     })?;
     let token = std::env::var(token_key)
         .map_err(|_| unsent("No doi session credential. Start the agent from doi."))?;
+    send_to(action, input, request_id, app_mode, endpoint, token)
+}
+
+fn send_to(
+    action: &str,
+    input: &Value,
+    request_id: &str,
+    app_mode: bool,
+    endpoint: String,
+    token: String,
+) -> Result<Value, Failure> {
     let address: SocketAddr = endpoint
         .parse()
         .map_err(|_| unsent("Invalid doi endpoint"))?;

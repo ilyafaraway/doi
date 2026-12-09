@@ -17,8 +17,12 @@ import {
 } from "../../settings/model/mcpAccess";
 import { loadProjectGroups } from "../../projects/model/projectGroups";
 import { subscribeProjectPathsChanged } from "../../projects/model/recents";
+import { localOnly } from "../../../shared/localOnly";
+import { HARNESSES, HARNESS_TITLE } from "../../sessions/model/session";
+import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import {
   setSpaceAccount,
+  setSpaceProviderHidden,
   setSpaceHermesBot,
   spaceBotName,
   type Space,
@@ -131,6 +135,45 @@ export function SpaceAccountsSettings({ space }: { space: Space }) {
                 </span>
               ) : null}
             </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** Which agents show in this space's model picker, hiding the rest. */
+export function SpaceProvidersSettings({ space }: { space: Space }) {
+  const providers = HARNESSES.filter((harness) => !localOnly() || harness !== "devin");
+  return (
+    <section data-setting-id="space-providers" className="space-y-4">
+      <p className="max-w-xl text-xs text-content/55">
+        Choose which agents appear in the model picker in {space.name}.
+      </p>
+      <div className={`${CARD} space-y-0.5 p-2`}>
+        {providers.map((harness) => {
+          const hidden = (space.hiddenProviders ?? []).includes(harness);
+          return (
+            <label
+              key={harness}
+              className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-[13px] hover:bg-content/5"
+            >
+              <input
+                type="checkbox"
+                aria-label={`Show ${HARNESS_TITLE[harness]} in ${space.name}`}
+                checked={!hidden}
+                onChange={(event) =>
+                  setSpaceProviderHidden(
+                    space.id,
+                    harness,
+                    !event.target.checked,
+                  )
+                }
+                className="size-4 accent-current"
+              />
+              <HarnessIcon harness={harness} className="size-4 shrink-0" />
+              <span>{HARNESS_TITLE[harness]}</span>
+            </label>
           );
         })}
       </div>

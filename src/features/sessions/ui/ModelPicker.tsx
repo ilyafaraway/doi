@@ -9,6 +9,7 @@ import {
 } from "../../../shared/ui/icons";
 import {
   Fragment,
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -45,12 +46,14 @@ import {
 } from "../../../integrations/harness/core/availability";
 import { useModelSource, type ModelSource } from "./modelSource";
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../model/session";
+import { spaceForProject, useSpaces } from "../../spaces/model/spaces";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { LAYER } from "../../../shared/lib/layers";
 import { HarnessIcon } from "./HarnessIcon";
 import { Popover } from "../../../shared/ui/Popover";
 import { MOD } from "../../../platform/tauri/platform";
 import { keybindingPressed } from "../../settings/model/settings";
+import { useMonoLayout } from "../../settings/model/monoLayout";
 import "./ModelPicker.css";
 
 type Props = {
@@ -59,6 +62,8 @@ type Props = {
   values: Record<string, string>;
   /** Project whose disabled providers are hidden from the picker. */
   project?: string;
+  /** Chat controls follow the selected space, including chats without a project. */
+  followActiveSpace?: boolean;
   /** Hide option rows from the menu when they render as pills beside the picker. */
   hideSettings?: boolean;
   /** Limit provider tabs for surfaces that only support one harness. */
@@ -314,6 +319,7 @@ export function ModelPicker({
   model,
   values,
   project,
+  followActiveSpace = false,
   hideSettings = false,
   allowedHarnesses,
   currentProviderOnly = false,
@@ -347,12 +353,20 @@ export function ModelPicker({
     projectProvidersRevision,
     projectProvidersRevision,
   );
+  const { spaces, activeId } = useSpaces();
+  const monoLayout = useMonoLayout();
+  const space = monoLayout
+    ? followActiveSpace
+      ? spaces.find((item) => item.id === activeId)
+      : spaceForProject(project, spaces)
+    : undefined;
+  const hiddenBySpace = space?.hiddenProviders;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<ModelPickerTab>(harness);
   const [active, setActive] = useState(0);
   const [activeModel, setActiveModel] = useState(0);
   const [activeSetting, setActiveSetting] = useState(0);
-  const [recentMenu, setRecentMenu] = useState<RecentMenu | null>(null);
+  const [recentChoices, setRecentMenu] = useState<RecentMenu | null>(null);
   const [recentActive, setRecentActive] = useState(0);
   const [submenu, setSubmenu] = useState<Submenu | null>(null);
   const [activeRow, setActiveRow] = useState<HTMLButtonElement | null>(null);
@@ -363,12 +377,11 @@ export function ModelPicker({
   const search = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
   const openRef = useRef(open);
-  const recentOpenRef = useRef(recentMenu != null);
+  const recentOpenRef = useRef(false);
   const currentRef = useRef<AgentModel | null>(null);
   const lastHotkey = useRef(0);
   onCloseRef.current = onClose;
   openRef.current = open;
-  recentOpenRef.current = recentMenu != null;
 
   const current = source.resolve(harness, model);
   currentRef.current = current;
@@ -415,6 +428,7 @@ export function ModelPicker({
       (id) =>
         (!allowedHarnesses || allowedHarnesses.includes(id)) &&
         !isProviderHidden(project, id) &&
+        !hiddenBySpace?.includes(id) &&
         showProviderInModelPicker(id, source.available(id), source.probed()),
     );
   }, [
@@ -423,15 +437,31 @@ export function ModelPicker({
     availabilityVersion,
     visibilityVersion,
     projectVersion,
+    hiddenBySpace,
     project,
   ]);
   const providerKey = pickerHarnesses.join(",");
+  const currentProviderHidden = hiddenBySpace?.includes(harness);
+  const showInRecent = useCallback(
+    (item: AgentModel) => currentProviderOnly
+      ? item.harness === harness && !currentProviderHidden
+      : !space || pickerHarnesses.includes(item.harness),
+    [currentProviderOnly, currentProviderHidden, harness, pickerHarnesses, space],
+  );
+  const recentMenu = useMemo(() => {
+    if (!recentChoices) return null;
+    const models = recentChoices.models.filter(showInRecent);
+    return models.length ? { models } : null;
+  }, [recentChoices, showInRecent]);
+  recentOpenRef.current = recentMenu != null;
   const visibleTab = currentProviderOnly
     ? harness
     : coerceModelPickerTab(tab, (id) => pickerHarnesses.includes(id));
+  const hideCurrentModels = currentProviderOnly && currentProviderHidden;
 
   const visibleModels = useMemo(() => {
     void catalogVersion;
+    if (hideCurrentModels) return [];
     const needle = query.trim().toLowerCase();
     const pool =
       visibleTab === "favorites"
@@ -450,7 +480,7 @@ export function ModelPicker({
         )
       : pool;
     return inProviderOrder(visibleTab, matches);
-  }, [source, catalogVersion, favorites, providerKey, query, visibleTab]);
+  }, [source, catalogVersion, favorites, providerKey, query, visibleTab, hideCurrentModels]);
 
   const dismiss = (restore: boolean) => {
     setOpen(false);
@@ -470,15 +500,18 @@ export function ModelPicker({
   const openRecentMenu = () => {
     const selected = currentRef.current;
     if (!selected) return;
-    const recent = recentMenuModels(selected, source);
-    const models = currentProviderOnly
-      ? recent.filter((item) => item.harness === selected.harness)
-      : recent;
+    const choices = recentMenuModels(selected, source);
+    const models = choices.filter(showInRecent);
+    if (!models.length) {
+      setRecentMenu(null);
+      setOpen(true);
+      return;
+    }
     const selectedIndex = models.findIndex((item) => item.id === selected.id);
     setOpen(false);
     setSubmenu(null);
     setRecentActive(selectedIndex >= 0 ? selectedIndex : 0);
-    setRecentMenu({ models });
+    setRecentMenu({ models: choices });
   };
 
   const toggleRecentMenu = () => {
@@ -592,7 +625,7 @@ export function ModelPicker({
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("open_model_picker", onMenu);
     };
-  }, [hotkeys, source, currentProviderOnly]);
+  }, [hotkeys, source, showInRecent]);
 
   const setSetting = (setting: ModelSetting, value: string) => {
     onSettingsChange({ ...values, [setting.id]: value });
@@ -612,11 +645,8 @@ export function ModelPicker({
         event.preventDefault();
         event.stopPropagation();
         const direction = event.key === "ArrowDown" ? 1 : -1;
-        setRecentActive(
-          (index) =>
-            (index + direction + recentMenu.models.length) %
-            recentMenu.models.length,
-        );
+        const count = recentMenu.models.length;
+        setRecentActive((index) => (Math.min(index, count - 1) + direction + count) % count);
         return;
       }
       if (event.key !== "Enter" && event.key !== " ") return;

@@ -1,3 +1,4 @@
+import { TAB_GROUP_COLORS } from "../../workspace/model/tabGroupColors";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import {
   loadTabGroupColors,
@@ -7,7 +8,6 @@ import {
   resolveTabGroupColor,
   resolveTabGroupLabel,
   resolveTabGroupMascot,
-  TAB_GROUP_COLORS,
 } from "../../workspace/model/tabGroups";
 import {
   hasPendingApproval,
