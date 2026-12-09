@@ -105,6 +105,24 @@ for (const length of ["short", "scrolling"]) {
   });
 }
 
+test("a Mono shows work status without an identity badge", async ({ page }) => {
+  await page.goto("/tests/browser/transcript.html?mono");
+  const transcript = page.locator(".agent-transcript");
+  const work = transcript.locator("[data-mono-work]");
+  await expect(transcript.locator(".transcript-turn")).toHaveCount(7);
+  await expect(work).toHaveCount(1);
+  await expect(work.getByRole("status")).toHaveText(/Thinking/);
+  await expect(transcript.locator(".pixel-mascot")).toHaveCount(0);
+  await expect(work.getByText("Mono", { exact: true })).toHaveCount(0);
+
+  await page.evaluate(() => (window as MonoScrollWindow).completeMonoReply());
+  await expect(
+    transcript.locator('[data-chat-message="mono-answer"]'),
+  ).toBeVisible();
+  await expect(work).toHaveCount(0);
+  await expect(transcript.locator(".pixel-mascot")).toHaveCount(0);
+});
+
 test("a completed Mono reply glides through its full height", async ({
   page,
 }) => {

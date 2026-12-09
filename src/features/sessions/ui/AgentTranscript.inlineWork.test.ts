@@ -691,8 +691,8 @@ it("opens live activity from the header ticker before any tool, while a direct a
   };
   render([user], props);
   const header = container.querySelector("[data-mono-work]")!;
-  expect(header.querySelector(".pixel-mascot")).not.toBeNull();
-  expect(header.textContent).toContain("Captain");
+  expect(header.querySelector(".pixel-mascot")).toBeNull();
+  expect(header.textContent).not.toContain("Captain");
   expect(status()).toBe("Thinking…");
   expect(container.textContent).not.toContain("working for");
   const activity = header.querySelector<HTMLButtonElement>(
@@ -717,6 +717,8 @@ it("opens live activity from the header ticker before any tool, while a direct a
   render([user, answer], props);
   settleTicker();
   expect(container.querySelector("[data-mono-work]")).toBe(header);
+  expect(header.querySelector(".pixel-mascot")).toBeNull();
+  expect(header.textContent).not.toContain("Captain");
   expect(container.textContent).not.toContain(answer.text);
   expect(container.querySelector('[aria-label="Copy response"]')).toBeNull();
   act(() => activity.click());
@@ -730,7 +732,7 @@ it("opens live activity from the header ticker before any tool, while a direct a
     { ...props, busy: false },
   );
   expect(container.textContent).toContain(answer.text);
-  expect(header.querySelector("button")).toBeNull();
+  expect(container.querySelector("[data-mono-work]")).toBeNull();
   expect(
     container.querySelector('[data-turn-actions] [aria-label="Show activity"]'),
   ).not.toBeNull();
@@ -837,11 +839,13 @@ it("marks the compact group for search without expanding its commands or narrati
       { id: "answer", role: "assistant", text: "Everything passed." },
     ],
     {
+      agentMascot: { mascot: "cat", color: "#6ba" },
       onNavigateReady: (callback) => {
         navigate = callback;
       },
     },
   );
+  expect(container.querySelector("[data-mono-work]")).toBeNull();
   act(() => {
     expect(navigate?.("progress")).toBe(true);
   });
