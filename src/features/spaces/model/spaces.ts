@@ -1,0 +1,243 @@
+import { useSyncExternalStore } from "react";
+import { pathKey } from "../../../shared/lib/paths";
+import {
+  loadProjectGroupAssignments,
+  loadProjectGroups,
+} from "../../projects/model/projectGroups";
+import { TAB_GROUP_COLORS } from "../../workspace/model/tabGroups";
+
+/**
+ * doi fork: a space is the top level of the Mono layout — one job, or the
+ * owner's own things. It holds project groups (each group lives in at most
+ * one space, so two jobs never share a repository) and one Mono, the
+ * space's entry point. Projects stay projects in the code; a space only
+ * collects their groups.
+ */
+export type Space = {
+  id: string;
+  name: string;
+  colorIndex: number;
+  /** Project groups in this space, in the order they were added. */
+  groupIds: string[];
+  /** The space's Mono; created the first time the space is opened. */
+  monoId?: string;
+};
+
+const SPACES_KEY = "doi.spaces";
+const ACTIVE_SPACE_KEY = "doi.activeSpace";
+const SPACES_CHANGED = "doi:spaces-changed";
+
+function normalizeSpace(value: unknown): Space | null {
+  if (!value || typeof value !== "object") return null;
+  const candidate = value as Partial<Space>;
+  if (typeof candidate.id !== "string" || !candidate.id.trim()) return null;
+  if (typeof candidate.name !== "string" || !candidate.name.trim()) return null;
+  const colorIndex =
+    typeof candidate.colorIndex === "number" &&
+    Number.isInteger(candidate.colorIndex) &&
+    candidate.colorIndex >= 0 &&
+    candidate.colorIndex < TAB_GROUP_COLORS.length
+      ? candidate.colorIndex
+      : 0;
+  const groupIds = Array.isArray(candidate.groupIds)
+    ? candidate.groupIds.filter(
+        (id): id is string => typeof id === "string" && id.length > 0,
+      )
+    : [];
+  return {
+    id: candidate.id,
+    name: candidate.name.trim(),
+    colorIndex,
+    groupIds: [...new Set(groupIds)],
+    ...(typeof candidate.monoId === "string" && candidate.monoId
+      ? { monoId: candidate.monoId }
+      : {}),
+  };
+}
+
+export function loadSpaces(): Space[] {
+  try {
+    const parsed: unknown = JSON.parse(
+      localStorage.getItem(SPACES_KEY) ?? "[]",
+    );
+    if (!Array.isArray(parsed)) return [];
+    const spaces: Space[] = [];
+    const seen = new Set<string>();
+    for (const value of parsed) {
+      const space = normalizeSpace(value);
+      if (!space || seen.has(space.id)) continue;
+      seen.add(space.id);
+      spaces.push(space);
+    }
+    return withExclusiveGroups(spaces);
+  } catch {
+    return [];
+  }
+}
+
+/** A group claimed by an earlier space is dropped from later ones. */
+function withExclusiveGroups(spaces: Space[]): Space[] {
+  const taken = new Set<string>();
+  return spaces.map((space) => {
+    const groupIds = space.groupIds.filter((id) => !taken.has(id));
+    for (const id of groupIds) taken.add(id);
+    return groupIds.length === space.groupIds.length
+      ? space
+      : { ...space, groupIds };
+  });
+}
+
+export function saveSpaces(spaces: Space[]): void {
+  const normalized = withExclusiveGroups(
+    spaces.flatMap((space) => normalizeSpace(space) ?? []),
+  );
+  try {
+    localStorage.setItem(SPACES_KEY, JSON.stringify(normalized));
+  } catch {
+    return;
+  }
+  cachedSnapshot = undefined;
+  if (typeof window !== "undefined")
+    window.dispatchEvent(new Event(SPACES_CHANGED));
+}
+
+function newSpaceId(): string {
+  return (
+    globalThis.crypto?.randomUUID?.() ??
+    `space-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`
+  );
+}
+
+export function createSpace(name: string): Space {
+  const spaces = loadSpaces();
+  const space: Space = {
+    id: newSpaceId(),
+    name: name.trim() || `Space ${spaces.length + 1}`,
+    colorIndex: spaces.length % TAB_GROUP_COLORS.length,
+    groupIds: [],
+  };
+  saveSpaces([...spaces, space]);
+  return space;
+}
+
+export function updateSpace(
+  id: string,
+  change: (space: Space) => Space,
+): Space | undefined {
+  const spaces = loadSpaces();
+  const index = spaces.findIndex((space) => space.id === id);
+  if (index < 0) return undefined;
+  const next = change(spaces[index]);
+  spaces[index] = next;
+  // The space just edited keeps a group it claims; others give it up.
+  const claimed = new Set(next.groupIds);
+  saveSpaces(
+    spaces.map((space, at) =>
+      at === index
+        ? space
+        : {
+            ...space,
+            groupIds: space.groupIds.filter((group) => !claimed.has(group)),
+          },
+    ),
+  );
+  return next;
+}
+
+export function deleteSpace(id: string): void {
+  saveSpaces(loadSpaces().filter((space) => space.id !== id));
+  if (loadActiveSpaceId() === id) saveActiveSpaceId(undefined);
+}
+
+export function spaceColor(space: Pick<Space, "colorIndex">): string {
+  return TAB_GROUP_COLORS[space.colorIndex] ?? TAB_GROUP_COLORS[0];
+}
+
+/** The space a project group belongs to, if any. */
+export function spaceForGroup(
+  groupId: string,
+  spaces = loadSpaces(),
+): Space | undefined {
+  return spaces.find((space) => space.groupIds.includes(groupId));
+}
+
+/**
+ * The project folders in a space: every known project whose group is one of
+ * the space's groups.
+ */
+export function spaceProjects(
+  space: Pick<Space, "groupIds">,
+  projectPaths: readonly string[],
+  assignments: Record<string, string> = loadProjectGroupAssignments(
+    loadProjectGroups(),
+  ),
+): string[] {
+  const groups = new Set(space.groupIds);
+  const seen = new Set<string>();
+  return projectPaths.filter((path) => {
+    const key = pathKey(path);
+    const group = assignments[key];
+    if (!group || !groups.has(group) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function loadActiveSpaceId(): string | undefined {
+  try {
+    return localStorage.getItem(ACTIVE_SPACE_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveActiveSpaceId(id: string | undefined): void {
+  try {
+    if (id) localStorage.setItem(ACTIVE_SPACE_KEY, id);
+    else localStorage.removeItem(ACTIVE_SPACE_KEY);
+  } catch {
+    return;
+  }
+  cachedSnapshot = undefined;
+  if (typeof window !== "undefined")
+    window.dispatchEvent(new Event(SPACES_CHANGED));
+}
+
+export function subscribeSpaces(onChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(SPACES_CHANGED, onChange);
+  // Another window of the app shares the same storage.
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === SPACES_KEY || event.key === ACTIVE_SPACE_KEY) {
+      cachedSnapshot = undefined;
+      onChange();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(SPACES_CHANGED, onChange);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+export type SpacesState = { spaces: Space[]; activeId: string | undefined };
+
+let cachedSnapshot: SpacesState | undefined;
+
+function spacesSnapshot(): SpacesState {
+  if (!cachedSnapshot) {
+    const spaces = loadSpaces();
+    const stored = loadActiveSpaceId();
+    const activeId = spaces.some((space) => space.id === stored)
+      ? stored
+      : spaces[0]?.id;
+    cachedSnapshot = { spaces, activeId };
+  }
+  return cachedSnapshot;
+}
+
+const EMPTY: SpacesState = { spaces: [], activeId: undefined };
+
+export function useSpaces(): SpacesState {
+  return useSyncExternalStore(subscribeSpaces, spacesSnapshot, () => EMPTY);
+}
