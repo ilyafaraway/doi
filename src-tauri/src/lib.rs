@@ -17,6 +17,7 @@ mod devin_config;
 mod devin_usage;
 mod external_editor;
 mod file_preview;
+mod spreadsheet_preview;
 mod fs;
 mod gitlab;
 mod harness;
@@ -597,6 +598,7 @@ pub fn run() {
             notes::notes_upsert,
             artifacts::artifacts_list,
             file_preview::file_preview_allow,
+            spreadsheet_preview::read_spreadsheet,
             artifacts::artifacts_get,
             artifacts::artifacts_upsert,
             artifacts::artifacts_delete,

@@ -6,11 +6,30 @@ import {
   isHtmlPath,
   isImagePath,
   isPdfPath,
+  isSpreadsheetPath,
   isVideoPath,
   sniffDocumentImageMime,
   sniffImageMime,
+  spreadsheetColumnName,
   videoMimeForPath,
 } from "./filePreview";
+
+describe("spreadsheet previews", () => {
+  it("recognizes Excel and OpenDocument tables", () => {
+    expect(isSpreadsheetPath("/p/2026-12-09_оценка.XLSX")).toBe(true);
+    expect(isSpreadsheetPath("/p/old.xls")).toBe(true);
+    expect(isSpreadsheetPath("/p/table.ods")).toBe(true);
+    expect(isSpreadsheetPath("/p/data.csv")).toBe(false);
+  });
+
+  it("names columns like Excel", () => {
+    expect(spreadsheetColumnName(0)).toBe("A");
+    expect(spreadsheetColumnName(25)).toBe("Z");
+    expect(spreadsheetColumnName(26)).toBe("AA");
+    expect(spreadsheetColumnName(701)).toBe("ZZ");
+    expect(spreadsheetColumnName(702)).toBe("AAA");
+  });
+});
 
 function bytes(...values: number[]): Uint8Array {
   return new Uint8Array(values);

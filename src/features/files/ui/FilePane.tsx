@@ -18,9 +18,15 @@ import {
   type EditorPane,
   type FilePaneTab,
 } from "../../workspace/model/layout";
-import { isImagePath, isPdfPath, isVideoPath } from "../model/filePreview";
-// doi fork: PDF preview.
+import {
+  isImagePath,
+  isPdfPath,
+  isSpreadsheetPath,
+  isVideoPath,
+} from "../model/filePreview";
+// doi fork: PDF and spreadsheet previews.
 import { isPreviewablePath, PdfFileView } from "./WebFilePreview";
+import { SpreadsheetFileView } from "./SpreadsheetFileView";
 import type { TerminalMetaPatch } from "../../terminal/model/terminalTab";
 import type { EditorNavigationTarget } from "../../search/model/search";
 import { editorPathsEqual } from "../../search/model/search";
@@ -204,6 +210,9 @@ function FilePaneComponent({
                 />
               ) : isPdfPath(file.path) && isPreviewablePath(file.path) ? (
                 <PdfFileView path={file.path} cwd={file.cwd} />
+              ) : isSpreadsheetPath(file.path) &&
+                isPreviewablePath(file.path) ? (
+                <SpreadsheetFileView path={file.path} />
               ) : isImagePath(file.path) ||
                 isVideoPath(file.path) ||
                 isPdfPath(file.path) ? (

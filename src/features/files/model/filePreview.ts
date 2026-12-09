@@ -160,3 +160,25 @@ export function filePreviewUrl(base: string, path: string): string {
     .map(encodeURIComponent);
   return `${base.replace(/\/+$/, "")}/${segments.join("/")}`;
 }
+
+// doi fork: spreadsheets open as a read-only table.
+const SPREADSHEET_EXTENSIONS = new Set([
+  ".xlsx",
+  ".xlsm",
+  ".xlsb",
+  ".xls",
+  ".ods",
+]);
+
+/** Excel and OpenDocument tables, shown read-only as a grid. */
+export function isSpreadsheetPath(path: string): boolean {
+  return SPREADSHEET_EXTENSIONS.has(extensionOf(path));
+}
+
+/** Excel-style column name: 0 → A, 25 → Z, 26 → AA. */
+export function spreadsheetColumnName(index: number): string {
+  let name = "";
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26))
+    name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
+  return name;
+}
