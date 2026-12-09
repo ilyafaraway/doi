@@ -12,6 +12,10 @@ import {
 import { saveMonoLayout, useMonoLayout } from "../model/monoLayout";
 import { useSpaces } from "../../spaces/model/spaces";
 import { useSettingsSpace } from "../../spaces/model/spaceAppearance";
+import {
+  SpaceAccountsSettings,
+  SpaceMcpSettings,
+} from "../../spaces/ui/SpaceSettings";
 import { localOnly } from "../../../shared/localOnly";
 import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -586,6 +590,19 @@ export function SettingsView({
   const settingsSpace = monoLayoutOn
     ? allSpaces.find((space) => space.id === settingsSpaceId)
     : undefined;
+  // doi fork: Mono layout — a space's own Accounts and MCP pages.
+  const spacePage =
+    settingsSpace && (section === "providers" || section === "mcp")
+      ? settingsSpace
+      : undefined;
+  const sectionTitle = spacePage
+    ? section === "mcp"
+      ? "MCP"
+      : "Accounts"
+    : settingsSectionLabel(section);
+  const sectionDescription = spacePage
+    ? ""
+    : settingsSectionDescription(section);
   const settingsHeader = (
     <>
       <div
@@ -608,7 +625,7 @@ export function SettingsView({
           </>
         ) : null}
         <span className="min-w-0 truncate text-content">
-          {settingsSectionLabel(section)}
+          {sectionTitle}
         </span>
       </div>
       <div
@@ -677,8 +694,8 @@ export function SettingsView({
           >
             <div className="mx-auto w-full max-w-5xl px-5 py-6 pb-16 @min-[560px]/settings:px-8 @min-[560px]/settings:py-8">
               <PageHeader
-                title={settingsSectionLabel(section)}
-                description={settingsSectionDescription(section)}
+                title={sectionTitle}
+                description={sectionDescription}
               />
               {section === "general" ? (
                 <GeneralPage onOpenWhatsNew={onOpenWhatsNew} />
@@ -700,11 +717,18 @@ export function SettingsView({
               {section === "chat" ? <ChatPage /> : null}
               {section === "keybindings" ? <KeybindingsPage /> : null}
               {section === "monos" ? <MonosPage /> : null}
-              {section === "mcp" ? (
+              {/* doi fork: Mono layout — a space's own Accounts and MCP. */}
+              {spacePage && section === "mcp" ? (
+                <SpaceMcpSettings space={spacePage} />
+              ) : null}
+              {spacePage && section === "providers" ? (
+                <SpaceAccountsSettings space={spacePage} />
+              ) : null}
+              {!spacePage && section === "mcp" ? (
                 // doi fork: profiles replace the per-CLI MCP list.
                 <ProfilesSettings cwd={cwd} recents={recents} />
               ) : null}
-              {section === "providers" ? (
+              {!spacePage && section === "providers" ? (
                 <ProvidersPage cwd={cwd} recents={recents} />
               ) : null}
               {section === "worktrees" ? (

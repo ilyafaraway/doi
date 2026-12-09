@@ -28,7 +28,14 @@ export type Space = {
   groupIds: string[];
   /** The space's Mono; created the first time the space is opened. */
   monoId?: string;
+  /**
+   * Default Claude/Codex account for the space's project folders that chose
+   * none themselves (see `inheritedProviderAccountId`).
+   */
+  accounts?: Partial<Record<SpaceAccountProvider, string>>;
 };
+
+export type SpaceAccountProvider = "claude" | "codex";
 
 const SPACES_KEY = "doi.spaces";
 const ACTIVE_SPACE_KEY = "doi.activeSpace";
@@ -59,7 +66,43 @@ function normalizeSpace(value: unknown): Space | null {
     ...(typeof candidate.monoId === "string" && candidate.monoId
       ? { monoId: candidate.monoId }
       : {}),
+    ...normalizeAccounts(candidate.accounts),
   };
+}
+
+function normalizeAccounts(value: unknown): Pick<Space, "accounts"> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const accounts: Partial<Record<SpaceAccountProvider, string>> = {};
+  for (const provider of ["claude", "codex"] as const) {
+    const id = (value as Record<string, unknown>)[provider];
+    if (typeof id === "string" && id) accounts[provider] = id;
+  }
+  return Object.keys(accounts).length ? { accounts } : {};
+}
+
+/** Sets (or clears, with undefined) a space's default account. */
+export function setSpaceAccount(
+  spaceId: string,
+  provider: SpaceAccountProvider,
+  accountId: string | undefined,
+): void {
+  updateSpace(spaceId, (space) => {
+    const accounts = { ...space.accounts };
+    if (accountId) accounts[provider] = accountId;
+    else delete accounts[provider];
+    const next: Space = { ...space, accounts };
+    if (!Object.keys(accounts).length) delete next.accounts;
+    return next;
+  });
+}
+
+/** The default account of the space a project group belongs to, if any. */
+export function spaceAccountForGroup(
+  provider: SpaceAccountProvider,
+  groupId: string,
+  spaces = loadSpaces(),
+): string | undefined {
+  return spaceForGroup(groupId, spaces)?.accounts?.[provider];
 }
 
 export function loadSpaces(): Space[] {

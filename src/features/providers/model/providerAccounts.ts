@@ -5,6 +5,9 @@ import {
 } from "../../projects/model/projectGroups";
 import type { HarnessId } from "../../sessions/model/session";
 import { profileAccountId } from "../../profiles/model/profiles";
+// doi fork: Mono layout — a space's default account.
+import { spaceAccountForGroup } from "../../spaces/model/spaces";
+import { loadMonoLayout } from "../../settings/model/monoLayout";
 
 const ACCOUNTS_KEY = "doi.providerAccounts.v1";
 const SELECTIONS_KEY = "doi.providerAccountSelections.v1";
@@ -383,6 +386,11 @@ export function inheritedProviderAccountId(
     ? explicitGroupProviderAccountId(provider, groupId)
     : undefined;
   if (fromGroup) return fromGroup;
+  // doi fork: Mono layout — then the default account of the group's space.
+  if (groupId && (provider === "claude" || provider === "codex") && loadMonoLayout()) {
+    const fromSpace = spaceAccountForGroup(provider, groupId);
+    if (fromSpace && providerAccountExists(provider, fromSpace)) return fromSpace;
+  }
   return isHomeScope(project)
     ? selectedProviderAccountId(provider, GLOBAL_PROVIDER_ACCOUNT_SCOPE)
     : undefined;

@@ -36,6 +36,9 @@ import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
 /** doi fork: the sections a space has its own copy of. */
 const SPACE_SECTIONS: { id: SettingsSectionId; label: string }[] = [
   { id: "appearance", label: "Appearance" },
+  // doi fork: Mono layout — the space's default accounts and its MCP.
+  { id: "providers", label: "Accounts" },
+  { id: "mcp", label: "MCP" },
 ];
 
 const SECTION_ICONS: Record<SettingsSectionId, IconComponent> = {
