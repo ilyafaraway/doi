@@ -87,6 +87,11 @@ if [[ "$INSTALL" == 1 ]]; then
     [[ -e "$TMP/doi.app/Contents/MacOS/$(basename "$old")" ]] || rm -f "$old"
   done
   rm -rf "$TMP"
+  # Новая сборка несёт свой интерфейс: старый подменённый (doi-ui-update.sh) убираем,
+  # и запоминаем коммит, чтобы doi-ui-update.sh знал, менялось ли ядро.
+  DATA="$HOME/Library/Application Support/com.doi.desktop"
+  rm -rf "$DATA/ui-override"
+  mkdir -p "$DATA" && echo "$REMOTE" > "$DATA/app-build-commit"
   echo "Готово: /Applications/doi.app обновлён. Перезапусти doi."
 else
   echo "Готово, не ставил: $TMP/doi.app"

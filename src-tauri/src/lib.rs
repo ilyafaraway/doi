@@ -2,6 +2,7 @@ use tauri::Manager;
 
 mod account_identity;
 mod artifacts;
+mod ui_override; // doi fork: interface from a folder on disk
 mod automations;
 mod azure_devops;
 mod background_work;
@@ -250,7 +251,14 @@ pub fn run() {
     // doi fork: carry data over from the old com.monocode.desktop identifier.
     #[cfg(target_os = "macos")]
     bundle_migration::migrate();
-    let context = tauri::generate_context!();
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    // doi fork: an interface built into a folder on disk wins over the copy
+    // built into the app (see ui_override.rs).
+    if let Some(dir) = ui_override::override_dir(&context.config().identifier) {
+        let embedded = context.set_assets(Box::new(ui_override::NoAssets));
+        context.set_assets(Box::new(ui_override::OverrideAssets::new(dir, embedded)));
+    }
     #[cfg(all(debug_assertions, target_os = "macos"))]
     {
         let version = context.package_info().version.to_string();
