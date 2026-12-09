@@ -5395,12 +5395,11 @@ function Workspace({
     if (belongs) saveSpaceLastSession(monoActiveSpaceId, activeSessionId);
   }, [activeSessionId, monoActiveSpaceId, monoSpaceCwds, monoSpaces]);
   const shownSpaceRef = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    const previous = shownSpaceRef.current;
-    shownSpaceRef.current = monoSpaceCwds ? monoActiveSpaceId : undefined;
-    if (!monoSpaceCwds || !monoActiveSpaceId) return;
-    if (previous === undefined || previous === monoActiveSpaceId) return;
-    const space = monoSpaces.find((item) => item.id === monoActiveSpaceId);
+  // A space picked while Settings is open shows once Settings closes, so
+  // choosing a space to configure never throws the user out of Settings.
+  const pendingSpaceViewRef = useRef<string | undefined>(undefined);
+  const showSpaceView = (spaceId: string) => {
+    const space = monoSpaces.find((item) => item.id === spaceId);
     // The Mono's chat before ensureSpaceMono, which may move it to Hermes.
     const monoChat = space?.monoId
       ? findMono(space.monoId)?.sessionId
@@ -5412,15 +5411,35 @@ function Workspace({
             recents.map((project) => project.path),
           )
         : undefined;
-    const last = loadSpaceLastSession(monoActiveSpaceId);
+    const last = loadSpaceLastSession(spaceId);
     if (last && last !== monoChat) {
       void onSelectHistorySession(last);
       return;
     }
     if (monoId) void onOpenMono(monoId);
+  };
+  useEffect(() => {
+    const previous = shownSpaceRef.current;
+    shownSpaceRef.current = monoSpaceCwds ? monoActiveSpaceId : undefined;
+    if (!monoSpaceCwds || !monoActiveSpaceId) return;
+    if (previous === undefined || previous === monoActiveSpaceId) return;
+    if (settingsOpen) {
+      pendingSpaceViewRef.current = monoActiveSpaceId;
+      return;
+    }
+    showSpaceView(monoActiveSpaceId);
     // Only a switch of space acts; the rest is read as it is then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [monoActiveSpaceId, Boolean(monoSpaceCwds)]);
+  useEffect(() => {
+    if (settingsOpen) return;
+    const pending = pendingSpaceViewRef.current;
+    pendingSpaceViewRef.current = undefined;
+    if (pending && pending === monoActiveSpaceId && monoSpaceCwds)
+      showSpaceView(pending);
+    // Runs when Settings closes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsOpen]);
 
   const onOpenMonoLaunchedSession = useCallback(
     async (sessionId: string) => {

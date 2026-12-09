@@ -105,10 +105,8 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
           <NavRow
             label="Back"
             icon={ArrowLeft}
-            onClick={() => {
-              openSettingsSpace(null);
-              onClose();
-            }}
+            // One level up, like "← Settings" above; Back there closes.
+            onClick={() => openSettingsSpace(null)}
           />
         </div>
       </>
