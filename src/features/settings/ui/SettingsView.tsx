@@ -2297,9 +2297,17 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
   const inset = appearance.insetLayout;
   const contextsLayout = useContextsLayout();
   const monoLayout = useMonoLayout(); // doi fork: Mono layout
+  // doi fork: Mono layout — the look belongs to a space (Settings → Spaces),
+  // and only layout settings stay app-wide.
+  const settingsSpaceId = useSettingsSpace();
+  const spaceScope = monoLayout && !!settingsSpaceId;
+  const showLook = !monoLayout || spaceScope;
+  const showAppWide = !spaceScope;
 
   return (
     <>
+      {showLook ? (
+      <>
       <Group
         title="Theme"
         description={
@@ -2513,7 +2521,15 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
       )}
 
       <ChatBackgroundCard appearance={appearance} />
+      </>
+      ) : (
+        <p className="text-[13px] text-content/50">
+          In the Mono layout the theme, colors and chat background belong to
+          each space: Settings → Spaces → a space → Appearance.
+        </p>
+      )}
 
+      {showAppWide ? (
       <Group title="Layout">
         <Row
           id="inset-layout"
@@ -2589,6 +2605,7 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
           />
         </Row>
       </Group>
+      ) : null}
     </>
   );
 }
