@@ -79,6 +79,7 @@
 | Суб-треды | `src/features/sessions/model/session.ts` (`subThreadParentId`, `newSubThreadSession`), `src/features/sessions/data/sessionStore.ts`, `src-tauri/src/session_store.rs`, пометки в `src/app/shell/Sidebar.tsx` (`groupSubThreads`, `mergeStartedGroups`), `src/app/App.tsx` (`onCreateSubThread`) | Пункт меню треда «Split into sub-thread»: создаёт дочерний тред того же проекта/агента, он виден в сайдбаре с отступом под родителем и архивируется отдельно. |
 | Список проектов на opt-стрелки (Contexts) | `src/features/workspace/model/tabKeys.ts`, пометки `doi fork` в `src/app/App.tsx`, `src/app/shell/Sidebar.tsx`, `src/app/shell/ContextsSidebar.tsx`, `src/app/shell/UsageFooter.tsx` | В виде Contexts: ⌥← открывает список групп и проектов (стрелки вверх/вниз выбирают, Enter открывает), ⌥→ или Escape закрывает список без выбора. Те же действия — двумя кнопками в нижней строке. |
 | Постоянная подпись | `scripts/doi-cloud-build.sh` | После облачной сборки doi переподписывается локальным сертификатом Apple Development, чтобы macOS не сбрасывала разрешения (диск, Музыка и т.д.) после каждого обновления. |
+| Проект нового треда (Mono) | `src/features/spaces/model/spaces.ts` (`newThreadCwd`), пометки `doi fork` в `src/app/App.tsx`, `src/features/sessions/ui/SessionPane.tsx`, `src/features/workspace/ui/PaneTree.tsx` | В виде Mono пустой тред показывает выбор проекта (только проекты пространства); ⌘T начинает в последнем проекте пространства. |
 
 ## Текст для агента
 

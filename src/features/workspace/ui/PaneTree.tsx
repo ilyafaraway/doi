@@ -71,6 +71,7 @@ type Shared = {
   composerFocusToken?: number;
   recents: RecentProject[];
   hideProjectPicker?: boolean;
+  emptyThreadProjectPicker?: boolean;
   onFocus: (paneId: string) => void;
   onClose: (sessionId: string) => void;
   onSelectFile: (paneId: string, fileId: string) => void;
@@ -217,6 +218,7 @@ function PaneTreeComponent({
   composerFocusToken,
   recents,
   hideProjectPicker,
+  emptyThreadProjectPicker,
   workspaceSwitchingSessionId,
   onFocus,
   onClose,
@@ -792,6 +794,7 @@ function PaneTreeComponent({
                   composerFocusToken={composerFocusToken}
                   recents={recents}
                   hideProjectPicker={hideProjectPicker}
+                  emptyThreadProjectPicker={emptyThreadProjectPicker}
                   onFocus={onFocus}
                   onClose={onClose}
                   onCwdChange={onCwdChange}
