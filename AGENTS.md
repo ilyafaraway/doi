@@ -27,7 +27,7 @@
 | `src-tauri/` | Rust-ядро Tauri: запуск CLI, PTY, Keychain, роутер аккаунтов, доступ с телефона | Да |
 | `crates/`, `vendor/` | Экспериментальная нативная версия (Rust и GPUI) | Редко |
 | `mobile/`, `host/` | Мобильное приложение и серверная часть автора | Нет |
-| `docs/` | `FORK.md` (доработки и синхронизация), `DOI_LOG.md` (журнал), `UPSTREAM_README.md` (README автора) | Да |
+| `docs/` | `FORK.md` (доработки и синхронизация), `DOI_LOG.md` (журнал), `UPSTREAM_README.md` (README автора), `MONO_SPACES.md` (вид Mono: пространства, боты Hermes, задачи) | Да |
 
 ## Доработки владельца
 
