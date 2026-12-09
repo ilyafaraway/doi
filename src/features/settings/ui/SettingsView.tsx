@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { renderMacIcon } from "../model/appIcon"; // doi fork: app icon
 // doi fork: top tabs per thread.
 import {
   saveThreadTabs,
@@ -5206,7 +5207,15 @@ function AppIconRow() {
     });
     if (typeof source !== "string" || !source) return;
     try {
-      setPath(await invoke<string>("app_icon_set", { sourcePath: source }));
+      // The picture comes in as-is; the icon is drawn from it into Apple's
+      // template (inset rounded square, shadow) before it reaches the Dock.
+      const copied = await invoke<string>("app_icon_set", {
+        sourcePath: source,
+      });
+      const png = await renderMacIcon(
+        `${convertFileSrc(copied)}?v=${Date.now()}`,
+      );
+      setPath(await invoke<string>("app_icon_store", { png }));
       setRevision((value) => value + 1);
     } catch (reason) {
       setError(String(reason));
@@ -5235,7 +5244,7 @@ function AppIconRow() {
         <img
           src={src}
           alt="Current app icon"
-          className="size-9 rounded-[22%] object-cover shadow-sm"
+          className="size-10 object-contain"
         />
         <button
           type="button"

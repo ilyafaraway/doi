@@ -699,6 +699,7 @@ pub fn run() {
             chat_background::save_chat_background,
             app_icon::app_icon_get,
             app_icon::app_icon_set,
+            app_icon::app_icon_store,
             app_icon::app_icon_reset,
             resources::resource_usage,
             resources::resource_processes,
