@@ -3,6 +3,8 @@ import { nativeModelId } from "../../../../features/sessions/model/models";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpClient, type AcpHandlers } from "../../core/acp";
 import { AcpSubagents } from "../../core/acpSubagents";
+// doi fork: Mono layout — a space's Mono runs as that space's Hermes bot.
+import { hermesProfileForSession } from "../../../../features/spaces/model/spaces";
 import {
   killChild,
   resolveHermesBinary,
@@ -251,10 +253,11 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     },
   );
 
+  const profile = hermesProfileForSession(input.sessionId);
   await spawnChild(
     input.sessionId,
     path,
-    ["acp"],
+    profile ? ["-p", profile, "acp"] : ["acp"],
     input.cwd,
     undefined,
     "hermes",

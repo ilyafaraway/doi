@@ -11,7 +11,9 @@ import {
 } from "../../workspace/model/tabGroups";
 import {
   hasPendingApproval,
+  HARNESSES,
   type Block,
+  type HarnessId,
   type Session,
 } from "../../sessions/model/session";
 import {
@@ -52,6 +54,11 @@ export type Mono = {
    * it inherits. The folder moves under its id the first time it is read.
    */
   legacyProject?: string;
+  /**
+   * doi fork: Mono layout — the agent its chat starts on (a space's Mono runs
+   * on Hermes); absent means the app's default.
+   */
+  harness?: HarnessId;
 };
 
 const ROSTER_KEY = "doi:mono-roster";
@@ -173,6 +180,9 @@ function parseMono(value: unknown): Mono | undefined {
     ...(entry.useSidebarFolders === true ? { useSidebarFolders: true } : {}),
     ...(instructions ? { instructions } : {}),
     ...(legacyProject ? { legacyProject } : {}),
+    ...(HARNESSES.includes(entry.harness as HarnessId)
+      ? { harness: entry.harness as HarnessId }
+      : {}),
   };
 }
 

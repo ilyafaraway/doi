@@ -5,6 +5,7 @@ import {
   loadProjectGroups,
 } from "../../projects/model/projectGroups";
 import { TAB_GROUP_COLORS } from "../../workspace/model/tabGroups";
+import { monoForSession } from "../../monos/model/mono";
 
 /**
  * doi fork: a space is the top level of the Mono layout — one job, or the
@@ -147,6 +148,23 @@ export function updateSpace(
 export function deleteSpace(id: string): void {
   saveSpaces(loadSpaces().filter((space) => space.id !== id));
   if (loadActiveSpaceId() === id) saveActiveSpaceId(undefined);
+}
+
+/**
+ * The Hermes bot (Hermes profile) a space's Mono runs as: the space's name in
+ * lowercase letters and digits, as Hermes profile names must be.
+ */
+export function spaceBotName(space: Pick<Space, "name">): string | undefined {
+  const name = space.name.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  return name || undefined;
+}
+
+/** The Hermes bot for a Mono chat that belongs to a space, if any. */
+export function hermesProfileForSession(sessionId: string): string | undefined {
+  const mono = monoForSession(sessionId);
+  if (!mono) return undefined;
+  const space = loadSpaces().find((item) => item.monoId === mono.id);
+  return space ? spaceBotName(space) : undefined;
 }
 
 export function spaceColor(space: Pick<Space, "colorIndex">): string {

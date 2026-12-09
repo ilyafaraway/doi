@@ -9,6 +9,7 @@ import {
   resolveActiveSpaceId,
   saveActiveSpaceId,
   stepActiveSpace,
+  spaceBotName,
   spaceForGroup,
   spaceProjects,
   updateSpace,
@@ -88,5 +89,11 @@ describe("spaces", () => {
     expect(loadActiveSpaceId()).toBe(a.id);
     stepActiveSpace(-1);
     expect(loadActiveSpaceId()).toBe(b.id);
+  });
+
+  it("names a space's Hermes bot in lowercase letters and digits", () => {
+    expect(spaceBotName({ name: "Moai" })).toBe("moai");
+    expect(spaceBotName({ name: " fanta 2 " })).toBe("fanta2");
+    expect(spaceBotName({ name: "СК" })).toBeUndefined();
   });
 });

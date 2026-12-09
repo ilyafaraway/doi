@@ -2,6 +2,12 @@
 
 Что и зачем менялось в этой копии. Новые записи сверху.
 
+## 2026-12-09 (вид Mono: у пространства свой бот Hermes)
+
+- В сайдбаре пространства над тредами строка с ботом (имя пространства строчными: moai, ilai, fanta). Клик открывает чат моно пространства; при первом клике моно создаётся, его чат идёт на Hermes, и doi запускает Hermes как этого бота (`hermes -p <имя> acp`) — со своей памятью и моделью бота (GPT по подписке ChatGPT). Моно получает проекты групп пространства.
+- Боты Hermes созданы вне doi (`~/.hermes/profiles/<имя>`): модель `openai-codex`/`gpt-6.1-sol`, вход в ChatGPT общий из корня Hermes, свои помощники Hermes (`delegation`) выключены, переменные doi (`DOI_APP_*`, `DOI_CONTROL_*`) пропускаются в терминал бота.
+- Файлы: `src/features/spaces/model/spaces.ts` (`spaceBotName`, `hermesProfileForSession`), поле `harness` у моно (`mono.ts`, `monoWorkspace.ts`), запуск в `src/integrations/harness/providers/hermes/hermes.ts`, строка бота `MonoSpaceBotNav` в `Sidebar.tsx`.
+
 ## 2026-12-09 (интерфейс из папки — правки UI без полной сборки)
 
 - Зачем: каждая правка интерфейса требовала полной сборки (очередь Маков на GitHub, 15–25 минут локально). Идею подсмотрели у плагинов getbb.app.

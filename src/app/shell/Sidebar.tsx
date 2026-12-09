@@ -30,6 +30,7 @@ import {
   GitBranch,
   GitPullRequest,
   Inbox,
+  Bot,
   ListFilter,
   PanelLeft,
   Pin,
@@ -200,9 +201,17 @@ import { MonoSpaceHeader } from "./MonoSpacesSidebar";
 import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
 import {
   saveActiveSpaceId,
+  spaceBotName,
   spaceColor,
+  spaceProjects,
+  updateSpace,
   useSpaces,
 } from "../../features/spaces/model/spaces";
+import {
+  createMono,
+  findMono,
+  updateMono,
+} from "../../features/monos/model/mono";
 import { InboxNotificationMenu } from "../../features/inbox/ui/InboxNotificationMenu";
 import { RailAction, RailSearch } from "./RailAction";
 import { TerminalSpinner } from "../../features/sessions/ui/TerminalSpinner";
@@ -2761,7 +2770,11 @@ function SidebarComponent({
           }
         >
           {/* doi fork: Mono layout — only the space's threads. */}
-          {monoMode ? null : navList}
+          {monoMode ? (
+            <MonoSpaceBotNav monos={railMonos} recents={recents} />
+          ) : (
+            navList
+          )}
           {/* The project's Monos, above its folders. */}
           {inset && railMonos && inProject && !monoMode ? (
             <MonoRailSection {...railMonos} project={cwd} />
@@ -4093,6 +4106,54 @@ function ProjectSpacesBar({
           }
         />
       )}
+    />
+  );
+}
+
+/**
+ * doi fork: Mono layout — the space's Hermes bot above its threads. Its chat
+ * is the space's Mono, made on first use, started on Hermes as the bot named
+ * after the space, and given the space's projects.
+ */
+function MonoSpaceBotNav({
+  monos,
+  recents,
+}: {
+  monos?: MonoRailProps;
+  recents: readonly RecentProject[];
+}) {
+  const { spaces, activeId } = useSpaces();
+  const space = spaces.find((item) => item.id === activeId);
+  if (!space || !monos) return null;
+  const bot = spaceBotName(space) ?? space.name;
+  const monoId =
+    space.monoId && findMono(space.monoId) ? space.monoId : undefined;
+  const open = () => {
+    const projects = spaceProjects(
+      space,
+      recents.map((project) => project.path),
+    );
+    let id = monoId;
+    if (!id) {
+      id = createMono(projects).id;
+      updateMono(id, (mono) => ({ ...mono, name: bot, harness: "hermes" }));
+      updateSpace(space.id, (current) => ({ ...current, monoId: id }));
+    } else {
+      updateMono(id, (mono) => ({ ...mono, projects }));
+    }
+    monos.onOpen(id);
+  };
+  return (
+    <SidebarNavList
+      items={[
+        {
+          label: bot,
+          icon: Bot,
+          active: !!monoId && monos.activeId === monoId,
+          dot: !!monoId && (monos.unseenCounts?.get(monoId) ?? 0) > 0,
+          onClick: open,
+        },
+      ]}
     />
   );
 }

@@ -54,7 +54,10 @@ async function loadMonoSession(
   const home = await host.home();
   // Removed while the home folder was looked up.
   if (!findMono(monoId)) return undefined;
-  const session: Session = { ...host.create(home), runtimeMode: "auto" };
+  // doi fork: Mono layout — a space's Mono starts on its own agent (Hermes).
+  const session: Session = mono.harness
+    ? { ...newSession(mono.harness, home), runtimeMode: "auto" }
+    : { ...host.create(home), runtimeMode: "auto" };
   saveMonoSessionId(monoId, session.id);
   host.add(session);
   return session;
