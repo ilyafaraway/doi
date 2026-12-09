@@ -1,3 +1,4 @@
+import { useMonoLayout } from "../../settings/model/monoLayout"; // doi fork: Mono layout
 import { GripVertical, X } from "../../../shared/ui/icons";
 import { useSessionSnapshot } from "../model/sessionStateStore";
 import {
@@ -424,9 +425,15 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const mono = monoForSession(session.id);
   const agent = mono ? monoLook(mono) : undefined;
   // A Mono shows only its own background, never the project's or the app's.
-  const projectBackground = mono
-    ? monoChatBackground(mono.id)
-    : loadProjectChatBackgroundSettings(projectKey(session.cwd));
+  // doi fork: Mono layout — only the space's look sets the background:
+  // projects' and Monos' own backgrounds are ignored there.
+  const monoLayoutOn = useMonoLayout();
+  const projectBackground = monoLayoutOn
+    ? null
+    : mono
+      ? monoChatBackground(mono.id)
+      : loadProjectChatBackgroundSettings(projectKey(session.cwd));
+  const agentHidesGlobalBackground = !!agent && !monoLayoutOn;
   const projectBackgroundUrl = useProjectBackgroundEffect(
     projectBackground?.path ?? null,
     projectBackground?.effect ?? "none",
@@ -806,12 +813,14 @@ const LocalSessionPane = memo(function LocalSessionPane({
       data-project-background-scope={projectBackground?.scope}
       style={projectBackgroundStyle}
       className={`${
-        agent && !projectBackground ? "" : "chat-pane-background "
+        agentHidesGlobalBackground && !projectBackground
+          ? ""
+          : "chat-pane-background "
       }relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col`}
       onMouseDown={() => onFocus(session.id)}
     >
       {projectBackground?.effect === "gradient-blur" ||
-      (!agent &&
+      (!agentHidesGlobalBackground &&
         !projectBackground &&
         globalBackgroundPath &&
         globalBackgroundEffect === "gradient-blur") ? (

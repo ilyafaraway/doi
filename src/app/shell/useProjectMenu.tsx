@@ -1,3 +1,4 @@
+import { loadMonoLayout } from "../../features/settings/model/monoLayout"; // doi fork: Mono layout
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AppWindow,
@@ -124,12 +125,17 @@ function projectMenuExtraItems(
   const folder = folderProviderMenuItems(path);
   const items: TabGroupMenuExtraItem[] = [
     ...folder,
-    {
-      id: "background",
-      label: "Background image",
-      icon: ImagePlus,
-      sepBefore: folder.length > 0,
-    },
+    // doi fork: Mono layout — appearance lives only in the space's settings.
+    ...(loadMonoLayout()
+      ? []
+      : [
+          {
+            id: "background",
+            label: "Background image",
+            icon: ImagePlus,
+            sepBefore: folder.length > 0,
+          },
+        ]),
     ...(railOptions
       ? [
           {
