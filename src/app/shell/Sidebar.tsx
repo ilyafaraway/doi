@@ -194,6 +194,9 @@ import {
   useProjectContexts,
 } from "./ContextsSidebar";
 import { useContextsLayout } from "../../features/settings/model/contextsLayout";
+// doi fork: Mono layout
+import { useMonoLayout } from "../../features/settings/model/monoLayout";
+import { MonoSpacesSidebar } from "./MonoSpacesSidebar";
 import { InboxNotificationMenu } from "../../features/inbox/ui/InboxNotificationMenu";
 import { RailAction, RailSearch } from "./RailAction";
 import { TerminalSpinner } from "../../features/sessions/ui/TerminalSpinner";
@@ -2155,7 +2158,10 @@ function SidebarComponent({
 
   const projectLabel = useProjectLabel(cwd);
   // doi fork: the Contexts layout is the inset one with a group switcher.
-  const contextsMode = useContextsLayout() && inset;
+  // doi fork: Mono layout — the inset sidebar shows only the space switcher,
+  // and Contexts behaviour stays off.
+  const monoMode = useMonoLayout() && inset;
+  const contextsMode = useContextsLayout() && inset && !monoMode;
   const projectContexts = useProjectContexts(recents, cwd, contextsMode);
   const [contextPickerOpen, setContextPickerOpen] = useState(false);
   useEffect(() => {
@@ -2606,6 +2612,15 @@ function SidebarComponent({
           : " body-glass border-r border-stroke"
       }`}
     >
+      {/* doi fork: Mono layout */}
+      {monoMode ? (
+        <MonoSpacesSidebar
+          recents={recents}
+          monos={monos}
+          monoViewActive={monoViewActive}
+        />
+      ) : (
+      <>
       {/* The inset layout keeps the open-rail header either way: its menu
           switches projects. */}
       {railVisible || inset ? (
@@ -3201,6 +3216,8 @@ function SidebarComponent({
           />
         ) : null}
       </>
+      </>
+      )}
       {insetInboxMenu ? (
         <InboxNotificationMenu
           {...insetInboxMenu}

@@ -4,6 +4,11 @@ import {
   useContextsLayout,
 } from "../features/settings/model/contextsLayout";
 import { useProjectContexts } from "./shell/ContextsSidebar";
+// doi fork: Mono layout
+import {
+  loadMonoLayout,
+  useMonoLayout,
+} from "../features/settings/model/monoLayout";
 import {
   ALL_PROJECTS_GROUP,
   loadInboxScopeGroup,
@@ -2152,7 +2157,9 @@ function Workspace({
   // doi fork: Contexts is the exception — its Inbox scopes to a whole group
   // instead, picked by its own switcher, see `inboxScopeGroupId` below.
   const contextsLayoutActive = useContextsLayout();
-  const contextsMode = insetLayout && contextsLayoutActive;
+  // doi fork: Mono layout — wins over Contexts, behaves like Focused here.
+  const monoLayoutActive = useMonoLayout();
+  const contextsMode = insetLayout && contextsLayoutActive && !monoLayoutActive;
   const appViewScope =
     insetLayout && !contextsMode && looksLikeProject(sidebarCwd)
       ? sidebarCwd
@@ -12921,7 +12928,8 @@ function Workspace({
         (project) => project.path,
       );
       // doi fork: the Contexts layout steps through the current group only.
-      if (insetLayoutRef.current && loadContextsLayout()) {
+      // doi fork: Mono layout — not in Mono.
+      if (insetLayoutRef.current && loadContextsLayout() && !loadMonoLayout()) {
         const assignments = loadProjectGroupAssignments();
         const group = projectGroupIdForPath(current, assignments);
         ids = ids.filter(
@@ -12942,7 +12950,9 @@ function Workspace({
   const [projectPickerOpenToken, setProjectPickerOpenToken] = useState(0);
   const [projectPickerCloseToken, setProjectPickerCloseToken] = useState(0);
   const onOpenProjectPicker = useCallback(() => {
-    if (!insetLayoutRef.current || !loadContextsLayout()) return;
+    // doi fork: Mono layout — not in Mono.
+    if (!insetLayoutRef.current || !loadContextsLayout() || loadMonoLayout())
+      return;
     setProjectPickerOpenToken((value) => value + 1);
   }, []);
   const onCloseProjectPicker = useCallback(() => {

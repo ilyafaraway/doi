@@ -16,6 +16,7 @@ import {
   Zap,
 } from "../../shared/ui/icons";
 import { useContextsLayout } from "../../features/settings/model/contextsLayout";
+import { useMonoLayout } from "../../features/settings/model/monoLayout"; // doi fork: Mono layout
 import {
   memo,
   useCallback,
@@ -1052,7 +1053,10 @@ function TitleBarComponent({
   const showRightPanelToggle = inset && Boolean(onToggleRightPanel);
   // doi fork: the Contexts layout keeps Settings in the title bar's corner.
   const contextsLayout = useContextsLayout();
-  const showContextsSettings = inset && contextsLayout && Boolean(onOpenSettings);
+  // doi fork: Mono layout — its sidebar has no Settings button either.
+  const monoLayout = useMonoLayout();
+  const showContextsSettings =
+    inset && (contextsLayout || monoLayout) && Boolean(onOpenSettings);
   // A Mono's own overview holds its changes; app views have none beside them.
   const rightPanelOff = !!mono || rightPanelUnavailable;
   const changesDot = rightPanelDot && !rightPanelOff;

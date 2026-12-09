@@ -1,0 +1,79 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
+import { pathKey } from "../../../shared/lib/paths";
+import {
+  createSpace,
+  deleteSpace,
+  loadActiveSpaceId,
+  loadSpaces,
+  resolveActiveSpaceId,
+  saveActiveSpaceId,
+  spaceForGroup,
+  spaceProjects,
+  updateSpace,
+} from "./spaces";
+
+beforeEach(() => localStorage.clear());
+
+describe("spaces", () => {
+  it("keeps a group only in the first space that lists it on load", () => {
+    localStorage.setItem(
+      "doi.spaces",
+      JSON.stringify([
+        { id: "work", name: "Work", colorIndex: 0, groupIds: ["a", "b"] },
+        { id: "home", name: "Home", colorIndex: 1, groupIds: ["b", "c", "c"] },
+        { id: "", name: "Broken", groupIds: [] },
+        { id: "work", name: "Duplicate", groupIds: ["d"] },
+      ]),
+    );
+    const spaces = loadSpaces();
+    expect(spaces.map((space) => space.id)).toEqual(["work", "home"]);
+    expect(spaces[0].groupIds).toEqual(["a", "b"]);
+    expect(spaces[1].groupIds).toEqual(["c"]);
+    expect(spaceForGroup("b", spaces)?.id).toBe("work");
+  });
+
+  it("moves a group to the space that claims it on update", () => {
+    const work = createSpace("Work");
+    const home = createSpace("Home");
+    updateSpace(work.id, (space) => ({ ...space, groupIds: ["a", "b"] }));
+    updateSpace(home.id, (space) => ({ ...space, groupIds: ["b"] }));
+    const [first, second] = loadSpaces();
+    expect(first.groupIds).toEqual(["a"]);
+    expect(second.groupIds).toEqual(["b"]);
+  });
+
+  it("lists only projects whose group is in the space", () => {
+    const assignments = {
+      [pathKey("/p/one")]: "a",
+      [pathKey("/p/two")]: "b",
+      [pathKey("/p/three")]: "c",
+    };
+    expect(
+      spaceProjects(
+        { groupIds: ["a", "c"] },
+        ["/p/one", "/p/two", "/p/three", "/p/loose", "/p/one"],
+        assignments,
+      ),
+    ).toEqual(["/p/one", "/p/three"]);
+    expect(spaceProjects({ groupIds: [] }, ["/p/one"], assignments)).toEqual(
+      [],
+    );
+  });
+
+  it("falls back to the first space when the active one is gone", () => {
+    const spaces = [{ id: "x" }, { id: "y" }];
+    expect(resolveActiveSpaceId(spaces, "y")).toBe("y");
+    expect(resolveActiveSpaceId(spaces, "gone")).toBe("x");
+    expect(resolveActiveSpaceId(spaces, undefined)).toBe("x");
+    expect(resolveActiveSpaceId([], "x")).toBeUndefined();
+  });
+
+  it("forgets the active space when it is deleted", () => {
+    const space = createSpace("Work");
+    saveActiveSpaceId(space.id);
+    deleteSpace(space.id);
+    expect(loadActiveSpaceId()).toBeUndefined();
+    expect(loadSpaces()).toEqual([]);
+  });
+});

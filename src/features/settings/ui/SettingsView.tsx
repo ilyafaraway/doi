@@ -8,6 +8,8 @@ import {
   saveContextsLayout,
   useContextsLayout,
 } from "../model/contextsLayout";
+// doi fork: Mono layout
+import { saveMonoLayout, useMonoLayout } from "../model/monoLayout";
 import { localOnly } from "../../../shared/localOnly";
 import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -2181,6 +2183,7 @@ function useAppearanceSettings(
     onDarkLightness(THEME_DARK_LIGHTNESS_DEFAULT);
     onBodyGlass(BODY_GLASS_DEFAULT);
     saveContextsLayout(false);
+    saveMonoLayout(false); // doi fork: Mono layout
     onInsetLayout(INSET_LAYOUT_DEFAULT);
     onInsetGlass(INSET_GLASS_DEFAULT);
     onShowExcludedFiles(SHOW_EXCLUDED_FILES_DEFAULT);
@@ -2274,6 +2277,7 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
   // the classic layout. Its one glass switch lives with the theme instead.
   const inset = appearance.insetLayout;
   const contextsLayout = useContextsLayout();
+  const monoLayout = useMonoLayout(); // doi fork: Mono layout
 
   return (
     <>
@@ -2495,24 +2499,31 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
         <Row
           id="inset-layout"
           label="Layout"
-          description="Classic keeps everything in one sidebar. Focused adds a project switcher, workspace tabs and a right panel. Contexts is Focused switched by project group."
+          description="Classic keeps everything in one sidebar. Focused adds a project switcher, workspace tabs and a right panel. Contexts is Focused switched by project group. Mono hides the sidebar except a switcher between spaces, each opening its own Mono."
         >
+          {/* doi fork: Mono layout */}
           <Segmented
             label="Layout"
             value={
               appearance.insetLayout
-                ? contextsLayout
-                  ? "contexts"
-                  : "focused"
+                ? monoLayout
+                  ? "mono"
+                  : contextsLayout
+                    ? "contexts"
+                    : "focused"
                 : "classic"
             }
             options={[
               { value: "classic", label: "Classic" },
               { value: "focused", label: "Focused" },
               { value: "contexts", label: "Contexts" },
+              { value: "mono", label: "Mono" },
             ]}
             onChange={(value) => {
+              saveMonoLayout(value === "mono");
               saveContextsLayout(value === "contexts");
+              // The Mono layout is built on Monos, so it turns them on.
+              if (value === "mono") saveMonosEnabled(true);
               appearance.onInsetLayout(value !== "classic");
             }}
           />

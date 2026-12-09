@@ -224,14 +224,21 @@ export type SpacesState = { spaces: Space[]; activeId: string | undefined };
 
 let cachedSnapshot: SpacesState | undefined;
 
+/** The stored active space if it still exists, else the first space. */
+export function resolveActiveSpaceId(
+  spaces: readonly Pick<Space, "id">[],
+  stored: string | undefined,
+): string | undefined {
+  return spaces.some((space) => space.id === stored) ? stored : spaces[0]?.id;
+}
+
 function spacesSnapshot(): SpacesState {
   if (!cachedSnapshot) {
     const spaces = loadSpaces();
-    const stored = loadActiveSpaceId();
-    const activeId = spaces.some((space) => space.id === stored)
-      ? stored
-      : spaces[0]?.id;
-    cachedSnapshot = { spaces, activeId };
+    cachedSnapshot = {
+      spaces,
+      activeId: resolveActiveSpaceId(spaces, loadActiveSpaceId()),
+    };
   }
   return cachedSnapshot;
 }
