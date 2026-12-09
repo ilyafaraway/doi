@@ -5399,19 +5399,24 @@ function Workspace({
     shownSpaceRef.current = monoSpaceCwds ? monoActiveSpaceId : undefined;
     if (!monoSpaceCwds || !monoActiveSpaceId) return;
     if (previous === undefined || previous === monoActiveSpaceId) return;
+    const space = monoSpaces.find((item) => item.id === monoActiveSpaceId);
+    // The Mono's chat before ensureSpaceMono, which may move it to Hermes.
+    const monoChat = space?.monoId
+      ? findMono(space.monoId)?.sessionId
+      : undefined;
+    const monoId =
+      space && monosEnabled
+        ? ensureSpaceMono(
+            space,
+            recents.map((project) => project.path),
+          )
+        : undefined;
     const last = loadSpaceLastSession(monoActiveSpaceId);
-    if (last) {
+    if (last && last !== monoChat) {
       void onSelectHistorySession(last);
       return;
     }
-    const space = monoSpaces.find((item) => item.id === monoActiveSpaceId);
-    if (!space || !monosEnabled) return;
-    void onOpenMono(
-      ensureSpaceMono(
-        space,
-        recents.map((project) => project.path),
-      ),
-    );
+    if (monoId) void onOpenMono(monoId);
     // Only a switch of space acts; the rest is read as it is then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [monoActiveSpaceId, Boolean(monoSpaceCwds)]);

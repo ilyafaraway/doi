@@ -183,14 +183,21 @@ export function ensureSpaceMono(
   projectPaths: readonly string[],
 ): string {
   const projects = spaceProjects(space, projectPaths);
+  const bot = spaceBotName(space) ?? space.name;
   const existing =
     space.monoId && findMono(space.monoId) ? space.monoId : undefined;
   if (existing) {
-    updateMono(existing, (mono) => ({ ...mono, projects }));
+    updateMono(existing, (mono) => {
+      const next = { ...mono, projects, name: bot };
+      if (mono.harness === "hermes") return next;
+      // A Mono made before spaces ran on Hermes: its chat starts afresh on
+      // Hermes; the old conversation stays in the history.
+      delete next.sessionId;
+      return { ...next, harness: "hermes" as const };
+    });
     return existing;
   }
   const id = createMono(projects).id;
-  const bot = spaceBotName(space) ?? space.name;
   updateMono(id, (mono) => ({ ...mono, name: bot, harness: "hermes" }));
   updateSpace(space.id, (current) => ({ ...current, monoId: id }));
   return id;

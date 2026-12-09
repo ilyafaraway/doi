@@ -12,10 +12,12 @@ import {
   projectGroupColor,
 } from "../../features/projects/model/projectGroups";
 import { TAB_GROUP_COLORS } from "../../features/workspace/model/tabGroups";
+import { findMono, updateMono } from "../../features/monos/model/mono";
 import {
   createSpace,
   deleteSpace,
   saveActiveSpaceId,
+  spaceBotName,
   updateSpace,
   useSpaces,
   type Space,
@@ -98,8 +100,15 @@ function SpaceNameInput({
   }, []);
   const commit = () => {
     const next = name.trim().slice(0, 40);
-    if (next && next !== space.name)
+    if (next && next !== space.name) {
       updateSpace(space.id, (current) => ({ ...current, name: next }));
+      // The space's Mono carries the bot's name, which follows the space's.
+      if (space.monoId && findMono(space.monoId))
+        updateMono(space.monoId, (mono) => ({
+          ...mono,
+          name: spaceBotName({ name: next }) ?? next,
+        }));
+    }
     onDone();
   };
   return (
