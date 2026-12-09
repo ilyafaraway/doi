@@ -2,8 +2,6 @@
 
 Личная сборка [MonoCode](https://github.com/hardbeat920/monocode) для Mac. Это одно окно для всех агентских CLI (Claude Code, Codex, Cursor и другие), где у каждой папки проекта свой аккаунт.
 
-**Зачем.** Есть несколько подписок: личные Claude, ChatGPT и Cursor, плюс рабочие на двух работах. Переключаться между аккаунтами и разными интерфейсами неудобно. В doi папка `fanta` всегда работает на рабочем Claude, а личные папки на личном. Переключать ничего не нужно.
-
 Оригинал: [hardbeat920/monocode](https://github.com/hardbeat920/monocode). Исходный README автора: [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md).
 
 ## Где что лежит
