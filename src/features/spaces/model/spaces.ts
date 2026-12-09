@@ -428,6 +428,55 @@ export function saveSpaceLastSession(spaceId: string, sessionId: string): void {
   }
 }
 
+const LAST_PROJECT_KEY = "doi.spaceLastProject";
+
+/** doi fork: the project a space last worked in, for its next new thread. */
+export function loadSpaceLastProject(spaceId: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(
+      localStorage.getItem(LAST_PROJECT_KEY) ?? "{}",
+    );
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      return undefined;
+    const value = (parsed as Record<string, unknown>)[spaceId];
+    return typeof value === "string" && value ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveSpaceLastProject(spaceId: string, cwd: string): void {
+  try {
+    const parsed: unknown = JSON.parse(
+      localStorage.getItem(LAST_PROJECT_KEY) ?? "{}",
+    );
+    const all =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, string>)
+        : {};
+    if (all[spaceId] === cwd) return;
+    all[spaceId] = cwd;
+    localStorage.setItem(LAST_PROJECT_KEY, JSON.stringify(all));
+  } catch {
+    // The next new thread then uses the open project.
+  }
+}
+
+/** doi fork: where ⌘T starts a thread in the Mono layout — the open project
+ * when it belongs to the space, else the space's last project, else its
+ * first. Outside the Mono layout (`spaceCwds` unset) the open project. */
+export function newThreadCwd(
+  openCwd: string,
+  spaceCwds: readonly string[] | undefined,
+  spaceId: string | undefined,
+  lastProject = spaceId ? loadSpaceLastProject(spaceId) : undefined,
+): string {
+  if (!spaceCwds?.length) return openCwd;
+  const inSpace = (path: string | undefined) =>
+    path ? spaceCwds.find((item) => pathKey(item) === pathKey(path)) : undefined;
+  return inSpace(openCwd) ?? inSpace(lastProject) ?? spaceCwds[0];
+}
+
 export function spaceColor(space: Pick<Space, "colorIndex">): string {
   return TAB_GROUP_COLORS[space.colorIndex] ?? TAB_GROUP_COLORS[0];
 }

@@ -158,6 +158,9 @@ export type SessionPaneProps = {
   monoComposerUsage?: boolean;
   recents: RecentProject[];
   hideProjectPicker?: boolean;
+  /** doi fork: Mono layout — an empty thread still offers its project
+   * picker (listing `recents`) until the first message. */
+  emptyThreadProjectPicker?: boolean;
   onFocus: (sessionId: string) => void;
   onClose: (sessionId: string) => void;
   onCwdChange: (sessionId: string, cwd: string) => void;
@@ -319,6 +322,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   composerFocusToken,
   recents,
   hideProjectPicker,
+  emptyThreadProjectPicker = false,
   onFocus,
   onClose,
   onCwdChange,
@@ -650,7 +654,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
     !!session.worktreeRemoved ||
     monoTranscript.viewingOlderPage ||
     !!draftBlock;
-  const showDeckProjectPicker = isEmpty && !looksLikeProject(session.cwd);
+  const showDeckProjectPicker =
+    isEmpty &&
+    (!looksLikeProject(session.cwd) ||
+      (emptyThreadProjectPicker && !agent && !remote));
   // The agent's input always sits at the bottom, like a chat.
   const dockComposer =
     remoteSessionLoading ||

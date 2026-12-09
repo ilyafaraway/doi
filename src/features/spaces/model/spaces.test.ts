@@ -9,6 +9,7 @@ import {
   hermesProfileForSession,
   loadActiveSpaceId,
   loadSpaces,
+  newThreadCwd,
   resolveActiveSpaceId,
   saveActiveSpaceId,
   setSpaceAccount,
@@ -160,5 +161,19 @@ describe("spaces", () => {
     expect(spaceBotName({ name: "Moai" })).toBe("moai");
     expect(spaceBotName({ name: " fanta 2 " })).toBe("fanta2");
     expect(spaceBotName({ name: "СК" })).toBeUndefined();
+  });
+});
+
+describe("newThreadCwd", () => {
+  const space = ["/p/doi", "/p/fanta"];
+  it("keeps the open project when it is in the space", () => {
+    expect(newThreadCwd("/p/fanta", space, "s", "/p/doi")).toBe("/p/fanta");
+  });
+  it("falls back to the space's last project, then its first", () => {
+    expect(newThreadCwd("~", space, "s", "/p/fanta")).toBe("/p/fanta");
+    expect(newThreadCwd("/other", space, "s", "/gone")).toBe("/p/doi");
+  });
+  it("leaves other layouts alone", () => {
+    expect(newThreadCwd("/other", undefined, undefined)).toBe("/other");
   });
 });

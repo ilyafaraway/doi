@@ -24,6 +24,8 @@ import {
   ensureSpaceMono,
   loadActiveSpaceId,
   loadSpaceLastSession,
+  newThreadCwd,
+  saveSpaceLastProject,
   saveSpaceLastSession,
   spaceProjects,
   stepActiveSpace,
@@ -2195,6 +2197,29 @@ function Workspace({
         )
       : [];
   }, [insetLayout, monoLayoutActive, monoSpace, recents]);
+  // doi fork: Mono layout — a new thread's project picker lists only the
+  // active space's projects.
+  const spaceRecents = useMemo(
+    () =>
+      monoSpaceCwds
+        ? recents.filter((project) =>
+            monoSpaceCwds.some((path) => sameProjectPath(path, project.path)),
+          )
+        : recents,
+    [monoSpaceCwds, recents],
+  );
+  // doi fork: Mono layout — remember the space's last project, so ⌘T starts
+  // there even from the Mono chat or after visiting another space.
+  const monoSpaceCwdsRef = useRef(monoSpaceCwds);
+  monoSpaceCwdsRef.current = monoSpaceCwds;
+  const monoActiveSpaceIdRef = useRef(monoActiveSpaceId);
+  monoActiveSpaceIdRef.current = monoActiveSpaceId;
+  useEffect(() => {
+    if (!monoActiveSpaceId || !monoSpaceCwds || !looksLikeProject(sidebarCwd))
+      return;
+    if (monoSpaceCwds.some((path) => sameProjectPath(path, sidebarCwd)))
+      saveSpaceLastProject(monoActiveSpaceId, sidebarCwd);
+  }, [monoActiveSpaceId, monoSpaceCwds, sidebarCwd]);
   // doi fork: Mono layout — each space has its own look; outside the layout
   // the app's own look comes back (see spaceAppearance.ts).
   const lookOwner =
@@ -3068,7 +3093,11 @@ function Workspace({
     setInboxViewOpen(false);
     setNotesViewOpen(false);
     setAutomationsViewOpen(false);
-    const cwd = sidebarCwd;
+    const cwd = newThreadCwd(
+      sidebarCwd,
+      monoSpaceCwdsRef.current,
+      monoActiveSpaceIdRef.current,
+    );
     const session = newWorkspaceSession(cwd, sessionDefaults?.runtimeMode);
     const tab = newTab(session.id);
     setSessions((prev) => [...prev, session]);
@@ -14127,8 +14156,9 @@ function Workspace({
     workspaceSwitchingSessionId: workspaceNavigation.pending
       ? active?.id
       : undefined,
-    recents,
+    recents: spaceRecents,
     hideProjectPicker: true,
+    emptyThreadProjectPicker: !!monoSpaceCwds,
     onFocus: onFocusPane,
     onClose: onClosePane,
     onCwdChange,
