@@ -12458,6 +12458,19 @@ function Workspace({
     ],
     insetLayout ? titleTabOrder : [],
   );
+  // doi fork: Mono layout — the active space's Mono tab always stands first,
+  // however many tabs are open or wherever it was dragged.
+  // Other Monos' tabs keep their places.
+  const spaceMonoId = monoSpaceCwds
+    ? monoSpaces.find((item) => item.id === monoActiveSpaceId)?.monoId
+    : undefined;
+  const spaceMonoTabAt = spaceMonoId
+    ? orderedTitleTabs.findIndex((tab) => tab.id === monoTabId(spaceMonoId))
+    : -1;
+  if (spaceMonoTabAt > 0) {
+    const [spaceMonoTab] = orderedTitleTabs.splice(spaceMonoTabAt, 1);
+    orderedTitleTabs.unshift(spaceMonoTab);
+  }
   // Like a browser, a Mono or app tab can be the only tab. The project's lone
   // blank session tab stays underneath, out of the strip, until closing the
   // last of them shows it again.
