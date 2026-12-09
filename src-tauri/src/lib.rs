@@ -1,6 +1,7 @@
 use tauri::Manager;
 
 mod account_identity;
+mod app_icon; // doi fork: custom app icon
 mod artifacts;
 mod ui_override; // doi fork: interface from a folder on disk
 mod automations;
@@ -308,6 +309,8 @@ pub fn run() {
             harness::reap_orphaned_harness_processes();
             session_store::init(app.handle())?;
             control::init(app.handle())?;
+            // doi fork: the custom app icon, if one is set.
+            app_icon::apply_saved(app.handle());
             // doi fork: обе функции про телефон отключены по просьбе владельца —
             // QR-пэйринг с мобильным приложением (mobile_access) и просмотр
             // через Tailscale (phone_remote). Причина: mobile_access читал
@@ -694,6 +697,9 @@ pub fn run() {
             window_transfer::stage_window_transfer,
             window_transfer::take_window_transfer,
             chat_background::save_chat_background,
+            app_icon::app_icon_get,
+            app_icon::app_icon_set,
+            app_icon::app_icon_reset,
             resources::resource_usage,
             resources::resource_processes,
             resources::resource_stop_tool,

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 // doi fork: top tabs per thread.
 import {
   saveThreadTabs,
@@ -26,7 +26,7 @@ import { ConnectionsSettings } from "../../connections/ui/ConnectionsSettings";
 // import { MobileSettings } from "../../mobile/ui/MobileSettings";
 // import { PhoneRemoteSettings } from "../../phone-remote/ui/PhoneRemoteSettings";
 const PHONE_SETTINGS_ENABLED = false;
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask, open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
   ArrowDownCircle,
   Check,
@@ -1062,6 +1062,8 @@ function GeneralPage({
         </Row>
         {/* doi fork: top tabs per thread. */}
         <ThreadTabsRow />
+        {/* doi fork: custom app icon. */}
+        {IS_MAC ? <AppIconRow /> : null}
         <Row
           id="notes"
           label="Notes"
@@ -5184,6 +5186,80 @@ function Select({
 }
 
 // doi fork: top tabs per thread. See features/workspace/model/threadTabs.ts.
+/** doi fork: the Dock icon, replaceable with any PNG or JPEG. */
+function AppIconRow() {
+  const [path, setPath] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void invoke<string | null>("app_icon_get")
+      .then(setPath)
+      .catch(() => setPath(null));
+  }, []);
+  const choose = async () => {
+    setError(null);
+    const source = await openFileDialog({
+      multiple: false,
+      directory: false,
+      title: "Choose app icon",
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg"] }],
+    });
+    if (typeof source !== "string" || !source) return;
+    try {
+      setPath(await invoke<string>("app_icon_set", { sourcePath: source }));
+      setRevision((value) => value + 1);
+    } catch (reason) {
+      setError(String(reason));
+    }
+  };
+  const reset = async () => {
+    setError(null);
+    try {
+      await invoke("app_icon_reset");
+      setPath(null);
+    } catch (reason) {
+      setError(String(reason));
+    }
+  };
+  const src = path ? `${convertFileSrc(path)}?v=${revision}` : "/doi.png";
+  return (
+    <Row
+      id="app-icon"
+      label="App icon"
+      description={
+        error ??
+        "Your own Dock icon, PNG or JPEG; a square image looks best. It is set again every time doi starts."
+      }
+    >
+      <div className="flex items-center gap-2">
+        <img
+          src={src}
+          alt="Current app icon"
+          className="size-9 rounded-[22%] object-cover shadow-sm"
+        />
+        <button
+          type="button"
+          onClick={() => void choose()}
+          aria-label="Choose app icon"
+          title="Choose a PNG or JPEG"
+          className="grid size-8 place-items-center rounded-lg border border-content/15 text-lg leading-none text-content/70 hover:bg-content/8 hover:text-content"
+        >
+          +
+        </button>
+        {path ? (
+          <button
+            type="button"
+            onClick={() => void reset()}
+            className="rounded-lg px-2.5 py-1.5 text-[12.5px] text-content/60 hover:bg-content/8 hover:text-content"
+          >
+            Reset
+          </button>
+        ) : null}
+      </div>
+    </Row>
+  );
+}
+
 function ThreadTabsRow() {
   const on = useThreadTabs();
   return (
