@@ -554,6 +554,8 @@ import {
   supportsProviderAccounts,
   type ProviderAccountProvider,
 } from "../features/providers/model/providerAccounts";
+// doi fork: Mono layout — agents and accounts a space allows.
+import { spaceProviderBlock } from "../features/spaces/model/spaceProviders";
 import {
   HARNESSES,
   HARNESS_LABEL,
@@ -7627,6 +7629,19 @@ function Workspace({
           type: "session.error",
           message:
             "This conversation uses a removed provider account. Switch accounts from the usage control to start a new conversation.",
+        });
+        flushHarnessEvents();
+        return false;
+      }
+      // doi fork: Mono layout — a space allows only the agents and accounts
+      // ticked in its settings; none ticked means nothing starts there.
+      const spaceBlock = isMonoSession(sessionId)
+        ? null
+        : spaceProviderBlock(current.cwd, current.harness, providerAccountId);
+      if (spaceBlock) {
+        enqueueHarnessEvent(sessionId, {
+          type: "session.error",
+          message: spaceBlock,
         });
         flushHarnessEvents();
         return false;

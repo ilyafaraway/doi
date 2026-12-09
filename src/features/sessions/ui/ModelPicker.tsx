@@ -46,7 +46,11 @@ import {
 } from "../../../integrations/harness/core/availability";
 import { useModelSource, type ModelSource } from "./modelSource";
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../model/session";
-import { spaceForProject, useSpaces } from "../../spaces/model/spaces";
+import {
+  spaceAllowsProvider,
+  spaceForProject,
+  useSpaces,
+} from "../../spaces/model/spaces";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { LAYER } from "../../../shared/lib/layers";
 import { HarnessIcon } from "./HarnessIcon";
@@ -360,7 +364,13 @@ export function ModelPicker({
       ? spaces.find((item) => item.id === activeId)
       : spaceForProject(project, spaces)
     : undefined;
-  const hiddenBySpace = space?.hiddenProviders;
+  const hiddenBySpace = useMemo(
+    () =>
+      space
+        ? HARNESSES.filter((id) => !spaceAllowsProvider(space, id))
+        : undefined,
+    [space],
+  );
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<ModelPickerTab>(harness);
   const [active, setActive] = useState(0);

@@ -74,7 +74,7 @@ import { saveMonoLayout } from "../../settings/model/monoLayout";
 import {
   createSpace,
   saveActiveSpaceId,
-  setSpaceProviderHidden,
+  setSpaceProvidersAllowed,
 } from "../../spaces/model/spaces";
 
 let container: HTMLDivElement;
@@ -139,8 +139,8 @@ describe("model picker", () => {
     saveMonoLayout(true);
     const personal = createSpace("Personal");
     const work = createSpace("Work");
-    setSpaceProviderHidden(personal.id, "codex", true);
-    setSpaceProviderHidden(work.id, "claude", true);
+    setSpaceProvidersAllowed(personal.id, ["claude:default"], true, []);
+    setSpaceProvidersAllowed(work.id, ["codex:default"], true, []);
     saveActiveSpaceId(personal.id);
     setHarnessModels("codex", [
       { id: "codex:fixture", name: "Codex fixture", harness: "codex" },

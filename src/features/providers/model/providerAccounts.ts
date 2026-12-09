@@ -388,7 +388,11 @@ export function inheritedProviderAccountId(
   if (fromGroup) return fromGroup;
   // doi fork: Mono layout — then the default account of the group's space.
   if (groupId && (provider === "claude" || provider === "codex") && loadMonoLayout()) {
-    const fromSpace = spaceAccountForGroup(provider, groupId);
+    const fromSpace = spaceAccountForGroup(
+      provider,
+      groupId,
+      providerAccounts(provider).map((account) => account.id),
+    );
     if (fromSpace && providerAccountExists(provider, fromSpace)) return fromSpace;
   }
   return isHomeScope(project)
