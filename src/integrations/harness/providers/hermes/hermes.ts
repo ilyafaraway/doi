@@ -47,6 +47,9 @@ type Live = {
   cwd: string;
   modelId: string;
   modeId: string;
+  // doi fork: Mono layout — the bot's canonical "Bot Chat" wasn't created
+  // over ACP, so Hermes refuses session/set_mode's approval policy on it.
+  isBotChat: boolean;
   muteUpdates: boolean;
   cancelled: boolean;
   runtimeMode: RuntimeMode;
@@ -309,10 +312,12 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     let setup: unknown;
     let acpSessionId: string | undefined;
     let didLoad = false;
+    let isBotChat = false;
     // doi fork: Mono layout — a space's bot talks in its own canonical
     // "Bot Chat" (the chat Hermes Desktop shows for the bot), not in a
     // separate session.
     let loadId = canLoad ? resume?.acpSessionId : undefined;
+    let loadingBotChat = false;
     if (profile) {
       // Hermes' own list leaves out chats the Desktop made, Bot Chat among
       // them, so doi reads the id from the bot's database first.
@@ -320,7 +325,10 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
         (await invoke<string | null>("hermes_bot_chat_id", { profile }).catch(
           () => null,
         )) ?? (await findBotChat(acp).catch(() => undefined));
-      if (botChat) loadId = botChat;
+      if (botChat) {
+        loadId = botChat;
+        loadingBotChat = true;
+      }
     }
     if (loadId) {
       muteGate.current = true;
@@ -332,6 +340,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
         );
         acpSessionId = hermesSessionId(setup) ?? loadId;
         didLoad = true;
+        isBotChat = loadingBotChat;
       } catch {
         setup = undefined;
         acpSessionId = undefined;
@@ -363,6 +372,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       cwd: input.cwd,
       modelId: hermesCurrentModelId(setup) ?? "",
       modeId: "",
+      isBotChat,
       muteUpdates: didLoad,
       cancelled: false,
       runtimeMode: input.runtimeMode,
@@ -408,6 +418,9 @@ async function applyRuntimeMode(
 ): Promise<void> {
   const modeId = hermesModeId(runtimeMode, planning);
   if (modeId === live.modeId) return;
+  // The bot's own "Bot Chat" wasn't created over ACP, so Hermes refuses to
+  // set an editor approval policy on it — leave it on its own default mode.
+  if (live.isBotChat) return;
   await live.acp.request(
     "session/set_mode",
     { sessionId: live.acpSessionId, modeId },
