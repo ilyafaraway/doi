@@ -13,6 +13,7 @@ import {
   profilesIsolate,
   projectForCwd,
 } from "../../profiles/model/profiles";
+import { spaceForProject } from "../../spaces/model/spaces";
 
 export type McpVaultEntry = {
   id: string;
@@ -37,6 +38,8 @@ export type McpAccess = {
   profileId?: string;
   excludedIds: string[];
   claudeAi: boolean;
+  /** doi fork: the Yab space the session's browser is locked to. */
+  yabSpace?: string;
 };
 
 /** What a session in `cwd` may load, or undefined when isolation is off. */
@@ -44,12 +47,20 @@ export function mcpAccessForCwd(cwd: string): McpAccess | undefined {
   if (!profilesIsolate()) return undefined;
   const project = projectForCwd(cwd);
   const profileId = profileIdForProject(project);
-  if (!profileId) return { excludedIds: [], claudeAi: false };
+  const yabSpace = spaceForProject(project)?.yabSpace;
+  const yab = yabSpace ? { yabSpace } : {};
+  if (!profileId) return { excludedIds: [], claudeAi: false, ...yab };
   return {
+    ...yab,
     profileId,
     excludedIds: excludedConnections(project),
     claudeAi: profileById(profileId)?.claudeAi === true,
   };
+}
+
+/** doi fork: the spaces in the Yab browser; empty without Yab. */
+export function listYabSpaces(): Promise<string[]> {
+  return invoke<string[]>("yab_space_names");
 }
 
 export function listMcpVault(): Promise<McpVaultEntry[]> {

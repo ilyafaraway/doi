@@ -29,6 +29,7 @@ import {
 } from "../../profiles/model/profiles";
 import {
   listMcpVault,
+  listYabSpaces,
   type McpVaultEntry,
 } from "../../settings/model/mcpAccess";
 import { loadProjectGroups } from "../../projects/model/projectGroups";
@@ -40,6 +41,7 @@ import {
   setSpaceAccount,
   setSpaceHermesBot,
   setSpaceProvidersAllowed,
+  setSpaceYab,
   spaceAllowsAccount,
   spaceAllowsProvider,
   spaceBotName,
@@ -279,6 +281,59 @@ function StateCheckbox({
 }
 
 /** The space's MCP: its groups' profile and each connection on or off. */
+/**
+ * doi fork: the Yab browser for the space. Claude Code and Codex in its
+ * projects browse only in the picked Yab space (`yab_mcp.rs` locks it).
+ */
+function SpaceYabSettings({ space }: { space: Space }) {
+  const [names, setNames] = useState<string[] | null>(null);
+  const [picked, setPicked] = useState(space.yabSpace ?? "");
+  useEffect(() => setPicked(space.yabSpace ?? ""), [space.yabSpace]);
+  useEffect(() => {
+    let live = true;
+    listYabSpaces()
+      .then((list) => live && setNames(Array.isArray(list) ? list : []))
+      .catch(() => live && setNames([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (names !== null && names.length === 0 && !picked) return null;
+  const options = names ?? [];
+  const missing = picked && names !== null && !options.includes(picked);
+  return (
+    <div className={`${CARD} space-y-2 p-4`}>
+      <label className="flex flex-wrap items-center gap-2 text-[13px]">
+        Yab browser
+        <select
+          aria-label={`Yab space for ${space.name}`}
+          className={SELECT}
+          value={picked}
+          onChange={(event) => {
+            const value = event.target.value || undefined;
+            setPicked(value ?? "");
+            setSpaceYab(space.id, value);
+          }}
+        >
+          <option value="">Off</option>
+          {missing ? <option value={picked}>{picked} (not in Yab)</option> : null}
+          {options.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-[11px] text-content/45">
+        Claude Code and Codex chats in {space.name} browse only in this Yab
+        space, with its sign-ins. Other spaces, your own tabs, mail, calendar,
+        messages, history and Yab memory stay closed. Turn on “Let agents use
+        Yab” in Yab → Settings → Developers. New chats pick it up.
+      </p>
+    </div>
+  );
+}
+
 export function SpaceMcpSettings({ space }: { space: Space }) {
   const version = useVersion();
   const [entries, setEntries] = useState<McpVaultEntry[]>([]);
@@ -322,6 +377,8 @@ export function SpaceMcpSettings({ space }: { space: Space }) {
       </p>
       <NoGroups space={space} />
       {error ? <p className="text-xs text-red-400">{error}</p> : null}
+
+      <SpaceYabSettings space={space} />
 
       <div className={`${CARD} space-y-3 p-4`}>
         <label className="flex flex-wrap items-center gap-2 text-[13px]">

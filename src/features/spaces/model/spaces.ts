@@ -54,6 +54,12 @@ export type Space = {
    * its own chat (Claude, Codex, ...).
    */
   hermesBot?: boolean;
+  /**
+   * doi fork: the Yab browser space this space's agents browse in. Claude
+   * Code and Codex sessions in its projects get a `yab` MCP locked to it
+   * (`src-tauri/src/yab_mcp.rs`). Absent: no Yab.
+   */
+  yabSpace?: string;
 };
 
 export type SpaceAccountProvider = "claude" | "codex";
@@ -199,6 +205,18 @@ export function setSpaceHermesBot(spaceId: string, enabled: boolean): void {
   updateSpace(spaceId, (space) => {
     const next: Space = { ...space, hermesBot: enabled };
     if (enabled) delete next.hermesBot;
+    return next;
+  });
+}
+
+/** doi fork: lock the space's agents to a Yab space, or turn Yab off. */
+export function setSpaceYab(
+  spaceId: string,
+  yabSpace: string | undefined,
+): void {
+  updateSpace(spaceId, (space) => {
+    const next: Space = { ...space, yabSpace };
+    if (!yabSpace) delete next.yabSpace;
     return next;
   });
 }
