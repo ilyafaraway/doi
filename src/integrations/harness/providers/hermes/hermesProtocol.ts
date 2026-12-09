@@ -60,7 +60,10 @@ export function hermesStartupError(error: unknown): Error {
     return new Error(`${detail.trim()}\n\n${HERMES_AUTH_HELP}`);
   }
   if (/timed out/i.test(detail)) {
-    return new Error(`Hermes Agent did not start. ${HERMES_AUTH_HELP}`);
+    // doi fork: a timeout means Hermes was slow, not misconfigured.
+    return new Error(
+      `Hermes Agent did not respond in time (the Mac may be busy). Try again; if it keeps failing, check \`hermes acp --check\`.`,
+    );
   }
   return new Error(`Hermes Agent did not start. ${detail}`);
 }
