@@ -360,13 +360,16 @@ export function loadActiveSpaceId(): string | undefined {
   }
 }
 
-export function saveActiveSpaceId(id: string | undefined): void {
+let activeSpaceStep: -1 | 1 | undefined;
+
+export function saveActiveSpaceId(id: string | undefined, step?: -1 | 1): void {
   try {
     if (id) localStorage.setItem(ACTIVE_SPACE_KEY, id);
     else localStorage.removeItem(ACTIVE_SPACE_KEY);
   } catch {
     return;
   }
+  activeSpaceStep = step;
   cachedSnapshot = undefined;
   if (typeof window !== "undefined")
     window.dispatchEvent(new Event(SPACES_CHANGED));
@@ -383,7 +386,7 @@ export function stepActiveSpace(delta: number): void {
   );
   const next =
     spaces[(index + (delta < 0 ? -1 : 1) + spaces.length) % spaces.length];
-  saveActiveSpaceId(next.id);
+  saveActiveSpaceId(next.id, delta < 0 ? -1 : 1);
 }
 
 export function subscribeSpaces(onChange: () => void): () => void {
@@ -392,6 +395,7 @@ export function subscribeSpaces(onChange: () => void): () => void {
   // Another window of the app shares the same storage.
   const onStorage = (event: StorageEvent) => {
     if (event.key === SPACES_KEY || event.key === ACTIVE_SPACE_KEY) {
+      activeSpaceStep = undefined;
       cachedSnapshot = undefined;
       onChange();
     }
@@ -403,7 +407,11 @@ export function subscribeSpaces(onChange: () => void): () => void {
   };
 }
 
-export type SpacesState = { spaces: Space[]; activeId: string | undefined };
+export type SpacesState = {
+  spaces: Space[];
+  activeId: string | undefined;
+  step?: -1 | 1;
+};
 
 let cachedSnapshot: SpacesState | undefined;
 
@@ -421,6 +429,7 @@ function spacesSnapshot(): SpacesState {
     cachedSnapshot = {
       spaces,
       activeId: resolveActiveSpaceId(spaces, loadActiveSpaceId()),
+      step: activeSpaceStep,
     };
   }
   return cachedSnapshot;

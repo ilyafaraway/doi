@@ -22,6 +22,7 @@ import {
 } from "../features/settings/model/appearance";
 import {
   ensureSpaceMono,
+  loadActiveSpaceId,
   loadSpaceLastSession,
   saveSpaceLastSession,
   spaceProjects,
@@ -2182,16 +2183,16 @@ function Workspace({
   // doi fork: Mono layout — the sidebar lists every thread of the active
   // space, across all the projects of its groups.
   const { spaces: monoSpaces, activeId: monoActiveSpaceId } = useSpaces();
+  const monoSpace = monoSpaces.find((item) => item.id === monoActiveSpaceId);
   const monoSpaceCwds = useMemo(() => {
     if (!insetLayout || !monoLayoutActive) return undefined;
-    const space = monoSpaces.find((item) => item.id === monoActiveSpaceId);
-    return space
+    return monoSpace
       ? spaceProjects(
-          space,
+          monoSpace,
           recents.map((project) => project.path),
         )
       : [];
-  }, [insetLayout, monoLayoutActive, monoSpaces, monoActiveSpaceId, recents]);
+  }, [insetLayout, monoLayoutActive, monoSpace, recents]);
   // doi fork: Mono layout — each space has its own look; outside the layout
   // the app's own look comes back (see spaceAppearance.ts).
   const lookOwner =
@@ -4367,24 +4368,65 @@ function Workspace({
     }
     return stats;
   }, [tabs, sessions, sidebarCwd, tabWorkspace, workspaceNavigation.revision]);
+  // The workspace can still be showing the outgoing Space while the new chat
+  // loads, or sit underneath a Mono view. Scope the tab strip independently.
+  const spaceWorkspaceTabs = useRef(new Map<string, string>());
+  const belongsToSpace = (tab: WorkspaceTab | undefined) => {
+    const cwd = tab && workspaceTabCwd(tab, sessions);
+    return !!cwd && !!monoSpaceCwds?.some((path) => sameProjectPath(path, cwd));
+  };
+  const activeSpaceTab = belongsToSpace(activeTab) ? activeTab : undefined;
+  useLayoutEffect(() => {
+    if (monoActiveSpaceId && activeSpaceTab)
+      spaceWorkspaceTabs.current.set(monoActiveSpaceId, activeSpaceTab.id);
+  }, [monoActiveSpaceId, activeSpaceTab]);
+  const rememberedTabId =
+    monoActiveSpaceId && monoSpaceCwds
+      ? spaceWorkspaceTabs.current.get(monoActiveSpaceId)
+      : undefined;
+  const rememberedTab = rememberedTabId
+    ? tabs.find((tab) => tab.id === rememberedTabId)
+    : undefined;
+  const rememberedSpaceTab = belongsToSpace(rememberedTab)
+    ? rememberedTab
+    : undefined;
+  const spaceLastSession =
+    monoActiveSpaceId && monoSpaceCwds && !activeSpaceTab && !rememberedSpaceTab
+      ? loadSpaceLastSession(monoActiveSpaceId)
+      : undefined;
+  const spaceDeckTab =
+    activeSpaceTab ??
+    rememberedSpaceTab ??
+    (spaceLastSession
+      ? tabs.find(
+          (tab) =>
+            belongsToSpace(tab) && leafIds(tab.layout).includes(spaceLastSession),
+        )
+      : undefined);
+  const deckActiveTabId = monoSpaceCwds ? (spaceDeckTab?.id ?? "") : activeTabId;
+  const deckCwd = monoSpaceCwds
+    ? (spaceDeckTab && workspaceTabCwd(spaceDeckTab, sessions)) ?? undefined
+    : projectCwd;
+  const deckWorktree =
+    monoSpaceCwds && spaceDeckTab
+      ? (tabWorkspace(spaceDeckTab, sessions) ?? deckCwd)
+      : (projectWorktree?.path ?? projectCwd);
   const projectDeckTabs = useMemo(() => {
-    // A projectless session belongs to no project, so it stands on its own
-    // rather than trailing the last project's tabs.
-    const active = tabs.find((tab) => tab.id === activeTabId);
+    if (!deckCwd) return [];
+    // Projectless tabs stand alone outside Mono layout.
+    const active = tabs.find((tab) => tab.id === deckActiveTabId);
     if (active && !workspaceTabCwd(active, sessions)) return [active];
-    // Each worktree keeps its own tabs; the others stay open, just hidden.
-    const worktree = projectWorktree?.path ?? projectCwd;
-    return filterTabsForProject(tabs, sessions, projectCwd).filter((tab) => {
-      if (tab.id === activeTabId) return true;
+    return filterTabsForProject(tabs, sessions, deckCwd).filter((tab) => {
+      if (tab.id === deckActiveTabId) return true;
       const workspace = tabWorkspace(tab, sessions);
-      return !workspace || sameProjectPath(workspace, worktree);
+      return !workspace || sameProjectPath(workspace, deckWorktree ?? deckCwd);
     });
   }, [
-    activeTabId,
+    deckActiveTabId,
     tabs,
     sessions,
-    projectCwd,
-    projectWorktree?.path,
+    deckCwd,
+    deckWorktree,
     tabWorkspace,
     workspaceNavigation.revision,
   ]);
@@ -4401,7 +4443,7 @@ function Workspace({
   }, [tabs, activeTabId]);
   const threadTabId = currentThreadTabId({
     tabs: projectDeckTabs,
-    activeTabId,
+    activeTabId: deckActiveTabId,
     lastChatTabId,
     owners: tabOwners,
   });
@@ -4444,9 +4486,9 @@ function Workspace({
   const deckProjectTabs = useMemo(
     () =>
       threadTabsOn
-        ? filterThreadTabs(projectDeckTabs, activeTabId, threadTabId, tabOwners)
+        ? filterThreadTabs(projectDeckTabs, deckActiveTabId, threadTabId, tabOwners)
         : projectDeckTabs,
-    [threadTabsOn, projectDeckTabs, activeTabId, threadTabId, tabOwners],
+    [threadTabsOn, projectDeckTabs, deckActiveTabId, threadTabId, tabOwners],
   );
 
   const onNext = useCallback(() => {
@@ -5341,10 +5383,11 @@ function Workspace({
   );
 
   const onSelectHistorySession = useCallback(
-    async (sessionId: string) => {
+    async (sessionId: string, spaceId?: string) => {
       workspaceNavigation.cancel();
       let session = await ensureOpenSession(sessionId);
-      if (!session || session.inboxAsk) return;
+      const stillInSpace = () => !spaceId || loadActiveSpaceId() === spaceId;
+      if (!session || session.inboxAsk || !stillInSpace()) return;
       const mono = monoForSession(session.id);
       if (mono) {
         await onOpenMono(mono.id);
@@ -5356,7 +5399,7 @@ function Workspace({
       if (parentId && parentId !== sessionId) {
         setInspectedWorkerId(sessionId);
         session = await ensureOpenSession(parentId);
-        if (!session) return;
+        if (!session || !stillInSpace()) return;
       }
       setSearchViewOpen(false);
       setSettingsOpen(false);
@@ -5370,7 +5413,8 @@ function Workspace({
         if (linkedUpdate) revealLinkedSessionUpdate(session.id, linkedUpdate);
         return;
       }
-      if (replaceBlankPaneWithSession(session)) {
+      // A Space restore must leave the outgoing Space's blank tabs intact.
+      if (!spaceId && replaceBlankPaneWithSession(session)) {
         if (linkedUpdate) revealLinkedSessionUpdate(session.id, linkedUpdate);
         return;
       }
@@ -5411,6 +5455,8 @@ function Workspace({
   // choosing a space to configure never throws the user out of Settings.
   const pendingSpaceViewRef = useRef<string | undefined>(undefined);
   const showSpaceView = (spaceId: string) => {
+    // Supersede a Mono restore started by an earlier Space switch.
+    ++monoViewRequest.current;
     const space = monoSpaces.find((item) => item.id === spaceId);
     // The Mono's chat before ensureSpaceMono, which may move it to Hermes.
     const monoChat = space?.monoId
@@ -5424,11 +5470,16 @@ function Workspace({
           )
         : undefined;
     const last = loadSpaceLastSession(spaceId);
+    if (rememberedSpaceTab && (!monoId || (last && last !== monoChat))) {
+      activateTab(rememberedSpaceTab.id);
+      return;
+    }
     if (last && last !== monoChat) {
-      void onSelectHistorySession(last);
+      void onSelectHistorySession(last, spaceId);
       return;
     }
     if (monoId) void onOpenMono(monoId);
+    else if (monoCovers) closeMonoView();
   };
   useEffect(() => {
     const previous = shownSpaceRef.current;
@@ -12375,9 +12426,13 @@ function Workspace({
         : []),
       ...shownMonoTabs.flatMap((monoId): TitleTab[] => {
         const mono = findMono(monoId);
-        // Like the sidebar's Monos, a Mono's tab shows in the projects it
-        // works on; it keeps its place for when the project comes back.
-        if (!mono || !monoWorksOn(mono, sidebarCwd)) return [];
+        // Each Space shows its own Mono, even with no project tab underneath.
+        if (!mono) return [];
+        if (
+          monoSpaceCwds
+            ? monoId !== monoSpace?.monoId
+            : !monoWorksOn(mono, sidebarCwd)
+        ) return [];
         const look = monoLook(mono);
         const session = mono.sessionId
           ? sessions.find((entry) => entry.id === mono.sessionId)
@@ -12406,10 +12461,13 @@ function Workspace({
   // Like a browser, a Mono or app tab can be the only tab. The project's lone
   // blank session tab stays underneath, out of the strip, until closing the
   // last of them shows it again.
+  const spaceMonoTabId = monoSpace?.monoId ? monoTabId(monoSpace.monoId) : undefined;
   const shownViewTabId = settingsOpen
     ? undefined
     : monoCovers
-      ? monoViewTabId
+      ? monoSpaceCwds && monoViewTabId !== spaceMonoTabId
+        ? undefined
+        : monoViewTabId
       : activeAppView
         ? appViewTabId(activeAppView)
         : undefined;
@@ -14516,13 +14574,15 @@ function Workspace({
       }
       hideWindowControls={monoCovers && monoOverviewOpen && !!monoOverviewPanel}
       activeId={
-        monoViewSession
-          ? insetLayout
-            ? (monoViewTabId ?? "")
-            : ""
-          : insetLayout && activeAppView
-            ? appViewTabId(activeAppView)
-            : activeTabId
+        monoSpaceCwds && !settingsOpen
+          ? (shownViewTabId ?? deckActiveTabId)
+          : monoViewSession
+            ? insetLayout
+              ? (monoViewTabId ?? "")
+              : ""
+            : insetLayout && activeAppView
+              ? appViewTabId(activeAppView)
+              : activeTabId
       }
       cwd={sidebarCwd}
       projectRailOpen={projectRailOpen}

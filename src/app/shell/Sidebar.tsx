@@ -2280,20 +2280,32 @@ function SidebarComponent({
     if (unplaced) saveProjectRailOrder(spaceProjects);
   }, [inset, spaceProjects]);
   const slideRefs = useRef<(HTMLElement | null)[]>([]);
-  const previousSpace = useRef(cwd);
+  const {
+    spaces: monoSpaces,
+    activeId: monoSpaceId,
+    step: monoStep,
+  } = useSpaces();
+  // In Mono layout the workspace cwd can stay put for a bot chat or change
+  // later when a thread restores. Only the Space itself drives this slide.
+  const slideId = monoMode ? monoSpaceId : cwd;
+  const previousSpace = useRef({ id: slideId, monoMode });
+  const isSameSlide = (from: typeof previousSpace.current) =>
+    from.monoMode === monoMode &&
+    (monoMode ? from.id === slideId : sameProjectPath(from.id ?? "", cwd));
   // The outgoing project's header and list, copied while they are still on
   // screen, so they can be pushed away as the new ones arrive.
   const outgoingSpace = useRef<{
-    to: string;
+    to: string | undefined;
     nodes: { node: HTMLElement; scrollTop: number }[];
   } | null>(null);
   if (
     inset &&
-    !sameProjectPath(previousSpace.current, cwd) &&
-    outgoingSpace.current?.to !== cwd
+    previousSpace.current.monoMode === monoMode &&
+    !isSameSlide(previousSpace.current) &&
+    outgoingSpace.current?.to !== slideId
   ) {
     outgoingSpace.current = {
-      to: cwd,
+      to: slideId,
       nodes: slideRefs.current.flatMap((el) => {
         if (!el?.isConnected) return [];
         const node = el.cloneNode(true) as HTMLElement;
@@ -2372,17 +2384,22 @@ function SidebarComponent({
   // one comes in from the right, and the reverse moving left.
   useLayoutEffect(() => {
     const from = previousSpace.current;
-    previousSpace.current = cwd;
+    previousSpace.current = { id: slideId, monoMode };
     const outgoing = outgoingSpace.current;
     outgoingSpace.current = null;
-    if (sameProjectPath(from, cwd)) return;
+    if (isSameSlide(from)) return;
     const step = projectStep;
-    projectStep = null;
+    if (!monoMode) projectStep = null;
     if (!inset) return;
     endSpaceSlide();
+    if (from.monoMode !== monoMode || (monoMode && settingsOpen)) return;
     const spaces = spaceProjectsRef.current;
-    const fromIndex = spaces.findIndex((path) => sameProjectPath(path, from));
-    const toIndex = spaces.findIndex((path) => sameProjectPath(path, cwd));
+    const fromIndex = monoMode
+      ? monoSpaces.findIndex((space) => space.id === from.id)
+      : spaces.findIndex((path) => sameProjectPath(path, from.id ?? ""));
+    const toIndex = monoMode
+      ? monoSpaces.findIndex((space) => space.id === slideId)
+      : spaces.findIndex((path) => sameProjectPath(path, cwd));
     if (fromIndex < 0 || toIndex < 0) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     if (slideRefs.current.some((el) => el && typeof el.animate !== "function"))
@@ -2418,20 +2435,30 @@ function SidebarComponent({
     spaceSlide.current = {
       // A step past either end wraps around but keeps moving the same way.
       direction:
-        step && sameProjectPath(step.to, cwd)
-          ? step.direction
-          : toIndex > fromIndex
-            ? 1
-            : -1,
+        (monoMode
+          ? monoStep
+          : step && sameProjectPath(step.to, cwd)
+            ? step.direction
+            : undefined) ?? (toIndex > fromIndex ? 1 : -1),
       overlay,
       started: false,
       animations: [],
       timer: window.setTimeout(startSpaceSlide, 400),
     };
-  }, [cwd, inset, endSpaceSlide, startSpaceSlide]);
+  }, [
+    slideId,
+    monoMode,
+    inset,
+    settingsOpen,
+    monoSpaces,
+    monoStep,
+    endSpaceSlide,
+    startSpaceSlide,
+  ]);
   useLayoutEffect(() => {
-    if (spaceSlide.current && !pendingFirstLoad) startSpaceSlide();
-  }, [cwd, pendingFirstLoad, startSpaceSlide]);
+    if (spaceSlide.current && (monoMode || !pendingFirstLoad))
+      startSpaceSlide();
+  }, [slideId, monoMode, pendingFirstLoad, startSpaceSlide]);
   useEffect(() => endSpaceSlide, [endSpaceSlide]);
 
   const workspaceHeader = (

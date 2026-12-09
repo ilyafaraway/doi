@@ -16,6 +16,13 @@ import {
   saveMonoSessionId,
 } from "../../features/monos/model/mono";
 
+import { saveMonoLayout } from "../../features/settings/model/monoLayout";
+import {
+  createSpace,
+  saveActiveSpaceId,
+  stepActiveSpace,
+} from "../../features/spaces/model/spaces";
+
 // Keep native services out of these menu/input interaction tests.
 vi.mock("../../features/source-control/hooks/useProjectDiffStats", () => ({
   useProjectDiffStats: vi.fn(() => null),
@@ -149,6 +156,108 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("Mono Space slide", () => {
+  it("slides once per Space switch, even if the visible conversation changes later", async () => {
+    const first = createSpace("First");
+    const second = createSpace("Second");
+    const third = createSpace("Third");
+    saveActiveSpaceId(first.id);
+    saveMonoLayout(true);
+    props = { ...props, inset: true };
+    const animations: {
+      cancel: ReturnType<typeof vi.fn>;
+      finished: Promise<unknown>;
+    }[] = [];
+    const animate = vi
+      .spyOn(HTMLElement.prototype, "animate")
+      .mockImplementation(() => {
+        const animation = { cancel: vi.fn(), finished: new Promise(() => {}) };
+        animations.push(animation);
+        return animation as unknown as Animation;
+      });
+    const clickSpace = (name: string) => {
+      const tabs = container.querySelector('[aria-label="Spaces"]')!;
+      const button = [...tabs.querySelectorAll("button")].find(
+        (item) => item.getAttribute("aria-label") === name,
+      )!;
+      act(() => button.click());
+    };
+    const expectPush = (direction: -1 | 1) => {
+      const frames = animate.mock.calls.map(
+        ([keyframes]) => keyframes as Keyframe[],
+      );
+      expect(
+        frames
+          .filter(([from]) => from.opacity === 0)
+          .map(([from]) => from.transform),
+      ).toEqual(Array(2).fill(`translateX(${direction * 240}px)`));
+      expect(
+        frames
+          .filter(([from]) => from.opacity === 1)
+          .map(([, to]) => to.transform),
+      ).toEqual(Array(2).fill(`translateX(${-direction * 240}px)`));
+      animate.mockClear();
+    };
+    const showConversation = (monoViewActive: boolean, cwd = props.cwd) =>
+      act(() => {
+        props = { ...props, monoViewActive, cwd };
+        render();
+      });
+    await act(async () => render());
+    Object.defineProperty(container.querySelector("aside"), "clientWidth", {
+      value: 240,
+    });
+
+    // Thread → first-visit Mono. The underlying thread's cwd stays the same.
+    clickSpace(second.name);
+    expectPush(1);
+    showConversation(true);
+    expect(animate).not.toHaveBeenCalled();
+
+    // Mono → restored thread. Its cwd changes when the conversation arrives.
+    clickSpace(first.name);
+    expectPush(-1);
+    showConversation(false, "/workspace/other");
+    expect(animate).not.toHaveBeenCalled();
+
+    // Thread → thread. A rapid key step cancels the old slide. Wrapping
+    // keeps the shortcut direction even though the index moves right.
+    const previous = animations.slice(-4);
+    act(() => stepActiveSpace(-1));
+    expectPush(-1);
+    expect(
+      previous.map((animation) => animation.cancel.mock.calls.length),
+    ).toEqual([1, 1, 1, 1]);
+    expect(
+      container
+        .querySelector('[aria-label="Spaces"] [aria-selected="true"]')
+        ?.getAttribute("aria-label"),
+    ).toBe(third.name);
+    showConversation(false, "/workspace/third");
+    expect(animate).not.toHaveBeenCalled();
+
+    act(() => stepActiveSpace(1));
+    expectPush(1);
+    showConversation(false, "/workspace/other");
+
+    // Warm Mono → Mono with no cwd change on either side.
+    clickSpace(second.name);
+    expectPush(1);
+    showConversation(true);
+    clickSpace(third.name);
+    expectPush(1);
+    showConversation(true);
+    expect(animate).not.toHaveBeenCalled();
+
+    animate.mockClear();
+    vi.spyOn(window, "matchMedia").mockReturnValue({
+      matches: true,
+    } as MediaQueryList);
+    clickSpace(second.name);
+    expect(animate).not.toHaveBeenCalled();
+  });
 });
 
 describe("inset session previews", () => {
