@@ -196,6 +196,8 @@ const FIELDS = new Map<string, readonly string[]>([
       "besideSessionId",
       "project",
       "notifyOnComplete",
+      // doi fork: Mono layout — a Mono's PM thread may start its own threads.
+      "appAccess",
     ],
   ],
   ["worktrees.list", ["project"]],
@@ -1080,6 +1082,19 @@ export async function handleAgentApp(
       const notifyMonoId = completionRecipient(source, input, host, true);
       // doi fork: Mono layout — a monitored thread ends with a short RESULT block.
       if (notifyMonoId) launch.prompt = withMonoResultContract(launch.prompt);
+      // doi fork: Mono layout — a Mono may give a thread it starts (a PM) the
+      // same app access, so that thread can start and check its executors.
+      if (input.appAccess !== undefined) {
+        if (typeof input.appAccess !== "boolean")
+          throw new Error("appAccess must be a boolean");
+        if (input.appAccess) {
+          if (!host.monoOf?.(source.id))
+            throw new Error("Only a Mono can give a new session app access");
+          if (launch.draft)
+            throw new Error("appAccess needs a submitted prompt, not a draft");
+          launch.prompt = `/operator ${launch.prompt}`;
+        }
+      }
       if (input.worktreeCwd !== undefined) {
         const chosen = (await host.worktrees(launch.cwd)).worktrees.find(
           (tree) =>
