@@ -43,6 +43,13 @@ import type { SplitDir } from "../../workspace/model/layout";
 import { consumeOperatorCommand } from "../../sessions/model/operatorCommand";
 import { sessionConversationPage, type SessionReadOptions } from "./sessionConversation";
 import { withMonoResultContract } from "../../monos/model/monoSessionCompletion"; // doi fork: Mono layout
+// doi fork: subscription priority for a Mono's new threads.
+import {
+  describeAccountPick,
+  type AccountPick,
+  type PriorityEntry,
+  type SkippedAccount,
+} from "../../providers/model/accountPriority";
 import {
   CARD_FIELDS,
   parseCard,
@@ -142,6 +149,11 @@ export type AgentAppHost = {
     /** Files the sessions it starts into a folder named after it. */
     folder?: { name: string; color: string };
   } | undefined;
+  /** doi fork: the subscription priority for threads this session starts. */
+  accountPriority?(sourceSessionId: string): PriorityEntry[] | undefined;
+  pickAccount?(entries: PriorityEntry[]): Promise<AccountPick>;
+  /** doi fork: nothing in the list can start a thread; say so in the chat. */
+  noAccount?(sourceSessionId: string, text: string): void;
   /** A hidden run of one of a Mono's habits: it may remember, not schedule. */
   isHabitRun?(sessionId: string): boolean;
   /** Puts a card in the Mono's chat, or holds it for a habit run's report. */
@@ -396,16 +408,80 @@ function fileInMonoFolder(
   );
 }
 
+/** doi fork: the account and provider a new thread takes from the priority. */
+type AccountRoute = {
+  harness: HarnessId;
+  providerAccountId: string;
+  note: string;
+  fallbacks: PriorityEntry[];
+  skipped: SkippedAccount[];
+  /** The caller left the provider open, so effort may not fit the pick. */
+  openProvider: boolean;
+};
+
+/**
+ * Resolves the priority for one launch. A model or harness the caller named
+ * keeps its provider; a replayed request keeps the account it already has.
+ */
+async function routeAccount(
+  source: Session,
+  id: string,
+  input: Record<string, unknown>,
+  host: AgentAppHost,
+): Promise<AccountRoute | undefined> {
+  if (input.draft || !host.pickAccount) return undefined;
+  let priority = host.accountPriority?.(source.id);
+  if (!priority?.length) return undefined;
+  // Reject a bad request before reading any usage.
+  requireProject(source, input, host);
+  agentPrompt(input.prompt);
+  const named = optionalString(input.model, "model");
+  const pinned = named
+    ? HARNESSES.find((harness) =>
+        modelsFor(harness).some((model) => model.id === named),
+      )
+    : (input.harness as HarnessId | undefined);
+  if (named && !pinned) return undefined; // startLaunch reports the model.
+  if (pinned) priority = priority.filter((entry) => entry.provider === pinned);
+  if (!priority.length) return undefined;
+  const existing = await host.session(id);
+  if (existing?.providerAccountId)
+    return {
+      harness: existing.harness,
+      providerAccountId: existing.providerAccountId,
+      note:
+        existing.blocks.find((block) => block.notice === "account")?.text ?? "",
+      fallbacks: [],
+      skipped: [],
+      openProvider: !pinned,
+    };
+  const pick = await host.pickAccount(priority);
+  const note = describeAccountPick(pick);
+  if (!pick.chosen) {
+    host.noAccount?.(source.id, note);
+    throw new Error(note);
+  }
+  return {
+    harness: pick.chosen.entry.provider,
+    providerAccountId: pick.chosen.entry.accountId,
+    note,
+    fallbacks: pick.rest,
+    skipped: pick.skipped,
+    openProvider: !pinned,
+  };
+}
+
 function startLaunch(
   source: Session,
   input: Record<string, unknown>,
   host: AgentAppHost,
+  route?: AccountRoute,
 ): QuickLaunch {
   const cwd = requireProject(source, input, host);
   const prompt = agentPrompt(input.prompt);
   const draft = input.draft ?? false;
   if (typeof draft !== "boolean") throw new Error("draft must be a boolean");
-  const harness = input.harness ?? source.harness;
+  const harness = route?.harness ?? input.harness ?? source.harness;
   if (!HARNESSES.includes(harness as HarnessId))
     throw new Error("Unknown harness; run models.list for available providers");
   const chosenHarness = harness as HarnessId;
@@ -435,11 +511,31 @@ function startLaunch(
   const requestedSettings = {
     ...((rawSettings ?? {}) as Record<string, unknown>),
   };
+  // doi fork: effort chosen for one provider is dropped, not rejected, when
+  // the priority moved the thread to another.
+  const moved = !!route?.openProvider && chosenHarness !== source.harness;
+  if (moved) {
+    for (const [key, value] of Object.entries(requestedSettings)) {
+      const setting = model.settings?.find((entry) => entry.id === key);
+      if (!setting?.options.some((option) => option.value === value))
+        delete requestedSettings[key];
+    }
+  }
   if (input.effort !== undefined) {
     const effort = modelEffortSetting(model);
-    if (!effort)
-      throw new Error(`${model.id} does not expose an effort setting`);
-    requestedSettings[effort.id] = requiredString(input.effort, "effort", 128);
+    const fits = !!effort?.options.some(
+      (option) => option.value === input.effort,
+    );
+    // Moved to a provider without that level: leave the model's default.
+    if (!moved || fits) {
+      if (!effort)
+        throw new Error(`${model.id} does not expose an effort setting`);
+      requestedSettings[effort.id] = requiredString(
+        input.effort,
+        "effort",
+        128,
+      );
+    }
   }
   for (const [key, value] of Object.entries(requestedSettings)) {
     const setting = model.settings?.find((entry) => entry.id === key);
@@ -495,6 +591,16 @@ function startLaunch(
       ? { worktreeCwd: currentWorktree }
       : {}),
     ...(worktreeBase ? { worktreeBase } : {}),
+    ...(route
+      ? {
+          providerAccountId: route.providerAccountId,
+          ...(route.note ? { accountNote: route.note } : {}),
+          ...(route.fallbacks.length
+            ? { accountFallbacks: route.fallbacks }
+            : {}),
+          ...(route.skipped.length ? { accountSkipped: route.skipped } : {}),
+        }
+      : {}),
   };
 }
 
@@ -1078,7 +1184,13 @@ export async function handleAgentApp(
         throw new Error(
           "request ID must use letters, digits, underscores or hyphens",
         );
-      const launch = startLaunch(source, input, host);
+      const route = await routeAccount(
+        source,
+        `app-${source.id}-${requestId}`,
+        input,
+        host,
+      );
+      const launch = startLaunch(source, input, host, route);
       const notifyMonoId = completionRecipient(source, input, host, true);
       // doi fork: Mono layout — a monitored thread ends with a short RESULT block.
       if (notifyMonoId) launch.prompt = withMonoResultContract(launch.prompt);
@@ -1140,6 +1252,7 @@ export async function handleAgentApp(
         model: launch.model,
         submitted: !launch.draft,
         draft: !!launch.draft,
+        ...(launch.accountNote ? { accountNote: launch.accountNote } : {}),
         ...(notifyMonoId ? { notifyOnComplete: true } : {}),
       };
     }

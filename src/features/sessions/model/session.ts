@@ -65,6 +65,8 @@ export type MonoSpawnedSession = {
   title: string;
   harness: HarnessId;
   model: string;
+  /** doi fork: the subscription picked for it and why others were skipped. */
+  accountNote?: string;
 };
 
 export type TaskListItemStatus =
@@ -396,7 +398,7 @@ export type Block = {
    * A system row the reader must not miss — an error or an interruption —
    * rather than turn chrome like a status ping. Never folds into the trail.
    */
-  notice?: "error" | "interrupt";
+  notice?: "error" | "interrupt" | "account";
   statusKey?: string;
   /** Posted to a Mono's chat by one of its habits, outside any turn. */
   monoHabit?: { id: string; name: string; at: number };

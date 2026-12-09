@@ -122,6 +122,20 @@ export function loadRateLimits(
   return run;
 }
 
+/**
+ * doi fork: re-read a stale account, joining a read already running instead of
+ * queueing a second one as a forced `loadRateLimits` would.
+ */
+export function refreshRateLimits(
+  provider: RateLimitProvider,
+  accountId = "default",
+): Promise<ProviderRateLimits> {
+  return (
+    pending.get(keyFor(provider, accountId)) ??
+    loadRateLimits(provider, accountId, true)
+  );
+}
+
 /** Also used when an account is removed and by tests that need a clean cache. */
 export function clearCachedRateLimits(
   provider?: RateLimitProvider,

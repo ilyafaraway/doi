@@ -178,6 +178,10 @@ Actions:
                   runtimeMode to inherit this
                   session's permission mode; set it to override. Run
                   models.list for allowed IDs. cwd is your project; no attachments.
+                  If the user set a subscription priority for this Mono, doi
+                  picks the account of a new submitted session, and its provider
+                  unless harness or model is given. The result's accountNote
+                  says which was picked; an error means none is available.
   sessions.stop {"sessionId":"..."}
                   Stop a session's current turn and pause its queued messages.
                   The conversation and checkout are kept. Idle sessions are

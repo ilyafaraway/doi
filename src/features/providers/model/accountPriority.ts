@@ -1,0 +1,197 @@
+/**
+ * doi fork: subscription priority for the threads a Mono starts. The user
+ * orders accounts; a new thread takes the first one that is not used up.
+ * Only subscription logins qualify, never API-key billing, and "usage
+ * unknown" is not treated as "used up".
+ */
+import {
+  formatResetDuration,
+  RATE_LIMIT_MIN_REFETCH_MS,
+  RATE_LIMIT_POLL_MS,
+  type ProviderRateLimits,
+} from "./rateLimits";
+
+export type PriorityProvider = "claude" | "codex";
+
+export type PriorityEntry = { provider: PriorityProvider; accountId: string };
+
+export const MAX_PRIORITY_ENTRIES = 12;
+
+export function parseAccountPriority(value: unknown): PriorityEntry[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  return value
+    .flatMap((item): PriorityEntry[] => {
+      const provider = item?.provider;
+      const accountId = item?.accountId;
+      if (provider !== "claude" && provider !== "codex") return [];
+      if (typeof accountId !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(accountId))
+        return [];
+      const key = priorityKey({ provider, accountId });
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ provider, accountId }];
+    })
+    .slice(0, MAX_PRIORITY_ENTRIES);
+}
+
+export function priorityKey(entry: PriorityEntry): string {
+  return `${entry.provider}:${entry.accountId}`;
+}
+
+export type UsageVerdict =
+  | { kind: "available" }
+  | { kind: "exhausted"; window: "5h" | "weekly" | "monthly"; resetsAt: number | null }
+  | { kind: "unknown" }
+  | { kind: "signed-out" };
+
+const LOGIN_ERROR = /expired|sign-in|not signed in|not connected|authentication/i;
+
+export function usageVerdict(
+  limits: ProviderRateLimits,
+  now: number,
+): UsageVerdict {
+  if (limits.status === "unavailable") return { kind: "signed-out" };
+  if (limits.status === "error" && LOGIN_ERROR.test(limits.error ?? ""))
+    return { kind: "signed-out" };
+  const windows = [
+    ["5h", limits.session],
+    ["weekly", limits.weekly],
+    ["monthly", limits.monthly],
+  ] as const;
+  let spent: Extract<UsageVerdict, { kind: "exhausted" }> | undefined;
+  for (const [name, window] of windows) {
+    if (!window || window.usedPercent < 100) continue;
+    if (window.resetsAt != null && window.resetsAt <= now) continue;
+    // A failed refresh keeps the old windows; without a reset time they say
+    // nothing about now.
+    if (limits.status !== "ok" && window.resetsAt == null) continue;
+    // The window that blocks longest is the one to report.
+    if (!spent || (window.resetsAt ?? 0) > (spent.resetsAt ?? 0))
+      spent = { kind: "exhausted", window: name, resetsAt: window.resetsAt };
+  }
+  if (spent) return spent;
+  if (limits.status !== "ok") return { kind: "unknown" };
+  const read = windows.some(
+    ([, window]) =>
+      window && (window.resetsAt == null || window.resetsAt > now),
+  );
+  return read ? { kind: "available" } : { kind: "unknown" };
+}
+
+/** Whether the shared reading can be trusted without asking again. */
+export function usageIsFresh(limits: ProviderRateLimits, now: number): boolean {
+  if (limits.status === "idle" || limits.status === "fetching") return false;
+  const age = now - limits.updatedAt;
+  const windows = [limits.session, limits.weekly, limits.monthly];
+  if (windows.some((w) => w?.resetsAt != null && w.resetsAt <= now && w.resetsAt > limits.updatedAt))
+    return false;
+  // A spent window stays spent until it resets, so it is trusted longer.
+  const spent = usageVerdict(limits, now).kind === "exhausted";
+  return age < (spent ? RATE_LIMIT_POLL_MS : RATE_LIMIT_MIN_REFETCH_MS);
+}
+
+export type PriorityAccount = { label: string; router: boolean };
+
+export type PriorityDeps = {
+  /** Undefined once the account was removed. */
+  account(entry: PriorityEntry): PriorityAccount | undefined;
+  providerName(provider: PriorityProvider): string;
+  providerAvailable(provider: PriorityProvider): boolean;
+  /** The shared cache behind doi's usage indicators. */
+  cached(entry: PriorityEntry): ProviderRateLimits;
+  /** One usage read (no model request); joins one already running. */
+  refresh(entry: PriorityEntry): Promise<ProviderRateLimits>;
+  /** The CLI's own login is redirected to an API key by the environment. */
+  apiKeyOverride(entry: PriorityEntry): Promise<boolean>;
+  /** A subscription login is on disk; asked only when usage is unknown. */
+  signedIn(entry: PriorityEntry): Promise<boolean>;
+  /** Until when this account's last refusal still holds. */
+  refusedUntil(entry: PriorityEntry): number | undefined;
+  now(): number;
+};
+
+export type SkippedAccount = { name: string; reason: string };
+
+export type AccountPick = {
+  chosen?: {
+    entry: PriorityEntry;
+    name: string;
+    /** False when its usage could not be read. */
+    usageKnown: boolean;
+  };
+  skipped: SkippedAccount[];
+  /** Entries after the chosen one, for a refusal at start. */
+  rest: PriorityEntry[];
+};
+
+function resetPhrase(resetsAt: number | null | undefined, now: number): string {
+  return resetsAt != null && resetsAt > now
+    ? `, resets in ${formatResetDuration(resetsAt - now)}`
+    : "";
+}
+
+/** Walks the list in order and reads usage only as far as it has to. */
+export async function pickAccount(
+  entries: readonly PriorityEntry[],
+  deps: PriorityDeps,
+): Promise<AccountPick> {
+  const skipped: SkippedAccount[] = [];
+  for (const [index, entry] of entries.entries()) {
+    const account = deps.account(entry);
+    const name = `${deps.providerName(entry.provider)} · ${account?.label ?? "removed account"}`;
+    const skip = (reason: string) => skipped.push({ name, reason });
+    if (!account) {
+      skip("account was removed");
+      continue;
+    }
+    if (!deps.providerAvailable(entry.provider)) {
+      skip("provider is not available");
+      continue;
+    }
+    if (account.router) {
+      skip("API billing, not a subscription");
+      continue;
+    }
+    if (await deps.apiKeyOverride(entry)) {
+      skip("an API key in the environment would bill this login");
+      continue;
+    }
+    const refused = deps.refusedUntil(entry);
+    if (refused != null && refused > deps.now()) {
+      skip(`refused at its usage limit${resetPhrase(refused, deps.now())}`);
+      continue;
+    }
+    let limits = deps.cached(entry);
+    if (!usageIsFresh(limits, deps.now())) limits = await deps.refresh(entry);
+    const verdict = usageVerdict(limits, deps.now());
+    if (verdict.kind === "exhausted") {
+      skip(`${verdict.window} limit used up${resetPhrase(verdict.resetsAt, deps.now())}`);
+      continue;
+    }
+    if (
+      verdict.kind === "signed-out" ||
+      (verdict.kind === "unknown" && !(await deps.signedIn(entry)))
+    ) {
+      skip("no subscription sign-in");
+      continue;
+    }
+    return {
+      chosen: { entry, name, usageKnown: verdict.kind === "available" },
+      skipped,
+      rest: entries.slice(index + 1),
+    };
+  }
+  return { skipped, rest: [] };
+}
+
+/** The line shown on the thread and its card. */
+export function describeAccountPick(pick: AccountPick): string {
+  const skipped = pick.skipped
+    .map((item) => `${item.name} (${item.reason})`)
+    .join("; ");
+  if (!pick.chosen)
+    return `No subscription is available for this thread. Skipped: ${skipped || "nothing in the list"}.`;
+  const unknown = pick.chosen.usageKnown ? "" : " (usage unknown)";
+  return `Account: ${pick.chosen.name}${unknown}.${skipped ? ` Skipped: ${skipped}.` : ""}`;
+}

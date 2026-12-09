@@ -1,3 +1,7 @@
+import type {
+  PriorityEntry,
+  SkippedAccount,
+} from "../../providers/model/accountPriority";
 import { parseQuickAttachments } from "./quickAttachments";
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
 import { invoke } from "@tauri-apps/api/core";
@@ -71,6 +75,16 @@ export type QuickLaunch = {
   worktreeCwd?: string;
   /** Bring the new session forward instead of starting it quietly. */
   reveal: boolean;
+  /**
+   * doi fork: set only by the Mono's subscription priority, never parsed from
+   * the panel or an agent's input.
+   */
+  providerAccountId?: string;
+  /** doi fork: which subscription was picked and why others were skipped. */
+  accountNote?: string;
+  /** doi fork: what to try if the pick refuses before doing anything. */
+  accountFallbacks?: PriorityEntry[];
+  accountSkipped?: SkippedAccount[];
 };
 
 /** The panel exists on macOS only; elsewhere the shortcut is never claimed. */

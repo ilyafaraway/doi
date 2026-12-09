@@ -77,7 +77,18 @@ import {
   monoSessionCompletionResult,
   MonoSessionCompletionBatches,
 } from "../features/monos/model/monoSessionCompletion";
-import { acceptQuickLaunch } from "./model/quickLaunchSession";
+import {
+  acceptQuickLaunch,
+  accountNoteBlock,
+} from "./model/quickLaunchSession";
+// doi fork: subscription priority for a Mono's new threads.
+import { accountFallbackSettlement } from "./model/accountFallback";
+import {
+  accountName,
+  accountPriorityFor,
+  noteAccountRefusal,
+  pickMonoAccount,
+} from "../features/monos/model/monoAccountRoute";
 import { useWorkspaceNavigation } from "./hooks/useWorkspaceNavigation";
 import { useIdleSessionDetach } from "./hooks/useIdleSessionDetach";
 import { HarnessEventQueue } from "./model/harnessFlush";
@@ -191,6 +202,7 @@ import {
   launchedSessionState,
   monoSpawnedSessions,
   recordMonoSpawnedSession,
+  updateMonoSpawnedSession,
   type LaunchedSessionState,
   type LaunchedSessionView,
 } from "../features/monos/model/monoSpawnedSessions";
@@ -11845,6 +11857,9 @@ function Workspace({
                   model:
                     created?.model ??
                     resolveModel(launch.harness, launch.model).id,
+                  ...(launch.accountNote
+                    ? { accountNote: launch.accountNote }
+                    : {}),
                 });
               };
               const open = sessionsRef.current.find(
@@ -11885,6 +11900,66 @@ function Workspace({
                     launch.prompt,
                   )
                 : undefined;
+              // doi fork: a refusal before any work moves the thread to the
+              // next subscription; the Mono hears only the final outcome.
+              const settle =
+                launch.providerAccountId && !launch.draft
+                  ? accountFallbackSettlement({
+                      fallbacks: launch.accountFallbacks ?? [],
+                      skipped: launch.accountSkipped ?? [],
+                      onSettled,
+                      host: {
+                        getSession: () =>
+                          sessionsRef.current.find((entry) => entry.id === id),
+                        replaceSession: (next) => {
+                          sessionsRef.current = sessionsRef.current.map(
+                            (entry) => (entry.id === id ? next : entry),
+                          );
+                          setSessions(sessionsRef.current);
+                        },
+                        accountName,
+                        noteRefusal: noteAccountRefusal,
+                        pick: pickMonoAccount,
+                        forget: (session) =>
+                          forgetHarnessSession(session.harness, id),
+                        submit: async (next) =>
+                          submitSessionRef.current(id, launch.prompt, [], {
+                            appRequestId: id,
+                            onSettled: next,
+                          }),
+                        note: (text) => {
+                          const block = accountNoteBlock(text);
+                          sessionsRef.current = sessionsRef.current.map(
+                            (entry) =>
+                              entry.id === id
+                                ? {
+                                    ...entry,
+                                    blocks: [...entry.blocks, block],
+                                  }
+                                : entry,
+                          );
+                          setSessions(sessionsRef.current);
+                        },
+                        moved: (session, note) => {
+                          sessionsRef.current = sessionsRef.current.map(
+                            (entry) =>
+                              entry.id === source.id
+                                ? updateMonoSpawnedSession(entry, {
+                                    sessionId: id,
+                                    cwd: session.cwd,
+                                    title: session.title,
+                                    harness: session.harness,
+                                    model: session.model,
+                                    accountNote: note,
+                                  })
+                                : entry,
+                          );
+                          setSessions(sessionsRef.current);
+                        },
+                        defer: (run) => void window.setTimeout(run, 50),
+                      },
+                    })
+                  : onSettled;
               try {
                 // Started sessions wait in the sidebar, under the session
                 // that started them, until the user opens one. Only an
@@ -11894,7 +11969,7 @@ function Workspace({
                   launch,
                   id,
                   placement,
-                  onSettled,
+                  settle,
                   !!placement || (!isMonoSession(source.id) && launch.reveal),
                 );
                 rememberLaunch();
@@ -12142,6 +12217,17 @@ function Workspace({
             },
             isMono: (id) => isMonoSession(id),
             isHabitRun: (id) => isHabitRun(id),
+            // doi fork: subscription priority for a Mono's new threads.
+            accountPriority: (id) => accountPriorityFor(id, habitRunMono(id)),
+            pickAccount: pickMonoAccount,
+            noAccount: (id, text) => {
+              const target = sourceMono?.sessionId ?? id;
+              const said = sessionsRef.current
+                .find((session) => session.id === target)
+                ?.blocks.slice(-3)
+                .some((block) => block.text === text);
+              if (!said) appendToMono(target, accountNoteBlock(text));
+            },
             monoOf: (id) => {
               const mono =
                 monoForSession(id) ?? findMono(habitRunMono(id) ?? "");
