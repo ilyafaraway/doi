@@ -5,6 +5,7 @@ import {
 } from "../features/settings/model/contextsLayout";
 import { useProjectContexts } from "./shell/ContextsSidebar";
 // doi fork: Mono layout
+import { SpaceTasksPanel } from "../features/spaces/ui/SpaceTasksPanel";
 import {
   loadMonoLayout,
   useMonoLayout,
@@ -15190,6 +15191,15 @@ function Workspace({
                       onDoubleClick={rightPanelResize.onDoubleClick}
                     />
                   </div>
+                ) : null}
+                {/* doi fork: Mono layout — the space's Tasks panel. */}
+                {insetLayout && monoLayoutActive && !settingsOpen ? (
+                  <SpaceTasksPanel
+                    sessions={sessions}
+                    history={sidebarHistory}
+                    activeSessionId={activeSessionId}
+                    onOpenSession={onSelectHistorySession}
+                  />
                 ) : null}
               </div>
               {insetLayout

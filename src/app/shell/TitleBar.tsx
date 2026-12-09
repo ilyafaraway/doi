@@ -17,6 +17,12 @@ import {
 } from "../../shared/ui/icons";
 import { useContextsLayout } from "../../features/settings/model/contextsLayout";
 import { useMonoLayout } from "../../features/settings/model/monoLayout"; // doi fork: Mono layout
+// doi fork: Mono layout — the Tasks panel's toggle.
+import { ListBullet } from "../../shared/ui/icons";
+import {
+  toggleSpaceTasksOpen,
+  useSpaceTasksOpen,
+} from "../../features/spaces/model/spaceTasks";
 import {
   memo,
   useCallback,
@@ -1057,15 +1063,38 @@ function TitleBarComponent({
   const monoLayout = useMonoLayout();
   const showContextsSettings =
     inset && (contextsLayout || monoLayout) && Boolean(onOpenSettings);
+  // doi fork: Mono layout — a Tasks toggle beside them.
+  const spaceTasksOpen = useSpaceTasksOpen();
+  const showSpaceTasks = inset && monoLayout;
   // A Mono's own overview holds its changes; app views have none beside them.
   const rightPanelOff = !!mono || rightPanelUnavailable;
   const changesDot = rightPanelDot && !rightPanelOff;
   const trailingControls =
     showTrailingActions ||
     showRightPanelToggle ||
+    showSpaceTasks || // doi fork: Mono layout
     (mono && (onToggleMonoOverview || onOpenMonoSettings)) ||
     (!IS_MAC && !hideWindowControls) ? (
       <div className="flex h-full shrink-0 items-stretch">
+        {/* doi fork: Mono layout — Tasks toggle. */}
+        {showSpaceTasks ? (
+          <div
+            className={`flex items-center pl-1.5 ${
+              showRightPanelToggle ||
+              (mono && (onToggleMonoOverview || onOpenMonoSettings))
+                ? ""
+                : "pr-3"
+            }`}
+          >
+            <IconButton
+              label="Tasks"
+              active={spaceTasksOpen}
+              onClick={toggleSpaceTasksOpen}
+            >
+              <ListBullet className="size-3.5" strokeWidth={1.75} />
+            </IconButton>
+          </div>
+        ) : null}
         {showRightPanelToggle ? (
           // Clear of the window's right edge, like the traffic lights' inset
           // on the left.
