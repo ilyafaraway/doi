@@ -5431,6 +5431,29 @@ function Workspace({
     // Only a switch of space acts; the rest is read as it is then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [monoActiveSpaceId, Boolean(monoSpaceCwds)]);
+  // doi fork: Mono layout — the spaces next door keep their last chat ready,
+  // so stepping to them shows it without a load.
+  useEffect(() => {
+    if (!monoSpaceCwds || !monoActiveSpaceId || monoSpaces.length < 2) return;
+    const index = monoSpaces.findIndex((item) => item.id === monoActiveSpaceId);
+    if (index < 0) return;
+    const neighbours = [
+      monoSpaces[(index + 1) % monoSpaces.length],
+      monoSpaces[(index - 1 + monoSpaces.length) % monoSpaces.length],
+    ];
+    const timers = neighbours.map((space, at) =>
+      window.setTimeout(() => {
+        const last = loadSpaceLastSession(space.id);
+        const monoChat = space.monoId
+          ? findMono(space.monoId)?.sessionId
+          : undefined;
+        const target = last ?? monoChat;
+        if (target) onPrefetchHistorySession(target);
+      }, 600 + at * 700),
+    );
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [monoActiveSpaceId, Boolean(monoSpaceCwds)]);
   useEffect(() => {
     if (settingsOpen) return;
     const pending = pendingSpaceViewRef.current;
@@ -12447,7 +12470,13 @@ function Workspace({
   useEffect(() => {
     if (!monoSpaceCwds) return;
     let cancelled = false;
-    for (const cwd of monoSpaceCwds) {
+    // The other spaces' threads load too, so switching paints from cache.
+    const recentPaths = recents.map((project) => project.path);
+    const allCwds = [
+      ...monoSpaceCwds,
+      ...monoSpaces.flatMap((space) => spaceProjects(space, recentPaths)),
+    ];
+    for (const cwd of allCwds) {
       const key = normalizeProjectPath(cwd);
       if (loadedProjectsRef.current.has(key)) continue;
       void listSessionsByProject(cwd)
@@ -12463,6 +12492,8 @@ function Workspace({
     return () => {
       cancelled = true;
     };
+    // Spaces and recents only add projects to load; the active list drives it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [monoSpaceCwds]);
   const sidebarHistory = useStableValue(
     sidebarHistoryRows,
@@ -13497,6 +13528,31 @@ function Workspace({
           cmd === "next-project" ||
           cmd === "open-project-picker" ||
           cmd === "close-project-picker";
+        // doi fork: Mono layout — switching spaces works from any focus,
+        // the Mono chat's composer included, unless a field holds text.
+        if (
+          (cmd === "prev-project" || cmd === "next-project") &&
+          insetLayoutRef.current &&
+          loadMonoLayout() &&
+          !settingsOpenRef.current
+        ) {
+          const field = target?.closest(
+            'input, textarea, [contenteditable="true"], .cm-editor',
+          );
+          const text =
+            field instanceof HTMLInputElement ||
+            field instanceof HTMLTextAreaElement
+              ? field.value
+              : (field?.textContent ?? "");
+          if (!field || !text.trim()) {
+            e.preventDefault();
+            e.stopPropagation();
+            actions.current.onNavigateProjectList(
+              cmd === "prev-project" ? -1 : 1,
+            );
+            return;
+          }
+        }
         if (listNavigation) {
           const blockedTarget = Boolean(
             target?.closest(

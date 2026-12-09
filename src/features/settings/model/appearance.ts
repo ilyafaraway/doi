@@ -423,12 +423,22 @@ function applyStoredTheme() {
  * doi fork: Mono layout — apply whatever look is in storage again, after a
  * space switch swapped in that space's appearance values.
  */
+let reappliedBackground: string | undefined;
 export function reapplyStoredAppearance() {
   applyStoredTheme();
   applySidebarOpacity(loadSidebarOpacity());
   applySidebarBlur(loadSidebarBlur());
   applyBodyGlass(loadBodyGlass());
-  applyChatBackground(loadChatBackgroundPath());
+  // Re-render the background image only when it or its effect changed:
+  // preparing it again is the slow part of a space switch.
+  const path = loadChatBackgroundPath();
+  const backgroundKey = `${path ?? ""}|${loadNewThreadBackgroundEffect()}|${
+    document.documentElement.classList.contains("has-chat-background")
+  }`;
+  if (backgroundKey !== reappliedBackground || !path) {
+    reappliedBackground = backgroundKey;
+    applyChatBackground(path);
+  }
   applyChatBackgroundEmptyOpacity(loadChatBackgroundEmptyOpacity());
   applyChatBackgroundSessionOpacity(loadChatBackgroundSessionOpacity());
   applyChatBackgroundScope(loadChatBackgroundScope());
