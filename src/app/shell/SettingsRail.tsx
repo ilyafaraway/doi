@@ -37,7 +37,7 @@ import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
 const SPACE_SECTIONS: { id: SettingsSectionId; label: string }[] = [
   { id: "appearance", label: "Appearance" },
   // doi fork: Mono layout — the space's default accounts and its MCP.
-  { id: "providers", label: "Accounts" },
+  { id: "providers", label: "Providers & Accounts" },
   { id: "mcp", label: "MCP" },
 ];
 

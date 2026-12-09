@@ -2433,6 +2433,7 @@ export function Composer({
                     values={modelSettings}
                     allowedHarnesses={allowedModelHarnesses}
                     project={cwd}
+                    followActiveSpace={!!sessionId}
                     hideSettings={controlsBeside}
                     currentProviderOnly={currentProviderOnly}
                     hotkeys={hotkeys && enabled}

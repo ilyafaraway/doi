@@ -1,3 +1,5 @@
+import { loadMonoLayout } from "../../settings/model/monoLayout";
+import { spaceForProject } from "../../spaces/model/spaces";
 import { localOnly } from "../../../shared/localOnly";
 import type { HarnessId } from "./session";
 import { HARNESSES } from "./session";
@@ -840,16 +842,17 @@ export function preferredModelId(harness: HarnessId): string {
 }
 
 /**
- * `preferred` unless the project hides it, in which case the first provider the
- * project still allows. Falls back to `preferred` when a project has hidden
- * everything, so a conversation always has a provider.
+ * Prefer the requested provider when it is available and visible for the
+ * project and its space. Keep the requested provider if no enabled option exists.
  */
 export function firstEnabledHarness(
   cwd: string | undefined,
   preferred: HarnessId,
 ): HarnessId {
   const hidden = new Set(loadProjectProviderSettings(cwd).hidden ?? []);
+  const space = cwd && loadMonoLayout() ? spaceForProject(cwd) : undefined;
   const enabled = (id: HarnessId) =>
+    !space?.hiddenProviders?.includes(id) &&
     !hidden.has(id) &&
     showProviderInModelPicker(
       id,

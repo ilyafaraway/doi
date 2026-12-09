@@ -70,6 +70,13 @@ import {
   setHarnessModels,
 } from "../model/models";
 
+import { saveMonoLayout } from "../../settings/model/monoLayout";
+import {
+  createSpace,
+  saveActiveSpaceId,
+  setSpaceProviderHidden,
+} from "../../spaces/model/spaces";
+
 let container: HTMLDivElement;
 let root: Root;
 
@@ -128,6 +135,53 @@ function inputText(input: HTMLInputElement, value: string) {
 }
 
 describe("model picker", () => {
+  it("updates visible providers when the active space changes", () => {
+    saveMonoLayout(true);
+    const personal = createSpace("Personal");
+    const work = createSpace("Work");
+    setSpaceProviderHidden(personal.id, "codex", true);
+    setSpaceProviderHidden(work.id, "claude", true);
+    saveActiveSpaceId(personal.id);
+    setHarnessModels("codex", [
+      { id: "codex:fixture", name: "Codex fixture", harness: "codex" },
+    ]);
+    saveRecentModelChoice("codex", "codex:fixture");
+
+    act(() =>
+      root.render(
+        createElement(ModelPicker, {
+          harness: "claude",
+          model: "claude:opus-5",
+          values: {},
+          hideSettings: true,
+          followActiveSpace: true,
+          onChange: vi.fn(),
+          onSettingsChange: vi.fn(),
+        }),
+      ),
+    );
+    act(() => container.querySelector("button")!.click());
+    const tab = (name: string) =>
+      container.querySelector(`[role="tab"][aria-label="${name}"]`);
+
+    expect(tab("Claude Code")).not.toBeNull();
+    expect(tab("Codex")).toBeNull();
+
+    act(() => saveActiveSpaceId(work.id));
+    expect(tab("Claude Code")).toBeNull();
+    expect(tab("Codex")).not.toBeNull();
+
+    contextMenu(container.querySelector("button")!);
+    const recent = () =>
+      container.querySelector('[aria-label="Recently used models"]')?.textContent;
+    expect(recent()).toContain("Codex fixture");
+    expect(recent()).not.toContain("Opus 5");
+
+    act(() => saveActiveSpaceId(personal.id));
+    expect(recent()).toContain("Opus 5");
+    expect(recent()).not.toContain("Codex fixture");
+  });
+
   it("opens only the current provider's models directly", () => {
     setHarnessModels("codex", [
       { id: "codex:fixture", name: "Codex fixture", harness: "codex" },

@@ -1245,6 +1245,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                           values={session.modelSettings}
                           allowedHarnesses={allowedModelHarnesses}
                           project={workCwd}
+                          followActiveSpace
                           hideSettings
                           hotkeys={focused && !btw.open}
                           variant="text"
