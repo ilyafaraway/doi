@@ -12,7 +12,8 @@ const pending = new Map<
 >();
 const loadedSources = new Map<string, Promise<void>>();
 const effectCache = new Map<string, Promise<Blob>>();
-const MAX_CACHED_REVISIONS = 3;
+// doi fork: room for every space's background in one run.
+const MAX_CACHED_REVISIONS = 12;
 
 function revisionOf(key: string) {
   const match = /[?&]v=(\d+)/.exec(key);

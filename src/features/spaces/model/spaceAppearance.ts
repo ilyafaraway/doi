@@ -84,6 +84,22 @@ export function restoreLook(owner: string): boolean {
   return true;
 }
 
+/** Every saved look's background image and effect, for warming up. */
+export function savedBackgrounds(): { path: string; effect: string }[] {
+  const seen = new Set<string>();
+  const out: { path: string; effect: string }[] = [];
+  for (const look of Object.values(readLooks())) {
+    const path = look["doi.chatBackgroundPath"];
+    if (!path) continue;
+    const effect = look["doi.newThreadBackgroundEffect"] ?? "none";
+    const key = `${path}|${effect}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ path, effect });
+  }
+  return out;
+}
+
 export function forgetLook(owner: string): void {
   const looks = readLooks();
   if (!(owner in looks)) return;

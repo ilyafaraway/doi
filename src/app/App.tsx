@@ -13,9 +13,13 @@ import {
 import {
   APP_LOOK,
   captureLook,
+  savedBackgrounds,
   switchLook,
 } from "../features/spaces/model/spaceAppearance";
-import { reapplyStoredAppearance } from "../features/settings/model/appearance";
+import {
+  prefetchChatBackground,
+  reapplyStoredAppearance,
+} from "../features/settings/model/appearance";
 import {
   ensureSpaceMono,
   loadSpaceLastSession,
@@ -2201,6 +2205,14 @@ function Workspace({
     lookOwnerRef.current = lookOwner;
     if (previous === undefined) {
       captureLook(lookOwner);
+      // Every space's background gets ready once per run, in the background.
+      const backgrounds = savedBackgrounds();
+      backgrounds.forEach(({ path, effect }, at) =>
+        window.setTimeout(
+          () => prefetchChatBackground(path, effect),
+          1500 + at * 800,
+        ),
+      );
       return;
     }
     if (previous === lookOwner) return;

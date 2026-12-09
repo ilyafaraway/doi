@@ -14,6 +14,7 @@ import {
 import {
   applyPreparedNewThreadBackground,
   clearPreparedNewThreadBackground,
+  prepareNewThreadBackgroundEffect,
 } from "./newThreadBackgroundEffects";
 
 const ACCENT_COLOR_KEY = "doi.accentColor";
@@ -782,13 +783,49 @@ export function applyChatBackground(path: string | null) {
     clearPreparedNewThreadBackground();
     return null;
   }
-  chatBackgroundRevision += 1;
   renderChatBackground(path);
   return path;
 }
 
+// doi fork: each image path keeps its own revision, bumped only when a new
+// image is saved there, so switching between spaces' backgrounds reuses the
+// images already prepared in this run instead of loading them again.
+const chatBackgroundRevisions = new Map<string, number>();
+function chatBackgroundRevisionOf(path: string): number {
+  return chatBackgroundRevisions.get(path) ?? chatBackgroundRevision;
+}
+
+/**
+ * doi fork: get a background ready without showing it, so switching to the
+ * space that uses it later shows it at once.
+ */
+export function prefetchChatBackground(path: string, effect: string): void {
+  const src = chatBackgroundSrc(path);
+  if (!src) return;
+  const known = isNewThreadBackgroundEffect(effect);
+  if (!known || effect === "none" || effect === "gradient-blur") {
+    const image = new Image();
+    image.src = src;
+    return;
+  }
+  void prepareNewThreadBackgroundEffect(
+    `${path}?v=${chatBackgroundRevisionOf(path)}`,
+    src,
+    effect,
+    isLightScheme(),
+  ).catch(() => {});
+}
+
+/** A new image was written to this path: load it afresh. */
+export function markChatBackgroundChanged(path: string): void {
+  chatBackgroundRevision += 1;
+  chatBackgroundRevisions.set(path, chatBackgroundRevision);
+}
+
 export function chatBackgroundSrc(path: string | null): string | null {
-  return path ? `${convertFileSrc(path)}?v=${chatBackgroundRevision}` : null;
+  return path
+    ? `${convertFileSrc(path)}?v=${chatBackgroundRevisionOf(path)}`
+    : null;
 }
 
 function isNewThreadBackgroundEffect(
@@ -827,7 +864,7 @@ function renderChatBackground(
   const src = chatBackgroundSrc(path);
   if (!src) return;
   void applyPreparedNewThreadBackground(
-    `${path}?v=${chatBackgroundRevision}`,
+    `${path}?v=${chatBackgroundRevisionOf(path)}`,
     src,
     effect,
     isLightScheme(),
