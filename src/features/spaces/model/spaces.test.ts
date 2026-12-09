@@ -8,6 +8,7 @@ import {
   loadSpaces,
   resolveActiveSpaceId,
   saveActiveSpaceId,
+  stepActiveSpace,
   spaceForGroup,
   spaceProjects,
   updateSpace,
@@ -75,5 +76,17 @@ describe("spaces", () => {
     deleteSpace(space.id);
     expect(loadActiveSpaceId()).toBeUndefined();
     expect(loadSpaces()).toEqual([]);
+  });
+
+  it("steps through spaces with wrap-around", () => {
+    const a = createSpace("A");
+    const b = createSpace("B");
+    saveActiveSpaceId(a.id);
+    stepActiveSpace(1);
+    expect(loadActiveSpaceId()).toBe(b.id);
+    stepActiveSpace(1);
+    expect(loadActiveSpaceId()).toBe(a.id);
+    stepActiveSpace(-1);
+    expect(loadActiveSpaceId()).toBe(b.id);
   });
 });

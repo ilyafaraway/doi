@@ -203,6 +203,20 @@ export function saveActiveSpaceId(id: string | undefined): void {
     window.dispatchEvent(new Event(SPACES_CHANGED));
 }
 
+/** Moves to the next or previous space, wrapping around. */
+export function stepActiveSpace(delta: number): void {
+  const spaces = loadSpaces();
+  if (spaces.length < 2) return;
+  const current = resolveActiveSpaceId(spaces, loadActiveSpaceId());
+  const index = Math.max(
+    0,
+    spaces.findIndex((space) => space.id === current),
+  );
+  const next =
+    spaces[(index + (delta < 0 ? -1 : 1) + spaces.length) % spaces.length];
+  saveActiveSpaceId(next.id);
+}
+
 export function subscribeSpaces(onChange: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(SPACES_CHANGED, onChange);

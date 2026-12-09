@@ -10,6 +10,11 @@ import {
   useMonoLayout,
 } from "../features/settings/model/monoLayout";
 import {
+  spaceProjects,
+  stepActiveSpace,
+  useSpaces,
+} from "../features/spaces/model/spaces";
+import {
   ALL_PROJECTS_GROUP,
   loadInboxScopeGroup,
   saveInboxScopeGroup,
@@ -2160,6 +2165,19 @@ function Workspace({
   // doi fork: Mono layout — wins over Contexts, behaves like Focused here.
   const monoLayoutActive = useMonoLayout();
   const contextsMode = insetLayout && contextsLayoutActive && !monoLayoutActive;
+  // doi fork: Mono layout — the sidebar lists every thread of the active
+  // space, across all the projects of its groups.
+  const { spaces: monoSpaces, activeId: monoActiveSpaceId } = useSpaces();
+  const monoSpaceCwds = useMemo(() => {
+    if (!insetLayout || !monoLayoutActive) return undefined;
+    const space = monoSpaces.find((item) => item.id === monoActiveSpaceId);
+    return space
+      ? spaceProjects(
+          space,
+          recents.map((project) => project.path),
+        )
+      : [];
+  }, [insetLayout, monoLayoutActive, monoSpaces, monoActiveSpaceId, recents]);
   const appViewScope =
     insetLayout && !contextsMode && looksLikeProject(sidebarCwd)
       ? sidebarCwd
@@ -12296,7 +12314,18 @@ function Workspace({
 
   const sidebarHistoryRows = useMemo(
     () =>
-      historyWithLiveSessions(
+      // doi fork: Mono layout — every project of the active space at once.
+      monoSpaceCwds
+        ? monoSpaceCwds.flatMap((cwd) =>
+            historyWithLiveSessions(
+              history,
+              promptableSessions,
+              cwd,
+              { repo: projectName(cwd) },
+              orchestrationRuns,
+            ),
+          )
+        : historyWithLiveSessions(
         history,
         // A habit's hidden run is never one of the project's chats.
         promptableSessions,
@@ -12317,8 +12346,31 @@ function Workspace({
       promptableSessions,
       sidebarCwd,
       orchestrationRuns,
+      monoSpaceCwds,
     ],
   );
+  // doi fork: Mono layout — load the threads of the space's other projects,
+  // which the usual per-project load never visits.
+  useEffect(() => {
+    if (!monoSpaceCwds) return;
+    let cancelled = false;
+    for (const cwd of monoSpaceCwds) {
+      const key = normalizeProjectPath(cwd);
+      if (loadedProjectsRef.current.has(key)) continue;
+      void listSessionsByProject(cwd)
+        .then((rows) => {
+          if (cancelled) return;
+          setHistory((current) => replaceProjectHistory(current, cwd, rows));
+          setLoadedProjects((prev) =>
+            prev.has(key) ? prev : new Set(prev).add(key),
+          );
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [monoSpaceCwds]);
   const sidebarHistory = useStableValue(
     sidebarHistoryRows,
     sameSessionSummaries,
@@ -12923,6 +12975,11 @@ function Workspace({
 
   const onNavigateProjectList = useCallback(
     (delta: number) => {
+      // doi fork: Mono layout — the shortcut steps through spaces instead.
+      if (insetLayoutRef.current && loadMonoLayout()) {
+        stepActiveSpace(delta);
+        return;
+      }
       const current = normalizeProjectPath(projectCwdRef.current);
       let ids = projectRailItems(loadRecents(), current).map(
         (project) => project.path,

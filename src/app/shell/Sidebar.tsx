@@ -196,7 +196,13 @@ import {
 import { useContextsLayout } from "../../features/settings/model/contextsLayout";
 // doi fork: Mono layout
 import { useMonoLayout } from "../../features/settings/model/monoLayout";
-import { MonoSpacesSidebar } from "./MonoSpacesSidebar";
+import { MonoSpaceHeader } from "./MonoSpacesSidebar";
+import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
+import {
+  saveActiveSpaceId,
+  spaceColor,
+  useSpaces,
+} from "../../features/spaces/model/spaces";
 import { InboxNotificationMenu } from "../../features/inbox/ui/InboxNotificationMenu";
 import { RailAction, RailSearch } from "./RailAction";
 import { TerminalSpinner } from "../../features/sessions/ui/TerminalSpinner";
@@ -793,7 +799,11 @@ function SidebarComponent({
     ? !!remote.machine && !remote.loaded && projectSessions.length === 0
     : pending && sessions.length === 0;
   const worktreeFocus = useWorktreeFocus(cwd);
-  const focusedWorktree = remoteProject ? undefined : worktreeFocus;
+  // doi fork: Mono layout — the list spans several projects, so one
+  // project's worktree focus must not hide the others' threads.
+  const monoLayoutOn = useMonoLayout();
+  const focusedWorktree =
+    remoteProject || (monoLayoutOn && inset) ? undefined : worktreeFocus;
   useSyncExternalStore(subscribeMonos, monosSnapshot);
   const listableSessions = mergeFolderSessionSummaries(
     projectSessions,
@@ -2434,7 +2444,10 @@ function SidebarComponent({
       data-tauri-drag-region="deep"
     >
       <div className="flex min-w-0 flex-1 items-center">
-        {contextsMode ? (
+        {/* doi fork: Mono layout — the space's name and menu. */}
+        {monoMode ? (
+          <MonoSpaceHeader />
+        ) : contextsMode ? (
           <ContextHeaderButton
             context={projectContexts.active}
             cwd={cwd}
@@ -2612,15 +2625,6 @@ function SidebarComponent({
           : " body-glass border-r border-stroke"
       }`}
     >
-      {/* doi fork: Mono layout */}
-      {monoMode ? (
-        <MonoSpacesSidebar
-          recents={recents}
-          monos={monos}
-          monoViewActive={monoViewActive}
-        />
-      ) : (
-      <>
       {/* The inset layout keeps the open-rail header either way: its menu
           switches projects. */}
       {railVisible || inset ? (
@@ -2756,12 +2760,14 @@ function SidebarComponent({
               : undefined
           }
         >
-          {navList}
+          {/* doi fork: Mono layout — only the space's threads. */}
+          {monoMode ? null : navList}
           {/* The project's Monos, above its folders. */}
-          {inset && railMonos && inProject ? (
+          {inset && railMonos && inProject && !monoMode ? (
             <MonoRailSection {...railMonos} project={cwd} />
           ) : null}
-          {!cwd || cwd === "~" ? (
+          {/* doi fork: Mono layout — the space, not the open folder, decides. */}
+          {(!cwd || cwd === "~") && !monoMode ? (
             <div className="px-3 py-2 text-[12px] text-content/50">
               <p>No project folder</p>
               {inset && onOpenProject ? (
@@ -3166,7 +3172,8 @@ function SidebarComponent({
           )}
         </div>
         {paneHost ? null : changesPane}
-        {showSidebarFooter ? (
+        {/* doi fork: Mono layout — no footer, only the switcher. */}
+        {showSidebarFooter && !monoMode ? (
           <>
             <LiveAgentsPreview
               agents={liveAgents}
@@ -3194,7 +3201,10 @@ function SidebarComponent({
             </div>
           </>
         ) : null}
-        {contextsMode && contextPickerOpen ? (
+        {/* doi fork: Mono layout — the same bar, switching spaces. */}
+        {monoMode ? (
+          <MonoSpacesBar />
+        ) : contextsMode && contextPickerOpen ? (
           <ContextPickerFooter
             onOpenProject={
               onOpenProject
@@ -3216,8 +3226,6 @@ function SidebarComponent({
           />
         ) : null}
       </>
-      </>
-      )}
       {insetInboxMenu ? (
         <InboxNotificationMenu
           {...insetInboxMenu}
@@ -4067,6 +4075,78 @@ function ProjectSpacesBar({
     trigger: HTMLElement,
   ) => void;
 }) {
+  return (
+    <SpacesCarousel
+      keys={projects}
+      activeIndex={projects.findIndex((path) => sameProjectPath(path, cwd))}
+      label="Projects"
+      render={(path, shortcuts) => (
+        <ProjectSpaceButton
+          key={path}
+          path={path}
+          active={sameProjectPath(path, cwd)}
+          busy={projectPathBusy(busyProjectPaths, path)}
+          shortcuts={shortcuts}
+          onSelect={() => onSelectProject(path)}
+          onContextMenu={(x, y, trigger) =>
+            onProjectContextMenu(path, x, y, trigger)
+          }
+        />
+      )}
+    />
+  );
+}
+
+/** doi fork: Mono layout — the projects bar, listing spaces instead. */
+function MonoSpacesBar() {
+  const { spaces, activeId } = useSpaces();
+  const keys = spaces.map((space) => space.id);
+  return (
+    <SpacesCarousel
+      keys={keys}
+      activeIndex={keys.indexOf(activeId ?? "")}
+      label="Spaces"
+      render={(id, shortcuts) => {
+        const space = spaces.find((item) => item.id === id)!;
+        return (
+          <SpaceTabButton
+            key={id}
+            label={space.name}
+            active={id === activeId}
+            busy={false}
+            shortcuts={shortcuts}
+            onSelect={() => saveActiveSpaceId(id)}
+            icon={
+              <ProjectMascot
+                project={space.id}
+                color={spaceColor(space)}
+                name={null}
+                className="size-3"
+              />
+            }
+          />
+        );
+      }}
+    />
+  );
+}
+
+/**
+ * The bottom bar's carousel, shared by the projects bar and (doi fork) the
+ * Mono layout's spaces bar.
+ */
+function SpacesCarousel({
+  keys,
+  activeIndex,
+  label,
+  render,
+}: {
+  keys: readonly string[];
+  activeIndex: number;
+  label: string;
+  render: (key: string, shortcuts: string) => ReactNode;
+}) {
+  const projects = keys;
   const projectTooltip = useRailTooltip("top");
   const shortcuts = useSyncExternalStore(subscribeKeybindings, () =>
     [
@@ -4078,7 +4158,6 @@ function ProjectSpacesBar({
   );
   const shown = Math.min(projects.length, SPACES_SHOWN);
   const lastStart = Math.max(0, projects.length - shown);
-  const activeIndex = projects.findIndex((path) => sameProjectPath(path, cwd));
   const [start, setStart] = useState(() =>
     Math.min(lastStart, Math.max(0, activeIndex - shown + 1)),
   );
@@ -4149,22 +4228,10 @@ function ProjectSpacesBar({
         <div
           ref={rowRef}
           role="tablist"
-          aria-label="Projects"
+          aria-label={label}
           className="flex w-full items-center gap-1"
         >
-          {visible.map((path) => (
-            <ProjectSpaceButton
-              key={path}
-              path={path}
-              active={sameProjectPath(path, cwd)}
-              busy={projectPathBusy(busyProjectPaths, path)}
-              shortcuts={shortcuts}
-              onSelect={() => onSelectProject(path)}
-              onContextMenu={(x, y, trigger) =>
-                onProjectContextMenu(path, x, y, trigger)
-              }
-            />
-          ))}
+          {visible.map((key) => render(key, shortcuts))}
         </div>
       </div>
       {chevron(1)}
@@ -4190,6 +4257,44 @@ function ProjectSpaceButton({
 }) {
   const label = useProjectLabel(path);
   return (
+    <SpaceTabButton
+      label={label}
+      active={active}
+      busy={busy}
+      shortcuts={shortcuts}
+      onSelect={onSelect}
+      onContextMenu={onContextMenu}
+      icon={
+        <CurrentProjectIcon
+          cwd={path}
+          busy={busy}
+          className="size-3"
+          mascotClassName="size-2.5"
+        />
+      }
+    />
+  );
+}
+
+/** One button of the bottom bar (doi fork: shared with the spaces bar). */
+function SpaceTabButton({
+  label,
+  active,
+  busy,
+  shortcuts,
+  icon,
+  onSelect,
+  onContextMenu,
+}: {
+  label: string;
+  active: boolean;
+  busy: boolean;
+  shortcuts: string;
+  icon: ReactNode;
+  onSelect: () => void;
+  onContextMenu?: (x: number, y: number, trigger: HTMLElement) => void;
+}) {
+  return (
     <button
       type="button"
       role="tab"
@@ -4202,13 +4307,15 @@ function ProjectSpaceButton({
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();
+        if (!onContextMenu) return;
         event.currentTarget.focus();
         onContextMenu(event.clientX, event.clientY, event.currentTarget);
       }}
       onKeyDown={(event) => {
         if (
-          event.key !== "ContextMenu" &&
-          !(event.shiftKey && event.key === "F10")
+          !onContextMenu ||
+          (event.key !== "ContextMenu" &&
+            !(event.shiftKey && event.key === "F10"))
         )
           return;
         event.preventDefault();
@@ -4222,12 +4329,7 @@ function ProjectSpaceButton({
           : "opacity-45 hover:bg-content/5 hover:opacity-100"
       }`}
     >
-      <CurrentProjectIcon
-        cwd={path}
-        busy={busy}
-        className="size-3"
-        mascotClassName="size-2.5"
-      />
+      {icon}
       {busy && !active ? (
         <span
           aria-hidden
