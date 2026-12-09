@@ -16,8 +16,11 @@ import {
   dismissQueuedMonoSessionCompletion,
   enqueueMonoSessionCompletion,
   monoSessionCompletionMessage,
+  monoResultBlock,
   monoSessionCompletionResult,
   MonoSessionCompletionBatches,
+  MONO_RESULT_CONTRACT,
+  withMonoResultContract,
 } from "./monoSessionCompletion";
 
 const options = {
@@ -265,6 +268,56 @@ describe("Mono session completion notifications", () => {
     });
     expect(message.text).toContain('"truncated":true');
     expect(message.text).toContain("app sessions.read");
-    expect(message.text.length).toBeLessThan(13_000);
+    expect(message.text.length).toBeLessThan(3_000);
+  });
+
+  it("falls back to the end of a long reply without a RESULT block", () => {
+    const result = monoSessionCompletionResult({
+      ...options,
+      outcome: {
+        status: "completed",
+        text: `${"x".repeat(5_000)}final words`,
+      },
+    });
+    expect(result.result).toHaveLength(1_500);
+    expect(result.result.endsWith("final words")).toBe(true);
+    expect(result.truncated).toBe(true);
+  });
+
+  it("hands back only the RESULT block and strips the contract from the brief", () => {
+    const text = `${"Long log\n".repeat(2_000)}\n**RESULT**\n- Done: fixed the API\nNeeds you: nothing\nRisk: none\nLinks: src/api.ts`;
+    const result = monoSessionCompletionResult({
+      ...options,
+      prompt: withMonoResultContract(options.prompt),
+      outcome: { status: "completed", text },
+    });
+    expect(result.result).toBe(
+      "RESULT\nDone: fixed the API\nNeeds you: nothing\nRisk: none\nLinks: src/api.ts",
+    );
+    expect(result.truncated).toBe(false);
+    expect(result.originalPrompt).toBe(options.prompt);
+    expect(withMonoResultContract(withMonoResultContract("a"))).toBe(
+      `a${MONO_RESULT_CONTRACT}`,
+    );
+  });
+});
+
+describe("monoResultBlock", () => {
+  it("reads the last block, tolerating markdown and code fences", () => {
+    expect(
+      monoResultBlock(
+        "RESULT\nDone: old\n\nMore work.\n```\n## RESULT\nDone: new\nRisk: flaky test\n```\nThanks!",
+      ),
+    ).toBe("RESULT\nDone: new\nRisk: flaky test");
+  });
+
+  it("ignores text without a Done line or without a block", () => {
+    expect(monoResultBlock("All good, tests pass.")).toBeUndefined();
+    expect(monoResultBlock("RESULT\nRisk: none")).toBeUndefined();
+  });
+
+  it("caps each line", () => {
+    const block = monoResultBlock(`RESULT\nDone: ${"y".repeat(2_000)}`)!;
+    expect(block.length).toBeLessThan(450);
   });
 });

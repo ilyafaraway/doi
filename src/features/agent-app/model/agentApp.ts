@@ -42,6 +42,7 @@ import { pathKey, projectName } from "../../../shared/lib/paths";
 import type { SplitDir } from "../../workspace/model/layout";
 import { consumeOperatorCommand } from "../../sessions/model/operatorCommand";
 import { sessionConversationPage, type SessionReadOptions } from "./sessionConversation";
+import { withMonoResultContract } from "../../monos/model/monoSessionCompletion"; // doi fork: Mono layout
 import {
   CARD_FIELDS,
   parseCard,
@@ -1017,7 +1018,8 @@ export async function handleAgentApp(
       await projectSession(source, id, input, host);
       const result = await host.send(
         id,
-        prompt,
+        // doi fork: Mono layout — a monitored thread ends with a short RESULT block.
+        notifyMonoId ? withMonoResultContract(prompt) : prompt,
         `app-${source.id}-${requestId}`,
         ...(notifyMonoId ? [notifyMonoId] : []),
       );
@@ -1076,6 +1078,8 @@ export async function handleAgentApp(
         );
       const launch = startLaunch(source, input, host);
       const notifyMonoId = completionRecipient(source, input, host, true);
+      // doi fork: Mono layout — a monitored thread ends with a short RESULT block.
+      if (notifyMonoId) launch.prompt = withMonoResultContract(launch.prompt);
       if (input.worktreeCwd !== undefined) {
         const chosen = (await host.worktrees(launch.cwd)).worktrees.find(
           (tree) =>

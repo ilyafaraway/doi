@@ -10,6 +10,7 @@ import {
   saveSessionFolders,
 } from "../../sessions/model/sessionFolders";
 import type { Note } from "../../notes";
+import { MONO_RESULT_CONTRACT } from "../../monos/model/monoSessionCompletion";
 import type { Artifact } from "../../artifacts/artifacts";
 import type { Worktree } from "../../source-control/model/worktrees";
 import { handleAgentApp, notePreview, canAccessAgentAppProject, type AgentAppHost } from "./agentApp";
@@ -418,7 +419,9 @@ describe("agent app commands", () => {
       notifyOnComplete: true,
     });
     expect(host.start).toHaveBeenLastCalledWith(
-      expect.objectContaining({ prompt: "Review the API" }),
+      expect.objectContaining({
+        prompt: `Review the API${MONO_RESULT_CONTRACT}`,
+      }),
       "app-lead-monitored",
       undefined,
       "lead",
@@ -432,7 +435,7 @@ describe("agent app commands", () => {
     );
     expect(optedOut).not.toHaveProperty("notifyOnComplete");
     expect(host.start).toHaveBeenLastCalledWith(
-      expect.anything(),
+      expect.objectContaining({ prompt: "Review" }),
       "app-lead-ordinary",
     );
   });
@@ -490,7 +493,7 @@ describe("agent app commands", () => {
     ).toMatchObject({ submitted: true, notifyOnComplete: true });
     expect(host.send).toHaveBeenCalledWith(
       "other",
-      "Fix the findings",
+      `Fix the findings${MONO_RESULT_CONTRACT}`,
       "app-lead-monitored-send",
       "lead",
     );
@@ -513,7 +516,7 @@ describe("agent app commands", () => {
       host,
     );
     expect(vi.mocked(host.start).mock.calls[0][0]).toMatchObject({
-      prompt: "Review the API",
+      prompt: `Review the API${"draft" in options ? "" : MONO_RESULT_CONTRACT}`,
       reveal: false,
     });
   });
