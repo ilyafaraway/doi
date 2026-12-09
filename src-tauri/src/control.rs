@@ -38,6 +38,8 @@ struct Inner {
     workers: HashMap<String, String>,
     scratch: HashMap<String, PathBuf>,
     active: HashMap<String, ActiveTurn>,
+    /// doi fork: session → Hermes bot profile it runs as (`hermes -p <bot> acp`).
+    hermes_bots: HashMap<String, String>,
 }
 impl Inner {
     // Provider processes can stay alive between turns, so install the token
@@ -431,6 +433,14 @@ pub fn control_authorize_turn(
     }
     let eligible = inner.prepare_app_grant(&session_id, window.label(), &cwd);
     let app_allowed = app_access && eligible;
+    // doi fork: the bot process may predate this grant (chats load early).
+    if let Some(profile) = inner.hermes_bots.get(&session_id) {
+        let grant = inner.app_grants.get(&session_id).filter(|_| app_allowed);
+        crate::hermes_bot::write_grant(
+            profile,
+            grant.map(|grant| (host.endpoint.as_str(), grant.token.as_str())),
+        );
+    }
     inner.active.insert(
         session_id,
         ActiveTurn {
@@ -471,7 +481,7 @@ pub fn configure_child(app: &AppHandle, session_id: &str, cmd: &mut Command) {
     let Some(host) = app.try_state::<ControlHost>() else {
         return;
     };
-    if let Ok(inner) = host.inner.lock() {
+    if let Ok(mut inner) = host.inner.lock() {
         if let Some(grant) = inner.grants.get(session_id) {
             cmd.env("DOI_CONTROL_ENDPOINT", &host.endpoint)
                 .env("DOI_CONTROL_TOKEN", &grant.token);
@@ -479,6 +489,18 @@ pub fn configure_child(app: &AppHandle, session_id: &str, cmd: &mut Command) {
         if let Some(grant) = inner.app_grants.get(session_id) {
             cmd.env("DOI_APP_ENDPOINT", &host.endpoint)
                 .env("DOI_APP_TOKEN", &grant.token);
+        }
+        // doi fork: Mono layout — Hermes runs a bot's commands in its own
+        // gateway, outside this child's environment; leave the grant where
+        // the `doi app` CLI finds it.
+        let args: Vec<&std::ffi::OsStr> = cmd.get_args().collect();
+        if let Some(profile) = crate::hermes_bot::acp_profile(cmd.get_program(), &args) {
+            let grant = inner.app_grants.get(session_id);
+            crate::hermes_bot::write_grant(
+                &profile,
+                grant.map(|grant| (host.endpoint.as_str(), grant.token.as_str())),
+            );
+            inner.hermes_bots.insert(session_id.to_string(), profile);
         }
         if let Some(scratch) = inner.scratch.get(session_id) {
             configure_worker_scratch(cmd, scratch);
