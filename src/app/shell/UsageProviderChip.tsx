@@ -147,6 +147,31 @@ export function UsageProviderChip({
   const showRemaining = useShowRemainingUsage();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  // doi fork: hovering any chip opens its usage card; leaving closes a card
+  // that hovering opened (a clicked one stays until dismissed).
+  const [hoverOpened, setHoverOpened] = useState(false);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const clearHoverTimer = () => {
+    if (hoverTimer.current !== undefined) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = undefined;
+  };
+  const hoverIn = () => {
+    clearHoverTimer();
+    if (open) return;
+    hoverTimer.current = window.setTimeout(() => {
+      setHoverOpened(true);
+      setOpen(true);
+    }, 250);
+  };
+  const hoverOut = () => {
+    clearHoverTimer();
+    if (!open || !hoverOpened) return;
+    hoverTimer.current = window.setTimeout(() => {
+      setOpen(false);
+      setHoverOpened(false);
+    }, 200);
+  };
+  useEffect(() => clearHoverTimer, []);
   const [accountView, setAccountView] = useState<"usage" | "accounts" | "add">(
     "usage",
   );
@@ -243,6 +268,7 @@ export function UsageProviderChip({
 
   const dismiss = (reason: PopoverDismissReason) => {
     setOpen(false);
+    setHoverOpened(false);
     if (reason === "escape") {
       requestAnimationFrame(() => trigger.current?.focus());
     }
@@ -303,24 +329,25 @@ export function UsageProviderChip({
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-disabled={onActivate && activateBlocked ? "true" : undefined}
-        title={
-          [
-            onActivate
-              ? (activateBlocked ?? "Click to move this chat here")
-              : null,
-            [accountMark, tooltip || limits.error].filter(Boolean).join(" · ") ||
-              (disconnected
-                ? "Not connected"
-                : loading
-                  ? "Loading usage…"
-                  : "Usage details"),
-          ]
-            .filter(Boolean)
-            .join("\n")
+        aria-description={
+          [accountMark, tooltip || limits.error].filter(Boolean).join(" · ") ||
+          (disconnected
+            ? "Not connected"
+            : loading
+              ? "Loading usage…"
+              : "Usage details")
         }
+        onMouseEnter={hoverIn}
+        onMouseLeave={hoverOut}
         onClick={() => {
           if (onActivate) {
             if (!activateBlocked) onActivate();
+            return;
+          }
+          // A card hovering opened stays once clicked.
+          if (open && hoverOpened) {
+            clearHoverTimer();
+            setHoverOpened(false);
             return;
           }
           setOpen((value) => !value);
@@ -349,7 +376,18 @@ export function UsageProviderChip({
                 {accountMark}
               </span>
             ) : null}
-            <span className="text-content/35">{emptyUsageLabel(limits)}</span>
+            {emptyUsageLabel(limits) === "—" ? (
+              <>
+                <MiniBar usedPct={0} />
+                <span className="tabular-nums">
+                  {formatUsagePercent(showRemaining ? 100 : 0)}
+                  <span className="text-content/25"> · </span>
+                  {formatUsagePercent(showRemaining ? 100 : 0)}
+                </span>
+              </>
+            ) : (
+              <span className="text-content/35">{emptyUsageLabel(limits)}</span>
+            )}
           </>
         ) : (
           <>
@@ -394,7 +432,9 @@ export function UsageProviderChip({
           gap={7}
           width={accountView === "accounts" ? 340 : 300}
           maxHeight={460}
-          autoFocus
+          autoFocus={!hoverOpened}
+          onMouseEnter={clearHoverTimer}
+          onMouseLeave={hoverOut}
           onDismiss={dismiss}
           role="dialog"
           aria-label={`${providerLabel} usage details`}
