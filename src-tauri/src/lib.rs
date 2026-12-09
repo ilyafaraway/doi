@@ -2,6 +2,7 @@ use tauri::Manager;
 
 mod account_identity;
 mod app_icon; // doi fork: custom app icon
+mod hermes_bot; // doi fork: Mono layout — a bot's canonical Bot Chat
 mod artifacts;
 mod ui_override; // doi fork: interface from a folder on disk
 mod automations;
@@ -700,6 +701,7 @@ pub fn run() {
             app_icon::app_icon_get,
             app_icon::app_icon_set,
             app_icon::app_icon_store,
+            hermes_bot::hermes_bot_chat_id,
             app_icon::app_icon_reset,
             resources::resource_usage,
             resources::resource_processes,

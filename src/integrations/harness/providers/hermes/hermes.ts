@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core"; // doi fork: Mono layout
 import { TurnNotReadyError } from "../../core/types";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
@@ -313,7 +314,12 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     // separate session.
     let loadId = canLoad ? resume?.acpSessionId : undefined;
     if (profile) {
-      const botChat = await findBotChat(acp).catch(() => undefined);
+      // Hermes' own list leaves out chats the Desktop made, Bot Chat among
+      // them, so doi reads the id from the bot's database first.
+      const botChat =
+        (await invoke<string | null>("hermes_bot_chat_id", { profile }).catch(
+          () => null,
+        )) ?? (await findBotChat(acp).catch(() => undefined));
       if (botChat) loadId = botChat;
     }
     if (loadId) {
