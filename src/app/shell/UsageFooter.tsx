@@ -44,6 +44,12 @@ import {
 } from "./UsageProviderChip";
 import { PiUsage } from "./PiUsage";
 import {
+  spaceAllowsAccount,
+  spaceAllowsProvider,
+  useSpaces,
+} from "../../features/spaces/model/spaces";
+import { useMonoLayout } from "../../features/settings/model/monoLayout";
+import {
   ProviderSignInPanel,
   type ProviderSignInState,
 } from "../../features/sessions/ui/ProviderSignInPanel";
@@ -276,10 +282,21 @@ export function UsageChips({
    * plan's limits stay in view. The open chat's account gets a plate. */
   allAccounts?: boolean;
 }) {
-  const wantClaude = providers.includes("claude");
-  const wantCodex = providers.includes("codex");
-  const wantOpencode = providers.includes("opencode");
-  const wantDevin = !localOnly() && providers.includes("devin");
+  // doi fork: Mono layout — the footer strip shows only what the active
+  // space allows (Settings → space → Providers & Accounts).
+  const { spaces, activeId } = useSpaces();
+  const monoLayout = useMonoLayout();
+  const space =
+    allAccounts && monoLayout
+      ? spaces.find((item) => item.id === activeId)
+      : undefined;
+  const inSpace = (provider: RateLimitProvider) =>
+    !space || spaceAllowsProvider(space, provider);
+  const wantClaude = providers.includes("claude") && inSpace("claude");
+  const wantCodex = providers.includes("codex") && inSpace("codex");
+  const wantOpencode = providers.includes("opencode") && inSpace("opencode");
+  const wantDevin =
+    !localOnly() && providers.includes("devin") && inSpace("devin");
   const [now, setNow] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
   const [, setAccountsVersion] = useState(0);
@@ -292,8 +309,12 @@ export function UsageChips({
     session?.harness === "codex" && session.providerAccountId
       ? session.providerAccountId
       : selectedProviderAccountId("codex", project);
-  const claudeAccounts = providerAccounts("claude");
-  const codexAccounts = providerAccounts("codex");
+  const claudeAccounts = providerAccounts("claude").filter(
+    (account) => !space || spaceAllowsAccount(space, "claude", account.id),
+  );
+  const codexAccounts = providerAccounts("codex").filter(
+    (account) => !space || spaceAllowsAccount(space, "codex", account.id),
+  );
   const claudeAccountAvailable = providerAccountExists(
     "claude",
     claudeAccountId,
@@ -531,7 +552,7 @@ export function UsageChips({
     : {};
 
   const piUsage =
-    session?.harness === "pi" ? (
+    session?.harness === "pi" && (!space || spaceAllowsProvider(space, "pi")) ? (
       <PiUsage
         key={`${session.id}:${session.model}`}
         model={session.model}
