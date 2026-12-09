@@ -16,6 +16,9 @@ import {
 } from "../features/spaces/model/spaceAppearance";
 import { reapplyStoredAppearance } from "../features/settings/model/appearance";
 import {
+  ensureSpaceMono,
+  loadSpaceLastSession,
+  saveSpaceLastSession,
   spaceProjects,
   stepActiveSpace,
   useSpaces,
@@ -5373,6 +5376,45 @@ function Workspace({
       revealLinkedSessionUpdate,
     ],
   );
+
+  // doi fork: Mono layout — remember what each space last showed, and show
+  // it again when switching to the space; a space seen for the first time
+  // opens its Mono.
+  useEffect(() => {
+    if (!monoSpaceCwds || !monoActiveSpaceId || !activeSessionId) return;
+    const space = monoSpaces.find((item) => item.id === monoActiveSpaceId);
+    const mono = monoForSession(activeSessionId);
+    const session = sessionsRef.current.find(
+      (item) => item.id === activeSessionId,
+    );
+    const belongs = mono
+      ? mono.id === space?.monoId
+      : !!session &&
+        monoSpaceCwds.some((cwd) => sameProjectPath(cwd, session.cwd));
+    if (belongs) saveSpaceLastSession(monoActiveSpaceId, activeSessionId);
+  }, [activeSessionId, monoActiveSpaceId, monoSpaceCwds, monoSpaces]);
+  const shownSpaceRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const previous = shownSpaceRef.current;
+    shownSpaceRef.current = monoSpaceCwds ? monoActiveSpaceId : undefined;
+    if (!monoSpaceCwds || !monoActiveSpaceId) return;
+    if (previous === undefined || previous === monoActiveSpaceId) return;
+    const last = loadSpaceLastSession(monoActiveSpaceId);
+    if (last) {
+      void onSelectHistorySession(last);
+      return;
+    }
+    const space = monoSpaces.find((item) => item.id === monoActiveSpaceId);
+    if (!space || !monosEnabled) return;
+    void onOpenMono(
+      ensureSpaceMono(
+        space,
+        recents.map((project) => project.path),
+      ),
+    );
+    // Only a switch of space acts; the rest is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [monoActiveSpaceId, Boolean(monoSpaceCwds)]);
 
   const onOpenMonoLaunchedSession = useCallback(
     async (sessionId: string) => {

@@ -203,15 +203,10 @@ import {
   saveActiveSpaceId,
   spaceBotName,
   spaceColor,
-  spaceProjects,
-  updateSpace,
+  ensureSpaceMono,
   useSpaces,
 } from "../../features/spaces/model/spaces";
-import {
-  createMono,
-  findMono,
-  updateMono,
-} from "../../features/monos/model/mono";
+import { findMono } from "../../features/monos/model/mono";
 import { InboxNotificationMenu } from "../../features/inbox/ui/InboxNotificationMenu";
 import { RailAction, RailSearch } from "./RailAction";
 import { TerminalSpinner } from "../../features/sessions/ui/TerminalSpinner";
@@ -4128,21 +4123,13 @@ function MonoSpaceBotNav({
   const bot = spaceBotName(space) ?? space.name;
   const monoId =
     space.monoId && findMono(space.monoId) ? space.monoId : undefined;
-  const open = () => {
-    const projects = spaceProjects(
-      space,
-      recents.map((project) => project.path),
+  const open = () =>
+    monos.onOpen(
+      ensureSpaceMono(
+        space,
+        recents.map((project) => project.path),
+      ),
     );
-    let id = monoId;
-    if (!id) {
-      id = createMono(projects).id;
-      updateMono(id, (mono) => ({ ...mono, name: bot, harness: "hermes" }));
-      updateSpace(space.id, (current) => ({ ...current, monoId: id }));
-    } else {
-      updateMono(id, (mono) => ({ ...mono, projects }));
-    }
-    monos.onOpen(id);
-  };
   return (
     <SidebarNavList
       items={[

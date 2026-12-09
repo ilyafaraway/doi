@@ -5,7 +5,12 @@ import {
   loadProjectGroups,
 } from "../../projects/model/projectGroups";
 import { TAB_GROUP_COLORS } from "../../workspace/model/tabGroups";
-import { monoForSession } from "../../monos/model/mono";
+import {
+  createMono,
+  findMono,
+  monoForSession,
+  updateMono,
+} from "../../monos/model/mono";
 import { forgetLook } from "./spaceAppearance";
 
 /**
@@ -167,6 +172,60 @@ export function hermesProfileForSession(sessionId: string): string | undefined {
   if (!mono) return undefined;
   const space = loadSpaces().find((item) => item.monoId === mono.id);
   return space ? spaceBotName(space) : undefined;
+}
+
+/**
+ * The space's Mono, made on first use: named after its bot, started on
+ * Hermes, and always given the space's current projects.
+ */
+export function ensureSpaceMono(
+  space: Space,
+  projectPaths: readonly string[],
+): string {
+  const projects = spaceProjects(space, projectPaths);
+  const existing =
+    space.monoId && findMono(space.monoId) ? space.monoId : undefined;
+  if (existing) {
+    updateMono(existing, (mono) => ({ ...mono, projects }));
+    return existing;
+  }
+  const id = createMono(projects).id;
+  const bot = spaceBotName(space) ?? space.name;
+  updateMono(id, (mono) => ({ ...mono, name: bot, harness: "hermes" }));
+  updateSpace(space.id, (current) => ({ ...current, monoId: id }));
+  return id;
+}
+
+const LAST_SESSION_KEY = "doi.spaceLastSession";
+
+function readLastSessions(): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(
+      localStorage.getItem(LAST_SESSION_KEY) ?? "{}",
+    );
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, string>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The chat or thread last shown in a space, to show again on return. */
+export function loadSpaceLastSession(spaceId: string): string | undefined {
+  const value = readLastSessions()[spaceId];
+  return typeof value === "string" && value ? value : undefined;
+}
+
+export function saveSpaceLastSession(spaceId: string, sessionId: string): void {
+  const all = readLastSessions();
+  if (all[spaceId] === sessionId) return;
+  all[spaceId] = sessionId;
+  try {
+    localStorage.setItem(LAST_SESSION_KEY, JSON.stringify(all));
+  } catch {
+    // Returning to the space then opens its Mono instead.
+  }
 }
 
 export function spaceColor(space: Pick<Space, "colorIndex">): string {
