@@ -114,6 +114,33 @@ export async function sendHermesTurn(input: SendTurnInput): Promise<void> {
   }
 }
 
+/**
+ * doi fork: the id of the bot's canonical chat — Hermes Bot Mode titles it
+ * exactly "Bot Chat". Hermes lists only chats that already hold messages.
+ */
+async function findBotChat(acp: AcpClient): Promise<string | undefined> {
+  let cursor: string | undefined;
+  for (let page = 0; page < 20; page += 1) {
+    const response = (await acp.request(
+      "session/list",
+      cursor ? { cursor } : {},
+      CONTROL_TIMEOUT_MS,
+    )) as Record<string, unknown> | undefined;
+    const sessions = Array.isArray(response?.sessions)
+      ? (response.sessions as Record<string, unknown>[])
+      : [];
+    for (const entry of sessions) {
+      const id = entry.sessionId ?? entry.session_id;
+      if (entry.title === "Bot Chat" && typeof id === "string" && id)
+        return id;
+    }
+    const next = response?.nextCursor ?? response?.next_cursor;
+    if (typeof next !== "string" || !next) return undefined;
+    cursor = next;
+  }
+  return undefined;
+}
+
 /** Hermes redirects a concurrent text prompt, or queues it when redirect is unavailable. */
 export async function steerHermesTurn(input: SteerTurnInput): Promise<void> {
   const live = liveByThread.get(input.sessionId);
@@ -281,15 +308,23 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     let setup: unknown;
     let acpSessionId: string | undefined;
     let didLoad = false;
-    if (canLoad && resume) {
+    // doi fork: Mono layout — a space's bot talks in its own canonical
+    // "Bot Chat" (the chat Hermes Desktop shows for the bot), not in a
+    // separate session.
+    let loadId = canLoad ? resume?.acpSessionId : undefined;
+    if (profile) {
+      const botChat = await findBotChat(acp).catch(() => undefined);
+      if (botChat) loadId = botChat;
+    }
+    if (loadId) {
       muteGate.current = true;
       try {
         setup = await acp.request(
           "session/load",
-          { sessionId: resume.acpSessionId, cwd: input.cwd, mcpServers: [] },
+          { sessionId: loadId, cwd: input.cwd, mcpServers: [] },
           SESSION_TIMEOUT_MS,
         );
-        acpSessionId = hermesSessionId(setup) ?? resume.acpSessionId;
+        acpSessionId = hermesSessionId(setup) ?? loadId;
         didLoad = true;
       } catch {
         setup = undefined;
