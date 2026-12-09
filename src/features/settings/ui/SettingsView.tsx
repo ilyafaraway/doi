@@ -15,7 +15,6 @@ import { MonoAccountPriority } from "../../monos/ui/MonoAccountPriority";
 import { useSpaces } from "../../spaces/model/spaces";
 import { useSettingsSpace } from "../../spaces/model/spaceAppearance";
 import {
-  SpaceAccountsSettings,
   SpaceMcpSettings,
   SpaceProvidersSettings,
 } from "../../spaces/ui/SpaceSettings";
@@ -725,10 +724,7 @@ export function SettingsView({
                 <SpaceMcpSettings space={spacePage} />
               ) : null}
               {spacePage && section === "providers" ? (
-                <div className="flex flex-col gap-10">
-                  <SpaceProvidersSettings space={spacePage} />
-                  <SpaceAccountsSettings space={spacePage} />
-                </div>
+                <SpaceProvidersSettings space={spacePage} />
               ) : null}
               {!spacePage && section === "mcp" ? (
                 // doi fork: profiles replace the per-CLI MCP list.
@@ -4712,7 +4708,8 @@ function PageHeader({
  * A titled card of related settings. Everything on a page lives in one, so a
  * page reads as a handful of topics instead of one long list of switches.
  */
-function Group({
+// doi fork: shared with the space settings pages (SpaceSettings.tsx).
+export function Group({
   id,
   title,
   description,
@@ -4757,7 +4754,8 @@ function Group({
   );
 }
 
-function Row({
+// doi fork: shared with the space settings pages (SpaceSettings.tsx).
+export function Row({
   id,
   label,
   description,
@@ -4988,7 +4986,8 @@ function NotificationsBlocked() {
   );
 }
 
-function Toggle({
+// doi fork: shared with the space settings pages (SpaceSettings.tsx).
+export function Toggle({
   label,
   on,
   onChange,
@@ -5024,7 +5023,8 @@ function Toggle({
 }
 
 /** Theme-aware dropdown for a Settings row: a trigger button opening a Popover listbox. Used instead of a native select, whose option popup is OS-rendered and unreadable in dark mode on Windows/Linux. */
-function Select({
+// doi fork: shared with the space settings pages (SpaceSettings.tsx).
+export function Select({
   label,
   value,
   options,

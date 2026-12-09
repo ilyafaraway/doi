@@ -21,6 +21,7 @@ import {
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
 import { usageLimitFromError } from "../../sessions/model/usageLimit";
 import type { Session } from "../../sessions/model/session";
+import { spaceProviderBlock } from "../../spaces/model/spaceProviders";
 import { findMono, listMonos, monoForSession, type Mono } from "./mono";
 
 /**
@@ -62,7 +63,7 @@ export function accountName(entry: PriorityEntry): string {
   return `${deps.providerName(entry.provider)} · ${deps.account(entry)?.label ?? "removed account"}`;
 }
 
-const deps: PriorityDeps = {
+const deps: Omit<PriorityDeps, "spaceForbids"> = {
   account(entry) {
     const found = providerAccounts(entry.provider).find(
       (account) => account.id === entry.accountId,
@@ -100,8 +101,13 @@ const deps: PriorityDeps = {
 
 export function pickMonoAccount(
   entries: readonly PriorityEntry[],
+  project: string,
 ): Promise<AccountPick> {
-  return pickAccount(entries, deps);
+  return pickAccount(entries, {
+    ...deps,
+    spaceForbids: (entry) =>
+      !!spaceProviderBlock(project, entry.provider, entry.accountId),
+  });
 }
 
 const REFUSAL_REPLY_MAX = 300;

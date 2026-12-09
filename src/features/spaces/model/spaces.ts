@@ -35,8 +35,18 @@ export type Space = {
    * none themselves (see `inheritedProviderAccountId`).
    */
   accounts?: Partial<Record<SpaceAccountProvider, string>>;
-  /** Agents hidden from the model picker in this space. */
+  /**
+   * Legacy (before `providers`): agents hidden from the model picker in
+   * this space. Ignored once `providers` is set.
+   */
   hiddenProviders?: HarnessId[];
+  /**
+   * What chats in this space may use: `"<agent>"` for agents without
+   * accounts, `"claude:<accountId>"` / `"codex:<accountId>"` per account.
+   * Absent means "not set up yet" (legacy: everything but
+   * `hiddenProviders`). An empty list means nothing — no chat can start.
+   */
+  providers?: string[];
   /**
    * Whether the space's Mono runs as the Hermes bot of the same name.
    * Defaults to true (existing spaces keep running on Hermes); set to
@@ -88,6 +98,17 @@ function normalizeSpace(value: unknown): Space | null {
       : {}),
     ...normalizeAccounts(candidate.accounts),
     ...(hiddenProviders.length ? { hiddenProviders } : {}),
+    ...(Array.isArray(candidate.providers)
+      ? {
+          providers: [
+            ...new Set(
+              candidate.providers.filter(
+                (key): key is string => typeof key === "string" && key.length > 0,
+              ),
+            ),
+          ],
+        }
+      : {}),
     ...(candidate.hermesBot === false ? { hermesBot: false as const } : {}),
   };
 }
@@ -118,18 +139,54 @@ export function setSpaceAccount(
   });
 }
 
-/** Sets (or clears) whether a space keeps a provider out of its picker. */
-export function setSpaceProviderHidden(
+/** Allow-list key of one account (`claude:<id>`) or one agent (`cursor`). */
+export function spaceProviderKey(harness: HarnessId, accountId?: string): string {
+  return accountId ? `${harness}:${accountId}` : harness;
+}
+
+/** True when chats in `space` may use `harness` (any of its accounts). */
+export function spaceAllowsProvider(space: Space, harness: HarnessId): boolean {
+  if (!space.providers) return !space.hiddenProviders?.includes(harness);
+  return space.providers.some(
+    (key) => key === harness || key.startsWith(`${harness}:`),
+  );
+}
+
+/** True when chats in `space` may run on this Claude/Codex account. */
+export function spaceAllowsAccount(
+  space: Space,
+  provider: SpaceAccountProvider,
+  accountId: string,
+): boolean {
+  if (!space.providers) return !space.hiddenProviders?.includes(provider);
+  return space.providers.includes(spaceProviderKey(provider, accountId));
+}
+
+/**
+ * Turns allow-list keys on or off. `everything` is every key the space
+ * could allow right now: a space still on the legacy setting starts from it
+ * (minus what it hid), so the first click changes only what was clicked.
+ */
+export function setSpaceProvidersAllowed(
   spaceId: string,
-  provider: HarnessId,
-  hidden: boolean,
+  keys: string[],
+  allowed: boolean,
+  everything: string[],
 ): void {
   updateSpace(spaceId, (space) => {
-    const hiddenProviders = new Set(space.hiddenProviders ?? []);
-    if (hidden) hiddenProviders.add(provider);
-    else hiddenProviders.delete(provider);
-    const next: Space = { ...space, hiddenProviders: [...hiddenProviders] };
-    if (!next.hiddenProviders?.length) delete next.hiddenProviders;
+    const current = new Set(
+      space.providers ??
+        everything.filter(
+          (key) =>
+            !space.hiddenProviders?.includes(key.split(":")[0] as HarnessId),
+        ),
+    );
+    for (const key of keys) {
+      if (allowed) current.add(key);
+      else current.delete(key);
+    }
+    const next: Space = { ...space, providers: [...current] };
+    delete next.hiddenProviders;
     return next;
   });
 }
@@ -156,13 +213,26 @@ export function spaceForProject(
   return groupId ? spaceForGroup(groupId, spaces) : undefined;
 }
 
-/** The default account of the space a project group belongs to, if any. */
+/**
+ * The default account of the space a project group belongs to, if any: the
+ * one picked as default while the space still allows it, else the only
+ * account the space allows. `accountIds` lists the provider's accounts.
+ */
 export function spaceAccountForGroup(
   provider: SpaceAccountProvider,
   groupId: string,
+  accountIds: string[],
   spaces = loadSpaces(),
 ): string | undefined {
-  return spaceForGroup(groupId, spaces)?.accounts?.[provider];
+  const space = spaceForGroup(groupId, spaces);
+  if (!space) return undefined;
+  const picked = space.accounts?.[provider];
+  if (picked && spaceAllowsAccount(space, provider, picked)) return picked;
+  if (!space.providers) return undefined;
+  const allowed = accountIds.filter((id) =>
+    spaceAllowsAccount(space, provider, id),
+  );
+  return allowed.length === 1 ? allowed[0] : undefined;
 }
 
 export function loadSpaces(): Space[] {

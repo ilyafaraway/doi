@@ -1,11 +1,27 @@
-// doi fork: Mono layout — a space's own Accounts and MCP pages in Settings.
-import { useEffect, useMemo, useRef, useState } from "react";
+// doi fork: Mono layout — a space's own Providers & Accounts and MCP pages in Settings.
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   explicitProviderAccountId,
   providerAccountChoiceLabel,
   providerAccounts,
   subscribeProviderAccounts,
+  supportsAccountProfiles,
+  supportsProviderAccounts,
 } from "../../providers/model/providerAccounts";
+import {
+  getHarnessAvailabilitySnapshot,
+  isHarnessAvailable,
+  probeHarnessAvailability,
+  subscribeHarnessAvailability,
+} from "../../../integrations/harness/core/availability";
+// doi fork: the same rows, switches and dropdowns as the rest of Settings.
+import { Group, Row, Select, Toggle } from "../../settings/ui/SettingsView";
 import {
   groupProfileId,
   loadProfiles,
@@ -22,11 +38,13 @@ import { HARNESSES, HARNESS_TITLE } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import {
   setSpaceAccount,
-  setSpaceProviderHidden,
   setSpaceHermesBot,
+  setSpaceProvidersAllowed,
+  spaceAllowsAccount,
+  spaceAllowsProvider,
   spaceBotName,
+  spaceProviderKey,
   type Space,
-  type SpaceAccountProvider,
 } from "../model/spaces";
 import {
   setSpaceConnection,
@@ -41,10 +59,6 @@ import {
 const SELECT =
   "rounded border border-stroke bg-background-base px-1.5 py-1 text-xs text-content";
 const CARD = "rounded-xl border border-content/10 bg-content/3";
-const PROVIDERS: { id: SpaceAccountProvider; label: string }[] = [
-  { id: "claude", label: "Claude" },
-  { id: "codex", label: "Codex" },
-];
 
 function useVersion(): number {
   const [version, setVersion] = useState(0);
@@ -68,116 +82,170 @@ function NoGroups({ space }: { space: Space }) {
   );
 }
 
-/** Default Claude and Codex accounts for the space's project folders. */
-export function SpaceAccountsSettings({ space }: { space: Space }) {
+/** Agents and accounts from Settings → Providers that this space may use. */
+export function SpaceProvidersSettings({ space }: { space: Space }) {
   const botName = spaceBotName(space);
   const version = useVersion();
-  const projects = useMemo(() => {
+  useSyncExternalStore(
+    subscribeHarnessAvailability,
+    getHarnessAvailabilitySnapshot,
+    getHarnessAvailabilitySnapshot,
+  );
+  useEffect(() => {
+    void probeHarnessAvailability();
+  }, []);
+
+  const view = useMemo(() => {
     void version;
-    return spaceProjectKeys(space);
+    const projects = spaceProjectKeys(space);
+    // Same rule as Settings → Providers: installed, or holding an added
+    // account, counts as connected. Devin cannot sign in when local-only.
+    const rows = HARNESSES.flatMap((harness) => {
+      const accounts =
+        supportsAccountProfiles(harness) ? providerAccounts(harness) : [];
+      const connected =
+        isHarnessAvailable(harness) ||
+        (supportsProviderAccounts(harness) &&
+          (harness !== "devin" || !localOnly()) &&
+          providerAccounts(harness).length > 1);
+      if (!connected) return [];
+      const keys = accounts.length
+        ? accounts.map((account) => spaceProviderKey(harness, account.id))
+        : [spaceProviderKey(harness)];
+      return [{ harness, accounts, keys }];
+    });
+    return {
+      projects,
+      rows,
+      everything: rows.flatMap((row) => row.keys),
+    };
   }, [space, version]);
 
+  const allow = (keys: string[], on: boolean) =>
+    setSpaceProvidersAllowed(space.id, keys, on, view.everything);
+  const nothing = view.rows.every((row) => !spaceAllowsProvider(space, row.harness));
+
   return (
-    <section data-setting-id="space-accounts" className="space-y-4">
-      <div data-setting-id="space-mono-hermes" className={`${CARD} space-y-2 p-4`}>
-        <label className="flex items-center gap-2 text-[13px]">
-          <input
-            type="checkbox"
-            checked={space.hermesBot !== false}
-            onChange={(event) => setSpaceHermesBot(space.id, event.target.checked)}
-          />
-          <span>Use Hermes for Mono{botName ? ` (${botName})` : ""}</span>
-        </label>
-        <p className="text-xs text-content/55">
-          Turn this off to choose a model in the Mono chat. Click Mono in the
-          sidebar to apply the change. A fresh chat opens and the previous chat
-          stays in history.
-        </p>
-      </div>
-      <p className="max-w-xl text-xs text-content/55">
-        The account every project of {space.name} starts chats on, unless the
-        project folder, its group or its profile picked one of its own.
-      </p>
-      <NoGroups space={space} />
-      <div className={`${CARD} space-y-3 p-4`}>
-        {PROVIDERS.map((provider) => {
-          const accounts = providerAccounts(provider.id);
-          const own = projects.filter(
-            (project) => explicitProviderAccountId(provider.id, project) != null,
-          ).length;
+    <>
+      <Group
+        id="space-providers"
+        title="Agents and accounts"
+        description={`Which of your connected agents and accounts (Settings → Providers) chats in ${space.name} may use. Anything off is hidden from the model picker here and cannot start a chat. With everything off, nothing runs in ${space.name}.`}
+      >
+        {view.rows.map(({ harness, accounts, keys }) => {
+          const on = spaceAllowsProvider(space, harness);
+          const accountProvider =
+            accounts.length && supportsAccountProfiles(harness) ? harness : null;
+          const allowed = accountProvider
+            ? accounts.filter((account) =>
+                spaceAllowsAccount(space, accountProvider, account.id),
+              )
+            : [];
+          const own = accountProvider
+            ? view.projects.filter(
+                (project) =>
+                  explicitProviderAccountId(accountProvider, project) != null,
+              ).length
+            : 0;
           return (
-            <div key={provider.id} className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2 text-[13px]">
-                <span className="w-16">{provider.label}</span>
-                <select
-                  aria-label={`${provider.label} account for ${space.name}`}
-                  className={SELECT}
-                  value={space.accounts?.[provider.id] ?? ""}
-                  onChange={(event) =>
-                    setSpaceAccount(
-                      space.id,
-                      provider.id,
-                      event.target.value || undefined,
-                    )
-                  }
-                >
-                  <option value="">Not chosen</option>
+            <div key={harness} className="border-b border-content/5 last:border-b-0">
+              <Row
+                label={
+                  <span className="flex items-center gap-2">
+                    <HarnessIcon harness={harness} className="size-4 shrink-0" />
+                    {HARNESS_TITLE[harness]}
+                  </span>
+                }
+                description={
+                  accountProvider && accounts.length > 1
+                    ? `${allowed.length} of ${accounts.length} accounts allowed.${
+                        own ? ` ${own} of ${view.projects.length} folders picked their own account.` : ""
+                      }`
+                    : undefined
+                }
+              >
+                {accountProvider && allowed.length > 1 ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[12px] text-content/50">Default</span>
+                    <Select
+                      label={`Default ${HARNESS_TITLE[harness]} account in ${space.name}`}
+                      value={
+                        allowed.some((account) => account.id === space.accounts?.[accountProvider])
+                          ? (space.accounts?.[accountProvider] ?? "")
+                          : ""
+                      }
+                      onChange={(next) =>
+                        setSpaceAccount(space.id, accountProvider, next || undefined)
+                      }
+                      options={[
+                        { value: "", label: "Not chosen" },
+                        ...allowed.map((account) => ({
+                          value: account.id,
+                          label: providerAccountChoiceLabel(account),
+                        })),
+                      ]}
+                    />
+                  </div>
+                ) : null}
+                <Toggle
+                  label={`Allow ${HARNESS_TITLE[harness]} in ${space.name}`}
+                  on={on}
+                  onChange={(next) => allow(keys, next)}
+                />
+              </Row>
+              {accountProvider && accounts.length > 1 ? (
+                <div className="bg-content/[0.015] pl-10">
                   {accounts.map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {providerAccountChoiceLabel(account)}
-                    </option>
+                    <div
+                      key={account.id}
+                      className="flex h-12 items-center gap-3 border-b border-content/5 px-4 py-2 last:border-b-0"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-[12px] text-content/85">
+                        {providerAccountChoiceLabel(account)}
+                      </span>
+                      <Toggle
+                        label={`Allow ${account.label} in ${space.name}`}
+                        on={spaceAllowsAccount(space, accountProvider, account.id)}
+                        onChange={(next) =>
+                          allow([spaceProviderKey(harness, account.id)], next)
+                        }
+                      />
+                    </div>
                   ))}
-                </select>
-              </label>
-              {own ? (
-                <span className="text-[11px] text-content/45">
-                  {own} of {projects.length} folders chose their own
-                </span>
+                </div>
               ) : null}
             </div>
           );
         })}
-      </div>
-    </section>
-  );
-}
-
-/** Which agents show in this space's model picker, hiding the rest. */
-export function SpaceProvidersSettings({ space }: { space: Space }) {
-  const providers = HARNESSES.filter((harness) => !localOnly() || harness !== "devin");
-  return (
-    <section data-setting-id="space-providers" className="space-y-4">
-      <p className="max-w-xl text-xs text-content/55">
-        Choose which agents appear in the model picker in {space.name}.
-      </p>
-      <div className={`${CARD} space-y-0.5 p-2`}>
-        {providers.map((harness) => {
-          const hidden = (space.hiddenProviders ?? []).includes(harness);
-          return (
-            <label
-              key={harness}
-              className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-[13px] hover:bg-content/5"
-            >
-              <input
-                type="checkbox"
-                aria-label={`Show ${HARNESS_TITLE[harness]} in ${space.name}`}
-                checked={!hidden}
-                onChange={(event) =>
-                  setSpaceProviderHidden(
-                    space.id,
-                    harness,
-                    !event.target.checked,
-                  )
-                }
-                className="size-4 accent-current"
-              />
-              <HarnessIcon harness={harness} className="size-4 shrink-0" />
-              <span>{HARNESS_TITLE[harness]}</span>
-            </label>
-          );
-        })}
-      </div>
-    </section>
+        {view.rows.length === 0 ? (
+          <div className="px-4 py-3 text-[12px] text-content/45">
+            No agents are connected yet. Add them in Settings → Providers.
+          </div>
+        ) : null}
+      </Group>
+      {nothing && view.rows.length ? (
+        <p className="pt-2.5 text-[12px] text-amber-400">
+          Everything is off: no chat can start in {space.name}.
+        </p>
+      ) : null}
+      {space.groupIds.length ? null : (
+        <p className="pt-2.5 text-[12px] text-amber-400">
+          {space.name} has no project groups yet, so this changes nothing for now.
+        </p>
+      )}
+      <Group id="space-mono-hermes" title="Mono">
+        <Row
+          label={`Use Hermes for Mono${botName ? ` (${botName})` : ""}`}
+          description="Turn this off to choose a model in the Mono chat. Click Mono in the sidebar to apply the change. A fresh chat opens and the previous chat stays in history."
+        >
+          <Toggle
+            label="Use Hermes for Mono"
+            on={space.hermesBot !== false}
+            onChange={(next) => setSpaceHermesBot(space.id, next)}
+          />
+        </Row>
+      </Group>
+    </>
   );
 }
 

@@ -62,6 +62,7 @@ function fixture(
     account: (entry) => ({ label: entry.accountId, router: false }),
     providerName: (provider) => (provider === "claude" ? "Claude Code" : "Codex"),
     providerAvailable: () => true,
+    spaceForbids: () => false,
     cached: (entry) => cache[entry.accountId] ?? idleRateLimits(entry.provider),
     refresh,
     apiKeyOverride: async () => false,
@@ -168,6 +169,16 @@ describe("pickAccount", () => {
     expect(pick.chosen).toBeUndefined();
     expect(refresh).not.toHaveBeenCalled();
     expect(describeAccountPick(pick)).toMatch(/^No subscription is available/);
+  });
+
+  it("never uses an account the project's Space does not allow", async () => {
+    const { deps, refresh } = fixture({ b: usage(0) }, {}, {
+      spaceForbids: (entry) => entry.accountId === "a",
+    });
+    const pick = await pickAccount(list, deps);
+    expect(pick.chosen?.entry).toEqual(list[1]);
+    expect(pick.skipped[0].reason).toContain("Space");
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("skips an account that just refused without asking again", async () => {

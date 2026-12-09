@@ -566,6 +566,8 @@ import {
   supportsProviderAccounts,
   type ProviderAccountProvider,
 } from "../features/providers/model/providerAccounts";
+// doi fork: Mono layout — agents and accounts a space allows.
+import { spaceProviderBlock } from "../features/spaces/model/spaceProviders";
 import {
   HARNESSES,
   HARNESS_LABEL,
@@ -7643,6 +7645,19 @@ function Workspace({
         flushHarnessEvents();
         return false;
       }
+      // doi fork: Mono layout — a space allows only the agents and accounts
+      // ticked in its settings; none ticked means nothing starts there.
+      const spaceBlock = isMonoSession(sessionId)
+        ? null
+        : spaceProviderBlock(current.cwd, current.harness, providerAccountId);
+      if (spaceBlock) {
+        enqueueHarnessEvent(sessionId, {
+          type: "session.error",
+          message: spaceBlock,
+        });
+        flushHarnessEvents();
+        return false;
+      }
       const submittedText = intent === "build" ? "Build approved plan" : text;
       const operatorCommand = consumeOperatorCommand(submittedText);
       if (
@@ -11919,7 +11934,8 @@ function Workspace({
                         },
                         accountName,
                         noteRefusal: noteAccountRefusal,
-                        pick: pickMonoAccount,
+                        pick: (entries) =>
+                          pickMonoAccount(entries, launch.cwd),
                         forget: (session) =>
                           forgetHarnessSession(session.harness, id),
                         submit: async (next) =>

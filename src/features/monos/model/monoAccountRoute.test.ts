@@ -42,10 +42,10 @@ describe("Mono account route", () => {
       session: { usedPercent: 1, windowMinutes: 300, resetsAt: null },
     }));
     const picks = await Promise.all([
-      pickMonoAccount([entry]),
-      pickMonoAccount([entry]),
+      pickMonoAccount([entry], "/tmp/project"),
+      pickMonoAccount([entry], "/tmp/project"),
     ]);
-    picks.push(await pickMonoAccount([entry]));
+    picks.push(await pickMonoAccount([entry], "/tmp/project"));
     expect(picks.map((pick) => pick.chosen?.name)).toEqual(
       Array(3).fill("Claude Code · work"),
     );

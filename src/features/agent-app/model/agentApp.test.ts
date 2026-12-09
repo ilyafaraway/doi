@@ -1566,7 +1566,7 @@ describe("sessions.start with a subscription priority", () => {
       prompt: "Do it",
       harness: "codex",
     }, host);
-    expect(host.pickAccount).toHaveBeenCalledWith([priority[1]]);
+    expect(host.pickAccount).toHaveBeenCalledWith([priority[1]], source.cwd);
   });
 
   it("starts nothing and reports it when no account is available", async () => {

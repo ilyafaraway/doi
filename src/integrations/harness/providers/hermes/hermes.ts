@@ -61,8 +61,10 @@ type Live = {
 
 type Resume = { acpSessionId: string; cwd: string };
 
-const INIT_TIMEOUT_MS = 20_000;
-const SESSION_TIMEOUT_MS = 45_000;
+// doi fork: Hermes loads ~50 plugins on start; with bot gateways running and
+// a busy Mac, `initialize` alone took 24s, so 20s made it fail for no reason.
+const INIT_TIMEOUT_MS = 90_000;
+const SESSION_TIMEOUT_MS = 120_000;
 const CONTROL_TIMEOUT_MS = 20_000;
 const PROMPT_TIMEOUT_MS = 30 * 60_000;
 const BACKGROUND_POLL_MS = 500;

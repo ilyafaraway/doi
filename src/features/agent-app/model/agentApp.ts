@@ -151,7 +151,10 @@ export type AgentAppHost = {
   } | undefined;
   /** doi fork: the subscription priority for threads this session starts. */
   accountPriority?(sourceSessionId: string): PriorityEntry[] | undefined;
-  pickAccount?(entries: PriorityEntry[]): Promise<AccountPick>;
+  pickAccount?(
+    entries: PriorityEntry[],
+    project: string,
+  ): Promise<AccountPick>;
   /** doi fork: nothing in the list can start a thread; say so in the chat. */
   noAccount?(sourceSessionId: string, text: string): void;
   /** A hidden run of one of a Mono's habits: it may remember, not schedule. */
@@ -433,7 +436,7 @@ async function routeAccount(
   let priority = host.accountPriority?.(source.id);
   if (!priority?.length) return undefined;
   // Reject a bad request before reading any usage.
-  requireProject(source, input, host);
+  const project = requireProject(source, input, host);
   agentPrompt(input.prompt);
   const named = optionalString(input.model, "model");
   const pinned = named
@@ -455,7 +458,7 @@ async function routeAccount(
       skipped: [],
       openProvider: !pinned,
     };
-  const pick = await host.pickAccount(priority);
+  const pick = await host.pickAccount(priority, project);
   const note = describeAccountPick(pick);
   if (!pick.chosen) {
     host.noAccount?.(source.id, note);

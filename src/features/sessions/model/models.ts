@@ -1,5 +1,5 @@
 import { loadMonoLayout } from "../../settings/model/monoLayout";
-import { spaceForProject } from "../../spaces/model/spaces";
+import { spaceAllowsProvider, spaceForProject } from "../../spaces/model/spaces";
 import { localOnly } from "../../../shared/localOnly";
 import type { HarnessId } from "./session";
 import { HARNESSES } from "./session";
@@ -852,7 +852,7 @@ export function firstEnabledHarness(
   const hidden = new Set(loadProjectProviderSettings(cwd).hidden ?? []);
   const space = cwd && loadMonoLayout() ? spaceForProject(cwd) : undefined;
   const enabled = (id: HarnessId) =>
-    !space?.hiddenProviders?.includes(id) &&
+    (!space || spaceAllowsProvider(space, id)) &&
     !hidden.has(id) &&
     showProviderInModelPicker(
       id,

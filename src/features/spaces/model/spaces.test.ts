@@ -11,7 +11,12 @@ import {
   loadSpaces,
   resolveActiveSpaceId,
   saveActiveSpaceId,
+  setSpaceAccount,
   setSpaceHermesBot,
+  setSpaceProvidersAllowed,
+  spaceAccountForGroup,
+  spaceAllowsAccount,
+  spaceAllowsProvider,
   stepActiveSpace,
   spaceBotName,
   spaceForGroup,
@@ -117,6 +122,38 @@ describe("spaces", () => {
     expect(ensureSpaceMono(loadSpaces()[0], [])).toBe(monoId);
     expect(findMono(monoId)?.sessionId).toBeUndefined();
     expect(findMono(monoId)?.harness).toBe("hermes");
+  });
+
+  it("allows only ticked agents and accounts, and nothing when none is ticked", () => {
+    const space = createSpace("Work");
+    updateSpace(space.id, (current) => ({
+      ...current,
+      groupIds: ["g1"],
+      hiddenProviders: ["cursor"],
+    }));
+    const legacy = loadSpaces()[0];
+    expect(spaceAllowsProvider(legacy, "claude")).toBe(true);
+    expect(spaceAllowsProvider(legacy, "cursor")).toBe(false);
+
+    const everything = ["claude:default", "claude:work", "codex:default", "cursor"];
+    setSpaceProvidersAllowed(space.id, ["claude:default"], false, everything);
+    let current = loadSpaces()[0];
+    expect(current.providers).toEqual(["claude:work", "codex:default"]);
+    expect(current.hiddenProviders).toBeUndefined();
+    expect(spaceAllowsAccount(current, "claude", "work")).toBe(true);
+    expect(spaceAllowsAccount(current, "claude", "default")).toBe(false);
+    expect(spaceAccountForGroup("claude", "g1", ["default", "work"])).toBe("work");
+
+    setSpaceProvidersAllowed(space.id, ["claude:default"], true, everything);
+    expect(spaceAccountForGroup("claude", "g1", ["default", "work"])).toBeUndefined();
+    setSpaceAccount(space.id, "claude", "default");
+    expect(spaceAccountForGroup("claude", "g1", ["default", "work"])).toBe("default");
+
+    setSpaceProvidersAllowed(space.id, loadSpaces()[0].providers!, false, everything);
+    current = loadSpaces()[0];
+    expect(current.providers).toEqual([]);
+    expect(spaceAllowsProvider(current, "claude")).toBe(false);
+    expect(spaceAccountForGroup("claude", "g1", ["default", "work"])).toBeUndefined();
   });
 
   it("names a space's Hermes bot in lowercase letters and digits", () => {

@@ -98,6 +98,8 @@ export type PriorityDeps = {
   account(entry: PriorityEntry): PriorityAccount | undefined;
   providerName(provider: PriorityProvider): string;
   providerAvailable(provider: PriorityProvider): boolean;
+  /** The project's Space does not allow chats on this account. */
+  spaceForbids(entry: PriorityEntry): boolean;
   /** The shared cache behind doi's usage indicators. */
   cached(entry: PriorityEntry): ProviderRateLimits;
   /** One usage read (no model request); joins one already running. */
@@ -147,6 +149,10 @@ export async function pickAccount(
     }
     if (!deps.providerAvailable(entry.provider)) {
       skip("provider is not available");
+      continue;
+    }
+    if (deps.spaceForbids(entry)) {
+      skip("not allowed in this project's Space");
       continue;
     }
     if (account.router) {
