@@ -20,6 +20,14 @@ type Props = {
   unavailableOption?: boolean;
   filters: SessionSidebarFilters;
   onChange: (filters: SessionSidebarFilters) => void;
+  /** doi fork: Mono layout — filter by repository only; the list already
+   * sorts itself by status. */
+  repositories?: {
+    options: { path: string; label: string }[];
+    hidden: string[];
+    onToggle: (path: string) => void;
+    onClear: () => void;
+  };
   onClose: () => void;
 };
 
@@ -37,8 +45,47 @@ export function SessionFiltersMenu({
   unavailableOption = false,
   filters,
   onChange,
+  repositories,
   onClose,
 }: Props) {
+  if (repositories)
+    return (
+      <Popover
+        anchor={{ x, y }}
+        gap={0}
+        width={MENU_WIDTH}
+        maxHeight={480}
+        onDismiss={onClose}
+        role="menu"
+        aria-label="Filter by repository"
+        onContextMenu={(event) => event.preventDefault()}
+        className="overflow-y-auto overscroll-none p-1"
+      >
+        <SectionLabel>Repositories</SectionLabel>
+        {repositories.options.map((repo) => (
+          <FilterItem
+            key={repo.path}
+            label={repo.label}
+            checked={!repositories.hidden.includes(repo.path)}
+            onClick={() => repositories.onToggle(repo.path)}
+          />
+        ))}
+        {repositories.hidden.length ? (
+          <>
+            <div role="separator" className="my-1 h-px bg-content/10" />
+            <button
+              type="button"
+              role="menuitem"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={repositories.onClear}
+              className="flex h-7 w-full items-center rounded-lg px-2 text-left text-[13px] leading-none text-content/70 hover:bg-content/5 hover:text-content"
+            >
+              Show all
+            </button>
+          </>
+        ) : null}
+      </Popover>
+    );
   const hiddenHarnesses = new Set(filters.hiddenHarnesses);
 
   const toggleHarness = (harness: HarnessId) => {

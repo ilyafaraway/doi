@@ -5778,7 +5778,7 @@ pub async fn write_attachment(name: String, data: String) -> Result<String, Stri
         .map_err(|e| e.to_string())?
 }
 
-fn write_attachment_sync(name: &str, data: &str) -> Result<String, String> {
+pub(crate) fn write_attachment_sync(name: &str, data: &str) -> Result<String, String> {
     let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data)
         .map_err(|_| "Attachment data is not valid base64.".to_string())?;
     if bytes.len() as u64 > MAX_ATTACHMENT_EMBED_BYTES {

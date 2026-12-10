@@ -5,6 +5,7 @@ import {
   stopStreaming,
 } from "../../../integrations/harness/core/apply";
 import { newSession, type QueuedMessage } from "../../sessions/model/session";
+import { canAutoDeliverQueuedHead } from "../../sessions/model/messageQueue";
 import {
   acknowledgeMonoMessage,
   enqueueMonoMessage,
@@ -214,5 +215,49 @@ describe("optimistic Mono messages", () => {
     });
     expect(accepted.blocks).toHaveLength(1);
     expect(accepted.blocks[0].text).toBe("legacy");
+  });
+
+  // doi fork: Hermes takes nothing mid-turn. A Telegram message that lands
+  // while its Mono works waits as pending, is never marked failed, and runs
+  // as the next turn with its source intact.
+  it("holds a Hermes Mono's follow-up until the turn ends, then sends it as its own turn", () => {
+    const working = {
+      ...appendUser(newSession("hermes", "/tmp"), "Report on the thread"),
+      turnReady: true,
+    };
+    const waiting = enqueueMonoMessage(
+      working,
+      { ...message("tg"), messageSource: "telegram" },
+      { messageSource: "telegram" },
+    );
+    const hermes = { mono: true, steerable: false, operatorCommand: false };
+    expect(canAutoDeliverQueuedHead(waiting, hermes)).toBe(false);
+    // A harness that takes follow-ups would steer it into the running turn.
+    expect(
+      canAutoDeliverQueuedHead(waiting, { ...hermes, steerable: true }),
+    ).toBe(true);
+    expect(monoMessageDeliveries(waiting).get("tg")).toEqual({
+      status: "pending",
+    });
+    expect(waiting.blocks[1]).toMatchObject({
+      id: "tg",
+      messageSource: "telegram",
+    });
+
+    const idle = stopStreaming(waiting);
+    expect(canAutoDeliverQueuedHead(idle, hermes)).toBe(true);
+    const next = acknowledgeMonoMessage(idle, idle.queuedMessages![0], {
+      mode: "new-turn",
+      cards: { messageSource: "telegram" },
+    });
+    expect(next.queuedMessages).toBeUndefined();
+    expect(next.busy).toBe(true);
+    expect(next.blocks.map((block) => block.id)).toEqual(
+      idle.blocks.map((block) => block.id),
+    );
+    expect(next.blocks[1]).toMatchObject({
+      messageSource: "telegram",
+      startedAt: expect.any(Number),
+    });
   });
 });

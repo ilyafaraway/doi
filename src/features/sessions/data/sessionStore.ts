@@ -294,6 +294,9 @@ function sanitizeQueuedMessages(value: unknown): QueuedMessage[] {
         ...(noteCard ? { noteCard } : {}),
         ...(handoffCard ? { handoffCard } : {}),
         ...(completion ? { monoSessionCompletion: completion } : {}),
+        ...(message.messageSource === "telegram"
+          ? { messageSource: message.messageSource }
+          : {}),
         ...(["default", "plan", "build", "orchestrate"].includes(
           message.intent ?? "",
         )
@@ -1000,6 +1003,8 @@ function sanitizeBlock(
     /^[A-Za-z0-9_-]{1,512}$/.test(block.appRequestId)
   )
     next.appRequestId = block.appRequestId;
+  if (block.role === "user" && block.messageSource === "telegram")
+    next.messageSource = block.messageSource;
   if (
     block.role === "user" &&
     typeof block.providerTurnId === "string" &&

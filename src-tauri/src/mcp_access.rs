@@ -52,6 +52,10 @@ pub struct McpAccess {
     /// Let Claude Code load the claude.ai connectors of its account.
     #[serde(default)]
     pub claude_ai: bool,
+    /// doi fork: the Yab space this session's browser is locked to; adds a
+    /// `yab` server that runs `doi yab-mcp <space>` (see `yab_mcp.rs`).
+    #[serde(default)]
+    pub yab_space: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -636,9 +640,14 @@ pub(crate) fn apply(
         return Ok(());
     }
     let entries = read_vault_at(&vault_path(app)?)?.entries;
-    let servers = granted_servers(&entries, access, |id| {
+    let mut servers = granted_servers(&entries, access, |id| {
         crate::integration_secrets::read(&secret_name(id))
     })?;
+    if let Some(space) = access.yab_space.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        servers.retain(|(name, _)| name != "yab");
+        servers.push(crate::yab_mcp::server_config(&exe, space));
+    }
     if is_claude_session {
         cmd.args(claude_args(&servers));
         if !access.claude_ai {
@@ -684,6 +693,7 @@ mod tests {
             profile_id: Some("fanta".into()),
             excluded_ids: vec!["d".into()],
             claude_ai: false,
+            yab_space: None,
         };
         let servers = granted_servers(&entries, &access, read).unwrap();
         let names: Vec<_> = servers.iter().map(|(name, _)| name.as_str()).collect();
@@ -692,6 +702,7 @@ mod tests {
             profile_id: None,
             excluded_ids: vec![],
             claude_ai: true,
+            yab_space: None,
         };
         assert!(granted_servers(&entries, &none, read).unwrap().is_empty());
     }
@@ -703,6 +714,7 @@ mod tests {
             profile_id: Some("im".into()),
             excluded_ids: vec![],
             claude_ai: false,
+            yab_space: None,
         };
         assert!(granted_servers(&entries, &access, |_| Ok(None)).is_err());
     }

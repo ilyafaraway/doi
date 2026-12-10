@@ -72,6 +72,25 @@ export function canSteerQueuedHead(session: Session): boolean {
   );
 }
 
+/**
+ * doi fork: whether the queue may send its head now: as a new turn once the
+ * session is idle, or, for a Mono whose harness takes follow-ups mid-turn,
+ * into the running turn. A Mono on a harness that takes none (Hermes) waits
+ * for the turn to end, so its message is never refused or marked failed.
+ */
+export function canAutoDeliverQueuedHead(
+  session: Session,
+  options: { mono: boolean; steerable: boolean; operatorCommand: boolean },
+): boolean {
+  return (
+    canDispatchQueuedHead(session) ||
+    (options.mono &&
+      options.steerable &&
+      !options.operatorCommand &&
+      canSteerQueuedHead(session))
+  );
+}
+
 /** Resolve a queued row for auto-dispatch (head, idle) or an explicit Steer. */
 export function queuedMessageForSubmit(
   session: Session,
@@ -82,7 +101,8 @@ export function queuedMessageForSubmit(
     (entry) => entry.id === messageId,
   );
   if (!message) return undefined;
-  if (mode === "steer") return message.monoSessionCompletion ? undefined : message;
+  if (mode === "steer")
+    return message.monoSessionCompletion ? undefined : message;
   if (queuedHead(session)?.id !== messageId) return undefined;
   if (!canDispatchQueuedHead(session)) return undefined;
   return message;

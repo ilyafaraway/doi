@@ -992,3 +992,44 @@ it("saves the exact CI context alongside the compact user message", () => {
     ciContext: context,
   });
 });
+
+describe("a message's source", () => {
+  it("survives saving on the queued row and the user turn, and nothing else passes", () => {
+    const session = newSession("hermes", "/tmp");
+    session.blocks = [
+      { id: "u1", role: "user", text: "из телеги", messageSource: "telegram" },
+      { id: "u2", role: "user", text: "из doi" },
+      {
+        id: "u3",
+        role: "user",
+        text: "fake",
+        messageSource: "sms" as unknown as "telegram",
+      },
+      {
+        id: "a1",
+        role: "assistant",
+        text: "ответ",
+        messageSource: "telegram",
+      },
+    ];
+    session.queuedMessages = [
+      { id: "q1", text: "ждёт", attachments: [], messageSource: "telegram" },
+      {
+        id: "q2",
+        text: "ждёт тоже",
+        attachments: [],
+        messageSource: "sms" as unknown as "telegram",
+      },
+    ];
+    const saved = sanitizeSessionForPersist(session);
+    expect(saved.blocks.map((block) => block.messageSource)).toEqual([
+      "telegram",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(
+      saved.queuedMessages?.map((message) => message.messageSource),
+    ).toEqual(["telegram", undefined]);
+  });
+});

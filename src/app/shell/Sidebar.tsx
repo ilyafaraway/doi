@@ -198,6 +198,19 @@ import { useContextsLayout } from "../../features/settings/model/contextsLayout"
 // doi fork: Mono layout
 import { useMonoLayout } from "../../features/settings/model/monoLayout";
 import { MonoSpaceHeader } from "./MonoSpacesSidebar";
+import { projectName as repoLabel } from "../../shared/lib/paths";
+import {
+  MONO_WORK_SECTIONS,
+  loadMonoArchiveOpen,
+  loadMonoHiddenRepos,
+  publishMonoWorkCounts,
+  saveMonoArchiveOpen,
+  saveMonoHiddenRepos,
+  stickyMonoWorkSection,
+  monoWorkSection,
+  worstMonoWorkSection,
+  type MonoWorkSection,
+} from "../../features/spaces/model/monoWorkList";
 import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
 import {
   saveActiveSpaceId,
@@ -834,7 +847,20 @@ function SidebarComponent({
       !session.sidebarHidden ||
       !!startedSessionCaller(session.id, shownSessionIds),
   );
-  const visibleSessions = [
+  // doi fork: Mono layout — the list sorts itself into Needs you / Working /
+  // Done / Archive, so status, time and provider filters give way to a
+  // filter by repository, and archived threads fill the Archive section.
+  const monoList = monoLayoutOn && inset;
+  const [monoHiddenRepos, setMonoHiddenRepos] = useState(loadMonoHiddenRepos);
+  const monoHiddenRepoSet = new Set(monoHiddenRepos);
+  const visibleSessions = monoList
+    ? filterSessionsByQuery(
+        listedSessions.filter(
+          (session) => !monoHiddenRepoSet.has(session.cwd),
+        ),
+        searchQuery,
+      ).sort(compareSessionSummaries)
+    : [
     ...filterSessionsByQuery(
       filterSessionsByStatus(
         filterSessionsByTime(
@@ -883,7 +909,22 @@ function SidebarComponent({
         (session) => !startedSessions.childIds.has(session.id),
       )
     : visibleSessions;
-  const filtersActive = hasActiveSessionFilters(sessionFilters);
+  const filtersActive = monoList
+    ? monoHiddenRepos.length > 0
+    : hasActiveSessionFilters(sessionFilters);
+  // doi fork: Mono layout — the repositories the filter offers.
+  const monoRepos = monoList
+    ? [...new Set([...listedSessions.map((session) => session.cwd), ...monoHiddenRepos])]
+        .map((path) => ({ path, label: repoLabel(path) }))
+        .sort((a, b) => a.label.localeCompare(b.label))
+    : [];
+  const toggleMonoRepo = (path: string) => {
+    const next = monoHiddenRepoSet.has(path)
+      ? monoHiddenRepos.filter((item) => item !== path)
+      : [...monoHiddenRepos, path];
+    setMonoHiddenRepos(next);
+    saveMonoHiddenRepos(next);
+  };
   const searchNarrowed = Boolean(searchQuery.trim());
   // Summaries for the whole project stay in `sessions` so filters still work.
   // Folders sit above the ungrouped list. Only a page of ungrouped cards
@@ -971,7 +1012,7 @@ function SidebarComponent({
     );
   }, [cwd, tab, sessionNavigationKey]);
   const hasMoreSessions = shownUngroupedCount < ungroupedVisible.length;
-  const sessionListKey = `${cwd}\0${sessionFilters.showArchived}\0${sessionFilters.time}\0${sessionFilters.hiddenHarnesses.join(",")}\0${sessionFilters.status.working}\0${sessionFilters.status.needsApproval}\0${sessionFilters.status.done}\0${searchQuery}`;
+  const sessionListKey = `${cwd}\0${sessionFilters.showArchived}\0${sessionFilters.time}\0${sessionFilters.hiddenHarnesses.join(",")}\0${sessionFilters.status.working}\0${sessionFilters.status.needsApproval}\0${sessionFilters.status.done}\0${searchQuery}\0${monoHiddenRepos.join(",")}`;
   const sessionHarnesses = harnessesInSessions(projectSessions);
   const narrowedByUser = searchNarrowed || filtersActive;
   const visibleTabs = tabOrder.filter((itemId) => itemId !== "inbox");
@@ -1029,6 +1070,56 @@ function SidebarComponent({
   // Likewise the session they cover stays current but isn't shown selected.
   const highlightedSessionId =
     otherViewActive || monoViewActive ? undefined : activeListedSessionId;
+  // doi fork: Mono layout — each listed thread's section, the worst of its
+  // own state and the threads it started. The open thread keeps its section
+  // while it is read (see stickyMonoWorkSection).
+  const monoOwnSection = (session: SessionSummary): MonoWorkSection =>
+    monoWorkSection({
+      needsInput: listedApprovalSessionIds.has(session.id),
+      busy: listedBusySessionIds.has(session.id),
+      unseenDone: unseenFinishedIds.has(session.id),
+      draft: !!session.draft && !session.archived,
+    });
+  const monoLiveSection = (session: SessionSummary) =>
+    worstMonoWorkSection([
+      monoOwnSection(session),
+      ...(startedSessions.byParent.get(session.id) ?? []).map(monoOwnSection),
+    ]);
+  const monoPinned = useRef<{ id?: string; section?: MonoWorkSection }>({});
+  if (monoList && monoPinned.current.id !== highlightedSessionId) {
+    const open = listedVisibleSessions.find(
+      (session) => session.id === highlightedSessionId,
+    );
+    monoPinned.current = {
+      id: highlightedSessionId,
+      section: open ? monoLiveSection(open) : undefined,
+    };
+  }
+  const monoSections = new Map<MonoWorkSection, SessionSummary[]>(
+    MONO_WORK_SECTIONS.map((section) => [section, []]),
+  );
+  if (monoList)
+    for (const session of listedVisibleSessions) {
+      const live = monoLiveSection(session);
+      const section =
+        session.id === monoPinned.current.id
+          ? stickyMonoWorkSection(live, monoPinned.current.section)
+          : live;
+      monoSections.get(section)!.push(session);
+    }
+  const monoNeedsCount = monoSections.get("needs")!.length;
+  const monoWorkingCount = monoSections.get("working")!.length;
+  const monoDoneCount = monoSections.get("done")!.length;
+  useEffect(() => {
+    if (!monoList) return;
+    publishMonoWorkCounts({
+      needs: monoNeedsCount,
+      working: monoWorkingCount,
+      done: monoDoneCount,
+    });
+  }, [monoList, monoNeedsCount, monoWorkingCount, monoDoneCount]);
+  const [monoArchiveOpen, setMonoArchiveOpen] = useState(loadMonoArchiveOpen);
+  const [monoArchiveLimit, setMonoArchiveLimit] = useState(MONO_ARCHIVE_PAGE);
   // The inset sidebar holds the links to search, inbox, notes and
   // automations, and lets new users open their first project and Settings.
   // It stays available without a project; only settings take its place.
@@ -2039,6 +2130,7 @@ function SidebarComponent({
         startedOpen={startedOpen}
         startedInView={startedInView}
         now={now}
+        statusLabel={monoList ? repoLabel(session.cwd) : undefined}
         onSelect={cardActions.select}
         onOpenWorkItem={
           onOpenInboxItem && !remoteProject
@@ -2856,6 +2948,89 @@ function SidebarComponent({
                     <SessionsEmpty message="Sessions you start will show up here" />
                   )}
                 </div>
+              ) : monoList ? (
+                <ul data-session-list className="flex flex-col gap-px px-2 pb-10 pt-1">
+                  {MONO_WORK_SECTIONS.map((section) => {
+                    const list = monoSections.get(section)!;
+                    if (!list.length) return null;
+                    const isArchive = section === "archive";
+                    const first =
+                      section ===
+                      MONO_WORK_SECTIONS.find(
+                        (key) => monoSections.get(key)!.length,
+                      );
+                    const shown = isArchive
+                      ? monoArchiveOpen
+                        ? list.slice(0, monoArchiveLimit)
+                        : []
+                      : list;
+                    return (
+                      <Fragment key={section}>
+                        <li className={`list-none ${first ? "" : "mt-3"}`}>
+                          {isArchive ? (
+                            <button
+                              type="button"
+                              aria-expanded={monoArchiveOpen}
+                              data-tauri-drag-region="false"
+                              onClick={() => {
+                                const next = !monoArchiveOpen;
+                                setMonoArchiveOpen(next);
+                                saveMonoArchiveOpen(next);
+                                if (!next) setMonoArchiveLimit(MONO_ARCHIVE_PAGE);
+                              }}
+                              className="flex w-full items-center rounded-md hover:bg-content/5"
+                            >
+                              <span className="min-w-0 flex-1 text-left">
+                                <SidebarSectionLabel
+                                  label={`${MONO_SECTION_LABEL.archive} · ${list.length}`}
+                                />
+                              </span>
+                              {monoArchiveOpen ? (
+                                <ChevronDown className="mr-2 size-3.5 text-content/40" strokeWidth={1.75} />
+                              ) : (
+                                <ChevronRight className="mr-2 size-3.5 text-content/40" strokeWidth={1.75} />
+                              )}
+                            </button>
+                          ) : (
+                            <SidebarSectionLabel
+                              label={`${MONO_SECTION_LABEL[section]} · ${list.length}`}
+                            >
+                              {first ? sessionsFilterButton : null}
+                            </SidebarSectionLabel>
+                          )}
+                        </li>
+                        {shown.map((session) => (
+                          <SessionListItem
+                            key={session.id}
+                            session={session}
+                            cwd={cwd}
+                            motion={sessionInsertMotion}
+                          >
+                            {renderSessionCard(session)}
+                          </SessionListItem>
+                        ))}
+                        {isArchive &&
+                        monoArchiveOpen &&
+                        list.length > shown.length ? (
+                          <li className="list-none">
+                            <button
+                              type="button"
+                              data-tauri-drag-region="false"
+                              onClick={() =>
+                                setMonoArchiveLimit(
+                                  (limit) => limit + MONO_ARCHIVE_PAGE,
+                                )
+                              }
+                              className="flex h-7 w-full items-center rounded-md px-2 text-left text-[12px] text-content/45 hover:bg-content/5 hover:text-content"
+                            >
+                              Show more
+                            </button>
+                          </li>
+                        ) : null}
+                      </Fragment>
+                    );
+                  })}
+                </ul>
               ) : (
                 <ul
                   data-session-list
@@ -3312,6 +3487,19 @@ function SidebarComponent({
           harnesses={sessionHarnesses}
           filters={sessionFilters}
           onChange={onSessionFiltersChange}
+          repositories={
+            monoList
+              ? {
+                  options: monoRepos,
+                  hidden: monoHiddenRepos,
+                  onToggle: toggleMonoRepo,
+                  onClear: () => {
+                    setMonoHiddenRepos([]);
+                    saveMonoHiddenRepos([]);
+                  },
+                }
+              : undefined
+          }
           onClose={() => setFilterMenu(null)}
         />
       ) : null}
@@ -4091,6 +4279,15 @@ function CompactRailAction({
  * mascot, the current one lifted, and a way to open another. */
 /** Projects the spaces bar shows at once; the chevrons page through more. */
 const SPACES_SHOWN = 5;
+/** doi fork: Mono layout — the list's section names. */
+const MONO_SECTION_LABEL: Record<MonoWorkSection, string> = {
+  needs: "Needs you",
+  working: "Working",
+  done: "Done",
+  archive: "Archive",
+};
+/** doi fork: Mono layout — archived threads shown per "Show more". */
+const MONO_ARCHIVE_PAGE = 30;
 
 function ProjectSpacesBar({
   projects,
@@ -4172,8 +4369,9 @@ function MonoSpaceBotNav({
   );
 }
 
-/** doi fork: Mono layout — the projects bar, listing spaces instead. */
-function MonoSpacesBar() {
+/** doi fork: Mono layout — the projects bar, listing spaces instead. Also
+ * stands beside the usage footer while the sidebar is closed (App.tsx). */
+export function MonoSpacesBar() {
   const { spaces, activeId } = useSpaces();
   const keys = spaces.map((space) => space.id);
   return (

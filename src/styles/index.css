@@ -1027,6 +1027,16 @@ html.has-chat-background.chat-background-effect-ready.chat-background-gradient-b
     padding-bottom: 1.5rem;
   }
 
+  .mono-continuation-status {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+  }
+
+  .mono-continuation-status [data-mono-work] {
+    padding-block: 0;
+  }
+
   .turn-actions-hover {
     position: absolute;
     bottom: 0;

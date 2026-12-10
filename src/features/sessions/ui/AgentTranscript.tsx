@@ -1295,9 +1295,7 @@ function AgentTranscriptComponent({
               )
             : folded;
           const workOpen = openWork[turnId] ?? false;
-          // The fold line is the turn's status line from the first token to
-          // the last: the mark, and the clock beside it. It never moves, so a
-          // turn settling does not shuffle the layout around the answer.
+          // The fold line shows the current work and, in regular chats, its summary.
           const live = visible && !settled && !preparingHandoff;
           // A Mono's turns are its own, whichever model ran them.
           const turnModelName =
@@ -1356,9 +1354,6 @@ function AgentTranscriptComponent({
                       item.type !== "block" || item.block.role !== "user",
                   )
                 : !!fold));
-          // It sits where the work starts, from before there is any: the row
-          // is there from the first token, so nothing shoves the answer down
-          // when the turn folds.
           const firstWork =
             habit || standaloneReply
               ? 0
@@ -1517,7 +1512,30 @@ function AgentTranscriptComponent({
           const foldWork = foldEntries.filter(
             ({ entry }) => entry.type !== "subagents",
           );
-          const foldLineRow = (
+          const workSearchCurrent =
+            inlineWork &&
+            turn.some((block) => block.id === searchCurrent) &&
+            !items.some((item) =>
+              item.type === "block"
+                ? item.block.id === searchCurrent
+                : item.blocks.some(
+                    (block) => block.id === searchCurrent && needsApproval(block),
+                  ),
+            );
+          // When a completion reopens a Mono turn, show its ticker in the
+          // footer gap so the earlier reply and launch cards stay in place.
+          const workInFooter =
+            inlineWork && isMonoChat && !settled && runs.length > 1;
+          const workRow = inlineWork && isMonoChat && settled ? (
+            workSearchCurrent ? (
+              <div
+                key="work-fold"
+                data-mono-work
+                data-transcript-search-item
+                data-transcript-search-current={true}
+              />
+            ) : null
+          ) : (
             <TurnRow key="work-fold" folded={!showFoldLine}>
               {inlineWork ? (
                 <MonoTurnHeader
@@ -1534,18 +1552,7 @@ function AgentTranscriptComponent({
                     onShowWork ? () => onShowWork(turnId, turn) : undefined
                   }
                   workExpanded={activeWorkTurnId === turnId}
-                  searchCurrent={
-                    turn.some((block) => block.id === searchCurrent) &&
-                    !items.some((item) =>
-                      item.type === "block"
-                        ? item.block.id === searchCurrent
-                        : item.blocks.some(
-                            (block) =>
-                              block.id === searchCurrent &&
-                              needsApproval(block),
-                          ),
-                    )
-                  }
+                  searchCurrent={workSearchCurrent}
                 />
               ) : (
                 <WorkFoldLine
@@ -1561,6 +1568,7 @@ function AgentTranscriptComponent({
               )}
             </TurnRow>
           );
+          const foldLineRow = workInFooter ? null : workRow;
           return (
             <HistoryTurn
               key={turn[0].id}
@@ -1710,6 +1718,9 @@ function AgentTranscriptComponent({
               {isLastTurn && latestTurnAccessory && !parked
                 ? latestTurnAccessory
                 : null}
+              {workInFooter ? (
+                <div className="mono-continuation-status">{workRow}</div>
+              ) : null}
               {settled &&
               !reactedOnly &&
               (durationMs != null ||
@@ -3346,7 +3357,7 @@ function markScrollEdges(el: HTMLElement) {
   el.dataset.fadeBottom = String(below > 1);
 }
 
-/** The live ticker shares the identity line instead of adding a work row. */
+/** Shows the current work and opens its activity sidebar. */
 function MonoTurnHeader({
   blocks,
   title,
@@ -3394,20 +3405,16 @@ function MonoTurnHeader({
           : `Waiting for ${backgroundTasks.length} background tasks…`,
     };
   }
-  const mark = agentMascot ? (
-    <PixelMascot
-      name={agentMascot.mascot}
-      color={agentMascot.color}
-      still
-      className="size-3.5 shrink-0"
-    />
-  ) : harness ? (
+  const mark = harness ? (
     <HarnessIcon harness={harness} className="size-3.5 shrink-0" />
   ) : (
     <ActivityPhaseIcon kind={status.kind} />
   );
   const ticker = (
-    <MonoWorkTicker status={{ ...status, active: live }} showIcon={false} />
+    <MonoWorkTicker
+      status={{ ...status, active: live }}
+      showIcon={!!agentMascot}
+    />
   );
   return (
     <div
@@ -3418,25 +3425,7 @@ function MonoTurnHeader({
     >
       {active ? (
         <>
-          {agentMascot ? (
-            // The pill holds the Mono's signature from the first token on;
-            // the ticker runs beside it.
-            <>
-              <span className="max-w-[45%] shrink-0">
-                <MonoSignaturePill>
-                  {mark}
-                  {name ? (
-                    <span className="min-w-0 truncate font-medium text-content/80">
-                      {name}
-                    </span>
-                  ) : null}
-                </MonoSignaturePill>
-              </span>
-              <span aria-hidden className="shrink-0 text-content/25">
-                ·
-              </span>
-            </>
-          ) : (
+          {!agentMascot ? (
             <>
               {mark}
               {name ? (
@@ -3448,7 +3437,7 @@ function MonoTurnHeader({
                 </>
               ) : null}
             </>
-          )}
+          ) : null}
           {onShowWork ? (
             <button
               type="button"
@@ -3464,11 +3453,6 @@ function MonoTurnHeader({
             <div className="min-w-0 flex-1">{ticker}</div>
           )}
         </>
-      ) : agentMascot ? (
-        <MonoSignaturePill>
-          {mark}
-          <span className="min-w-0 truncate">{title}</span>
-        </MonoSignaturePill>
       ) : (
         <>
           {mark}

@@ -24,6 +24,8 @@ import {
   ensureSpaceMono,
   loadActiveSpaceId,
   loadSpaceLastSession,
+  newThreadCwd,
+  saveSpaceLastProject,
   saveSpaceLastSession,
   spaceProjects,
   stepActiveSpace,
@@ -167,7 +169,7 @@ import {
 import { useStableValue } from "../shared/hooks/useStableValue";
 import { useDragResize } from "../shared/hooks/useDragResize";
 import { beginLayoutTransition } from "../shared/lib/layoutTransition";
-import { noteProjectStep, Sidebar } from "./shell/Sidebar";
+import { MonoSpacesBar, noteProjectStep, Sidebar } from "./shell/Sidebar";
 import { ApprovalToasts } from "../features/sessions/ui/ApprovalToasts";
 import { ResourcePressureNotice } from "../features/notifications/ui/ResourcePressureNotice";
 import { HarnessUpdateNotice } from "../features/providers/ui/HarnessUpdateNotice";
@@ -244,6 +246,7 @@ import {
 } from "../features/source-control/model/worktrees";
 import { codexAccountCatalog } from "../integrations/harness/providers/codex/codexCatalog";
 import { UsageFooter } from "./shell/UsageFooter";
+import { MonoWorkBadges } from "../features/spaces/ui/MonoWorkBadges";
 import { useProjectBranches } from "../features/source-control/hooks/useProjectBranches";
 import { useInboxActivity } from "../features/inbox/hooks/useInboxUnseen";
 import {
@@ -567,7 +570,10 @@ import {
   type ProviderAccountProvider,
 } from "../features/providers/model/providerAccounts";
 // doi fork: Mono layout — agents and accounts a space allows.
-import { spaceProviderBlock } from "../features/spaces/model/spaceProviders";
+import {
+  spaceMonoAccountFix,
+  spaceProviderBlock,
+} from "../features/spaces/model/spaceProviders";
 import {
   HARNESSES,
   HARNESS_LABEL,
@@ -597,6 +603,7 @@ import {
   type PlanStatus,
   type SecondOpinionMeta,
   type MonoSpawnedSession,
+  type MessageSource,
   type Session,
   type UsageLimit,
   type WorkspaceMode,
@@ -605,6 +612,7 @@ import {
 import {
   canDispatchQueuedHead,
   canSteerQueuedHead,
+  canAutoDeliverQueuedHead,
   dequeueQueuedMessage,
   queuedMessageForSubmit,
 } from "../features/sessions/model/messageQueue";
@@ -662,8 +670,19 @@ import {
   setWindowFocused,
 } from "../features/notifications/model/notifications";
 import { useInputNotifications } from "../features/notifications/hooks/useInputNotifications";
-import { useTelegramBridge, sendMonoReplyToTelegram } from "../features/telegram/hooks/useTelegramBridge";
-import { lastMonoReplyText } from "../features/telegram/model/telegramReply";
+import {
+  sendMonoReplyToTelegram,
+  sendTelegramText,
+  telegramFailureNotice,
+  useTelegramBridge,
+} from "../features/telegram/hooks/useTelegramBridge";
+import {
+  telegramMessageForTurn,
+  telegramRoute,
+  TELEGRAM_NO_REPLY,
+  type TelegramRoute,
+} from "../features/telegram/model/telegramReply";
+import { monoSourceContext } from "../features/monos/model/monoMessageSource";
 import { archiveFocusedSession } from "../features/sessions/model/archiveShortcut";
 import {
   adjacentItemId,
@@ -985,6 +1004,8 @@ type SubmitOptions = ComposerTurnOptions & {
   /** An app request that may arrive mid-turn, steering or queuing as one typed here would. */
   followsUp?: boolean;
   monoSessionCompletion?: Block["monoSessionCompletion"];
+  /** doi fork: set only by the Telegram bridge, never from the text. */
+  messageSource?: MessageSource;
   onSettled?: (outcome: ControlOutcome) => void;
   /** Generate a fresh title even when this is not the session's first turn. */
   refreshTitle?: boolean;
@@ -1847,6 +1868,30 @@ function Workspace({
     canForward: false,
   });
   const turnGen = useRef(new Map<string, number>());
+  // doi fork: which running Mono turns answer in Telegram, by session.
+  const telegramRoutes = useRef(new Map<string, TelegramRoute>());
+  // A reply that did not reach Telegram says so in the Mono's chat, as a row
+  // of its own: not a turn error, which would pause the Mono's queue.
+  const noteTelegramFailure = (sessionId: string, text: string) => {
+    updateSessionState(sessionsRef, setSessions, (prev) =>
+      prev.map((session) =>
+        session.id === sessionId
+          ? {
+              ...session,
+              blocks: [
+                ...session.blocks,
+                {
+                  id: crypto.randomUUID(),
+                  role: "system",
+                  text,
+                  notice: "error",
+                },
+              ],
+            }
+          : session,
+      ),
+    );
+  };
   const editedResends = useRef(createEditedResendCoordinator()).current;
   const lastPersisted = useRef(new Map<string, string>());
   const lastBoundProvider = useRef(new Map<string, string>());
@@ -2207,6 +2252,29 @@ function Workspace({
         )
       : [];
   }, [insetLayout, monoLayoutActive, monoSpace, recents]);
+  // doi fork: Mono layout — a new thread's project picker lists only the
+  // active space's projects.
+  const spaceRecents = useMemo(
+    () =>
+      monoSpaceCwds
+        ? recents.filter((project) =>
+            monoSpaceCwds.some((path) => sameProjectPath(path, project.path)),
+          )
+        : recents,
+    [monoSpaceCwds, recents],
+  );
+  // doi fork: Mono layout — remember the space's last project, so ⌘T starts
+  // there even from the Mono chat or after visiting another space.
+  const monoSpaceCwdsRef = useRef(monoSpaceCwds);
+  monoSpaceCwdsRef.current = monoSpaceCwds;
+  const monoActiveSpaceIdRef = useRef(monoActiveSpaceId);
+  monoActiveSpaceIdRef.current = monoActiveSpaceId;
+  useEffect(() => {
+    if (!monoActiveSpaceId || !monoSpaceCwds || !looksLikeProject(sidebarCwd))
+      return;
+    if (monoSpaceCwds.some((path) => sameProjectPath(path, sidebarCwd)))
+      saveSpaceLastProject(monoActiveSpaceId, sidebarCwd);
+  }, [monoActiveSpaceId, monoSpaceCwds, sidebarCwd]);
   // doi fork: Mono layout — each space has its own look; outside the layout
   // the app's own look comes back (see spaceAppearance.ts).
   const lookOwner =
@@ -3080,7 +3148,11 @@ function Workspace({
     setInboxViewOpen(false);
     setNotesViewOpen(false);
     setAutomationsViewOpen(false);
-    const cwd = sidebarCwd;
+    const cwd = newThreadCwd(
+      sidebarCwd,
+      monoSpaceCwdsRef.current,
+      monoActiveSpaceIdRef.current,
+    );
     const session = newWorkspaceSession(cwd, sessionDefaults?.runtimeMode);
     const tab = newTab(session.id);
     setSessions((prev) => [...prev, session]);
@@ -7676,6 +7748,10 @@ function Workspace({
       }
       // The Mono has app access in every turn, without the command.
       const mono = isMonoSession(sessionId);
+      // doi fork: where the message came from rides along with it: on the
+      // queued row, the user bubble and the turn's context for the Mono.
+      const messageSource = options?.messageSource;
+      const sourceCard = messageSource ? { messageSource } : {};
       const queuedMonoMessage =
         mono && options?.queuedMessageId
           ? current.queuedMessages?.find(
@@ -7726,8 +7802,12 @@ function Workspace({
                   noteCard,
                   handoffCard,
                   intent,
+                  ...sourceCard,
                 },
-                rawCommand ? undefined : userTurnCards(noteCard),
+                {
+                  ...(rawCommand ? undefined : userTurnCards(noteCard)),
+                  ...sourceCard,
+                },
               )
             : session,
         );
@@ -7782,9 +7862,14 @@ function Workspace({
               cwd: initialWorkCwd,
               model: current.model,
               modelSettings: current.modelSettings,
+              // doi fork: a steered message carries its own source too.
               text: inboxAskPrompt(
                 rawCommand ? undefined : current.inboxAsk,
-                prepared.text,
+                rawCommand
+                  ? prepared.text
+                  : monoTurn(prepared.text, [
+                      monoSourceContext(message.messageSource),
+                    ]),
               ),
               attachments: prepared.attachments,
             }),
@@ -7794,9 +7879,22 @@ function Workspace({
                 mode: "follow-up",
                 text: submittedText,
                 attachments: displayAttachments(attachments),
-                cards: userTurnCards(noteCard),
+                cards: {
+                  ...userTurnCards(noteCard),
+                  ...(message.messageSource
+                    ? { messageSource: message.messageSource }
+                    : {}),
+                },
               }),
             );
+            // doi fork: this turn's answer now also answers Telegram.
+            const route = telegramRoutes.current.get(sessionId);
+            if (
+              message.messageSource === "telegram" &&
+              route &&
+              route.gen === gen
+            )
+              route.fromTelegram = true;
             flushHarnessEvents();
           },
           deferred: () =>
@@ -7831,7 +7929,13 @@ function Workspace({
           current.worktreePreparing ||
           intent === "plan" ||
           intent === "orchestrate" ||
-          operatorCommand.matched
+          operatorCommand.matched ||
+          // doi fork: a harness that takes nothing mid-turn (Hermes) runs a
+          // new message after the turn instead of refusing it. A queued row
+          // the user asked to steer stays where it is.
+          (isLiveHarness(current.harness) &&
+            !steerable &&
+            !options?.queuedMessageId)
             ? "queue"
             : // The agent has yielded and only background work is left, which
               // may never end (a dev server). Queuing would park the message
@@ -7864,6 +7968,7 @@ function Workspace({
                         noteCard,
                         handoffCard,
                         intent,
+                        ...sourceCard,
                       },
                     ],
                     queueStatus:
@@ -8041,6 +8146,16 @@ function Workspace({
 
       const gen = (turnGen.current.get(sessionId) ?? 0) + 1;
       turnGen.current.set(sessionId, gen);
+      if (mono)
+        telegramRoutes.current.set(
+          sessionId,
+          telegramRoute(
+            gen,
+            current.blocks,
+            messageSource,
+            !!options?.monoSessionCompletion,
+          ),
+        );
       const proposalId =
         intent === "orchestrate" ? crypto.randomUUID() : undefined;
       let proposalDraft: OrchestrationProposal | undefined = proposalId
@@ -8106,6 +8221,7 @@ function Workspace({
         ...(options?.monoSessionCompletion
           ? { monoSessionCompletion: options.monoSessionCompletion }
           : {}),
+        ...sourceCard,
       };
       const live = isLiveHarness(current.harness);
       const queuedHandoff =
@@ -8755,6 +8871,14 @@ function Workspace({
               `<doi_app>\n${handAgent ? "App access is always enabled in this thread." : "The user's Operator command enables app access in this thread, including later turns without the command."} You can start sessions, list and create project worktrees, choose a new session's checkout, read, continue, stop, archive or delete other project sessions, save unsent drafts, organize session folders, and read or write saved notes through its local CLI. Run \`${cli} --help\` when you need the exact commands and JSON fields. When reading another session, start with its latest two or three user/assistant exchanges. Request older exchanges with nextBefore or a larger excerpt only if needed. The CLI uses a session credential already in your environment; never print it. New sessions inherit this session's permission mode unless runtimeMode is set explicitly. For a new session with a draft, call sessions.start with its prompt and draft:true; do not submit a seed prompt. Sessions you start appear in the user's sidebar under this session without opening; the user opens them when they want. Only set placement right or down, or reveal:true, when the user asks to see a session open or side by side. The returned ID can be used as besideSessionId to split its pane again or moved into a folder immediately. A normal sessions.start submits its prompt but returns after acceptance, so do not wait for that agent to finish before organizing it.\n</doi_app>`,
             );
           }
+          // doi fork: every Mono turn says where its message came from.
+          if (mono && !rawCommand)
+            appContext.push(
+              monoSourceContext(
+                messageSource,
+                !!options?.monoSessionCompletion,
+              ),
+            );
           // A Mono reads who it is ahead of the message, so it never takes it
           // for something the user pasted. A command must stay first.
           if (mono && !rawCommand) sendText = monoTurn(sendText, appContext);
@@ -8914,15 +9038,28 @@ function Workspace({
             // A habit's hidden run speaks through its Mono's chat instead.
             if (finished && !isHabitRun(sessionId))
               void announceSessionFinished(finished, visible);
-            // doi fork: if a bot is listening for this Mono, it gets the
-            // same reply. A no-op when none is configured.
-            if (finished) {
-              const repliedMono = monoForSession(sessionId);
-              if (repliedMono)
-                sendMonoReplyToTelegram(
-                  repliedMono.id,
-                  lastMonoReplyText(finished),
-                );
+            // doi fork: a turn Telegram asked for answers there, as does a
+            // launched session's report; a message typed in doi stays here.
+            const route = telegramRoutes.current.get(sessionId);
+            if (route?.gen === gen) telegramRoutes.current.delete(sessionId);
+            const repliedMono = monoForSession(sessionId);
+            const outgoing =
+              finished && repliedMono && route?.gen === gen
+                ? telegramMessageForTurn(
+                    route,
+                    finished.blocks,
+                    controlOutcome.status === "failed",
+                  )
+                : undefined;
+            if (repliedMono && outgoing) {
+              void (
+                outgoing === TELEGRAM_NO_REPLY
+                  ? sendTelegramText(repliedMono.id, outgoing)
+                  : sendMonoReplyToTelegram(repliedMono.id, outgoing)
+              ).then((outcome) => {
+                const notice = telegramFailureNotice(outcome);
+                if (notice) noteTelegramFailure(sessionId, notice);
+              });
             }
           }, 0);
           notifyReviewChanged(sessionId);
@@ -9587,10 +9724,11 @@ function Workspace({
   // doi fork: a Mono with a Telegram bot configured gets its messages here.
   useTelegramBridge({
     openSession: (sessionId) => ensureOpenSessionRef.current(sessionId),
-    submit: (sessionId, text, requestId) =>
-      !!submitSessionRef.current(sessionId, text, [], {
+    submit: (sessionId, text, attachments, requestId) =>
+      !!submitSessionRef.current(sessionId, text, attachments, {
         appRequestId: requestId,
         followsUp: true,
+        messageSource: "telegram",
       }),
   });
 
@@ -9765,13 +9903,11 @@ function Workspace({
         continue;
       }
       if (
-        !(
-          canDispatchQueuedHead(session) ||
-          (monoForSession(session.id) &&
-            canSteerQueuedHead(session) &&
-            canSteerHarness(session.harness) &&
-            !consumeOperatorCommand(queued[0].text).matched)
-        ) ||
+        !canAutoDeliverQueuedHead(session, {
+          mono: !!monoForSession(session.id),
+          steerable: canSteerHarness(session.harness),
+          operatorCommand: consumeOperatorCommand(queued[0].text).matched,
+        }) ||
         queueDispatchingRef.current.has(session.id)
       ) {
         continue;
@@ -9792,13 +9928,11 @@ function Workspace({
             !latest ||
             !head ||
             head.id !== next.id ||
-            !(
-              canDispatchQueuedHead(latest) ||
-              (monoForSession(latest.id) &&
-                canSteerQueuedHead(latest) &&
-                canSteerHarness(latest.harness) &&
-                !consumeOperatorCommand(head.text).matched)
-            )
+            !canAutoDeliverQueuedHead(latest, {
+              mono: !!monoForSession(latest.id),
+              steerable: canSteerHarness(latest.harness),
+              operatorCommand: consumeOperatorCommand(head.text).matched,
+            })
           ) {
             queueDispatchingRef.current.delete(session.id);
             return;
@@ -9823,6 +9957,7 @@ function Workspace({
                 noteCard: head.noteCard,
                 handoffCard: head.handoffCard,
                 intent: head.intent,
+                messageSource: head.messageSource,
                 ...(head.monoSessionCompletion
                   ? {
                       monoSessionCompletion: head.monoSessionCompletion,
@@ -9979,6 +10114,7 @@ function Workspace({
         noteCard: message.noteCard,
         handoffCard: message.handoffCard,
         intent: message.intent,
+        messageSource: message.messageSource,
       });
     },
     [onSubmit, enqueueHarnessEvent, flushHarnessEvents],
@@ -10262,6 +10398,24 @@ function Workspace({
     },
     [onModelChange, onUsageLimitAccountChange],
   );
+
+  // doi fork: Mono layout — a space's own Mono chat runs from `~`, which
+  // falls back to the global default account. Keep it on an account its
+  // space allows (moving the conversation over, like a footer switch).
+  useEffect(() => {
+    for (const session of sessions) {
+      if (session.busy) continue;
+      if (session.harness !== "claude" && session.harness !== "codex") continue;
+      const provider = session.harness;
+      const target = spaceMonoAccountFix(
+        session.id,
+        provider,
+        session.providerAccountId,
+        monoSpaces,
+      );
+      if (target) void onSwitchChatAccount(session.id, provider, target);
+    }
+  }, [sessions, monoSpaces, monoLayoutActive, onSwitchChatAccount]);
 
   const [usageLimitTick, setUsageLimitTick] = useState(0);
   useEffect(() => {
@@ -14214,8 +14368,9 @@ function Workspace({
     workspaceSwitchingSessionId: workspaceNavigation.pending
       ? active?.id
       : undefined,
-    recents,
+    recents: spaceRecents,
     hideProjectPicker: true,
+    emptyThreadProjectPicker: !!monoSpaceCwds,
     onFocus: onFocusPane,
     onClose: onClosePane,
     onCwdChange,
@@ -14426,6 +14581,8 @@ function Workspace({
     monoViewMono && monoViewSession ? (
       <MonoOverview
         key={monoViewMono.id}
+        // doi fork: Mono layout — threads live in the sidebar only.
+        workOnly={monoLayoutActive}
         open={monoOverviewOpen}
         monoId={monoViewMono.id}
         cwd={monoViewSession.cwd}
@@ -15166,6 +15323,16 @@ function Workspace({
                                             : "hidden"
                                         }
                                       >
+                                        {/* doi fork: Mono layout — the sidebar's counts while it is closed. */}
+                                        {insetLayout &&
+                                        visible &&
+                                        monoLayoutActive &&
+                                        !sessionSidebarOpen ? (
+                                          <MonoWorkBadges
+                                            onClick={onToggleSidebar}
+                                            className="absolute left-2.5 top-0 z-10 h-10"
+                                          />
+                                        ) : null}
                                         {insetLayout &&
                                         visible &&
                                         monoViewMono ? (
@@ -15465,12 +15632,31 @@ function Workspace({
                 ) : null}
               </div>
               {insetLayout
-                ? (usageFooter ??
-                  // Settings has no footer, so the card runs down to the same
-                  // gutter as its right edge.
-                  <div
-                    className={`${settingsOpen ? "h-1.5" : "h-[30px]"} shrink-0`}
-                  />)
+                ? (() => {
+                    const footer = usageFooter ?? (
+                      // Settings has no footer, so the card runs down to the
+                      // same gutter as its right edge.
+                      <div
+                        className={`${settingsOpen ? "h-1.5" : "h-[30px]"} shrink-0`}
+                      />
+                    );
+                    // doi fork: Mono layout — the space switcher stays at the
+                    // bottom left when the sidebar (its usual home) is closed.
+                    return monoLayoutActive &&
+                      !sessionSidebarOpen &&
+                      !settingsOpen ? (
+                      <div className="flex shrink-0 items-center">
+                        <div className="w-[200px] shrink-0">
+                          <MonoSpacesBar />
+                        </div>
+                        <div className="flex min-w-0 flex-1 flex-col">
+                          {footer}
+                        </div>
+                      </div>
+                    ) : (
+                      footer
+                    );
+                  })()
                 : null}
             </div>
           </div>

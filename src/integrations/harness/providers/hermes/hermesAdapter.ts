@@ -13,6 +13,9 @@ import { registerHarness, type HarnessAdapter } from "../../core/registry";
 export const hermesAdapter: HarnessAdapter = {
   id: "hermes",
   live: true,
+  // doi fork: a follow-up waits in doi's queue and runs as its own turn; see
+  // steerHermesTurn.
+  canSteer: false,
   sendTurn: sendHermesTurn,
   steerTurn: steerHermesTurn,
   cancelTurn: cancelHermesTurn,

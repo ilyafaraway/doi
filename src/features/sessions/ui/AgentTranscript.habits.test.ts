@@ -73,14 +73,12 @@ function render(blocks: Block[], busy = false) {
   );
 }
 
-it("gives a standalone habit report its mascot, name, posting time and response actions", async () => {
+it("gives a standalone habit report posting time and response actions without an identity badge", async () => {
   render([report]);
   const turn = container.querySelector('[data-transcript-turn="report"]')!;
-  expect(turn.querySelector(".pixel-mascot")).not.toBeNull();
-  expect(turn.textContent).toContain("Captain Awesome");
-  expect(turn.textContent!.indexOf("Captain Awesome")).toBeLessThan(
-    turn.textContent!.indexOf(report.text),
-  );
+  expect(turn.querySelector(".pixel-mascot")).toBeNull();
+  expect(turn.querySelector("[data-mono-work]")).toBeNull();
+  expect(turn.textContent).not.toContain("Captain Awesome");
   expect(turn.querySelector("[data-day-separator]")).not.toBeNull();
   expect(turn.textContent).toContain(
     new Intl.DateTimeFormat(undefined, {
@@ -148,9 +146,7 @@ it.each(["current", "older"])(
     expect(turns).toHaveLength(1);
     expect(turns[0].textContent).toContain("I have started the review.");
     expect(turns[0].textContent).toContain("The API fix passed all tests.");
-    expect(
-      turns[0].querySelectorAll("[data-mono-work]"),
-    ).toHaveLength(1);
+    expect(turns[0].querySelector("[data-mono-work]")).toBeNull();
     expect(container.textContent).not.toContain(notification.text);
     expect(session.queuedMessages).toBeUndefined();
     expect(
@@ -210,7 +206,7 @@ it.each(["current", "older"])(
       expect(previousTurn.querySelector('[aria-label="Copy response"]')).toBe(
         actions,
       );
-      expect(previousTurn.textContent).toContain("Captain Awesome");
+      expect(previousTurn.textContent).not.toContain("Captain Awesome");
       expect(previousTurn.textContent).not.toContain("worked for");
     };
     const notification = monoSessionCompletionMessage({
@@ -245,7 +241,7 @@ it.each(["current", "older"])(
     ).toContain("Thinking…");
     expect(
       completionTurn.querySelector("[data-mono-work]")?.textContent,
-    ).toContain("Captain Awesome");
+    ).not.toContain("Captain Awesome");
     const events = [
       { type: "reasoning.delta", text: "Checking the session report" },
       {
@@ -308,9 +304,7 @@ it("keeps a posted report actionable while the conversation is still running", a
   );
   const chat = container.querySelector('[data-transcript-turn="user"]')!;
   const habit = container.querySelector('[data-transcript-turn="report"]')!;
-  expect(chat.querySelector("[data-mono-work]")?.textContent).toContain(
-    "Captain Awesome",
-  );
+  expect(chat.textContent).not.toContain("Captain Awesome");
   expect(chat.querySelector('[role="status"]')?.textContent).toContain(
     "Thinking…",
   );
@@ -324,11 +318,11 @@ it("keeps a posted report actionable while the conversation is still running", a
   expect(onSaveNote).toHaveBeenCalledWith(report.text);
 });
 
-it("renders the identity and actions for older standalone reports missing their habit tag", () => {
+it("renders actions without an identity badge for older standalone reports missing their habit tag", () => {
   const { monoHabit: _habit, ...legacy } = report;
   render([legacy]);
-  expect(container.querySelector(".pixel-mascot")).not.toBeNull();
-  expect(container.textContent).toContain("Captain Awesome");
+  expect(container.querySelector(".pixel-mascot")).toBeNull();
+  expect(container.textContent).not.toContain("Captain Awesome");
   expect(
     container.querySelector('[aria-label="Copy response"]'),
   ).not.toBeNull();

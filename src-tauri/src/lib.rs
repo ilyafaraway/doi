@@ -75,6 +75,7 @@ mod window;
 mod window_transfer;
 #[cfg(windows)]
 mod windows;
+pub mod yab_mcp; // doi fork: Yab browser locked to one space
 mod worktree_lifecycle;
 mod worktrees;
 
@@ -539,6 +540,7 @@ pub fn run() {
             harness::claude_mcp_list,
             mcp::mcp_discover,
             mcp_access::mcp_vault_list,
+            yab_mcp::yab_space_names, // doi fork
             mcp_access::mcp_vault_add,
             mcp_access::mcp_vault_set_profile,
             mcp_access::mcp_vault_remove,
