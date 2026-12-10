@@ -367,6 +367,7 @@ pub fn run() {
             telegram::telegram_remove,
             telegram::telegram_reset,
             telegram::telegram_send,
+            telegram::telegram_send_file,
             remote::remote_machines,
             remote::remote_connect,
             remote::remote_disconnect,

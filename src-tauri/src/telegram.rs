@@ -253,13 +253,32 @@ fn call_at(
     body: &Value,
     timeout: Duration,
 ) -> Result<Value, CallError> {
-    let url = format!("{base}/bot{token}/{method}");
     let payload =
         serde_json::to_string(body).map_err(|error| CallError::Rejected(error.to_string()))?;
+    call_raw(
+        base,
+        token,
+        method,
+        "application/json",
+        payload.as_bytes(),
+        timeout,
+    )
+}
+
+/// One request with a ready body: JSON, or a multipart upload.
+fn call_raw(
+    base: &str,
+    token: &str,
+    method: &str,
+    content_type: &str,
+    body: &[u8],
+    timeout: Duration,
+) -> Result<Value, CallError> {
+    let url = format!("{base}/bot{token}/{method}");
     let response = agent(timeout)
         .post(&url)
-        .set("Content-Type", "application/json")
-        .send_string(&payload);
+        .set("Content-Type", content_type)
+        .send_bytes(body);
     let response = match response {
         Ok(response) => response,
         Err(ureq::Error::Status(code, response)) => {
@@ -927,6 +946,208 @@ pub async fn telegram_send(
     mono_id: String,
     parts: Vec<OutgoingPart>,
 ) -> Result<SendOutcome, String> {
+    let (token, chat_id) = match paired_bot(&bridge, &mono_id, parts.len()) {
+        Ok(bot) => bot,
+        Err(outcome) => return Ok(outcome),
+    };
+    // Off the UI thread, and one reply at a time so two never interleave.
+    tauri::async_runtime::spawn_blocking(move || {
+        let _turn = SEND_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        send_parts(API, &token, chat_id, &parts)
+    })
+    .await
+    .map_err(|_| "Telegram: отправка прервалась".to_string())
+}
+
+/// doi fork: a Mono hands the user a local file in its paired Telegram chat.
+/// Telegram lets a bot upload up to 50 MB, a photo up to 10 MB.
+const MAX_UPLOAD_BYTES: u64 = 50_000_000;
+const MAX_PHOTO_UPLOAD_BYTES: u64 = 10_000_000;
+/// A caption is capped at 1024 UTF-16 code units.
+const MAX_CAPTION_UNITS: usize = 1024;
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// Places that hold sign-ins and keys, relative to the home folder. A Mono
+/// never sends a file from there, even if asked to.
+const PRIVATE_PLACES: [&str; 9] = [
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".netrc",
+    ".config/gh",
+    ".docker/config.json",
+    "Library/Keychains",
+    "Library/Cookies",
+    "Library/Application Support/com.doi.desktop/provider-accounts",
+];
+
+/// A file ready to upload: where it is, what Telegram calls it, and whether
+/// it goes out as a photo.
+#[derive(Debug)]
+struct OutgoingFile {
+    path: PathBuf,
+    name: String,
+    mime: &'static str,
+    photo: bool,
+}
+
+/// Checks the caller's path before a byte is read: absolute, an existing
+/// regular file once links are followed, outside the private places, and
+/// small enough for Telegram.
+fn outgoing_file(raw: &str, home: Option<&Path>) -> Result<OutgoingFile, String> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.contains('\0') {
+        return Err("path is empty".into());
+    }
+    let given = Path::new(raw);
+    if !given.is_absolute() {
+        return Err("path must be absolute".into());
+    }
+    let path = given
+        .canonicalize()
+        .map_err(|_| "no such file, or it cannot be read".to_string())?;
+    let meta = std::fs::metadata(&path).map_err(|_| "the file cannot be read".to_string())?;
+    if !meta.is_file() {
+        return Err("only a regular file can be sent, not a folder or device".into());
+    }
+    if let Some(home) = home.and_then(|home| home.canonicalize().ok()) {
+        if PRIVATE_PLACES
+            .iter()
+            .any(|place| path.starts_with(home.join(place)))
+        {
+            return Err("files from this folder hold sign-ins or keys and are never sent".into());
+        }
+    }
+    if meta.len() == 0 {
+        return Err("the file is empty".into());
+    }
+    if meta.len() > MAX_UPLOAD_BYTES {
+        return Err("the file is over Telegram's 50 MB limit for bots".into());
+    }
+    let leaf = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let (name, extension) = document_name(&leaf).unwrap_or_else(|| {
+        let stem: String = leaf
+            .chars()
+            .filter(|ch| !ch.is_control())
+            .take(60)
+            .collect();
+        let stem = stem.trim_start_matches(['.', ' ']).to_string();
+        (if stem.is_empty() { "file".into() } else { stem }, String::new())
+    });
+    // The name goes into a header: no quotes or backslashes.
+    let name = name.replace(['"', '\\'], "_");
+    let image = matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp");
+    let mime = document_type(&extension)
+        .map(|(mime, _)| mime)
+        .unwrap_or("application/octet-stream");
+    Ok(OutgoingFile {
+        path,
+        name,
+        mime,
+        photo: image && meta.len() <= MAX_PHOTO_UPLOAD_BYTES,
+    })
+}
+
+fn caption_of(caption: Option<String>) -> Result<String, String> {
+    let caption: String = caption
+        .unwrap_or_default()
+        .chars()
+        .map(|ch| if ch.is_control() && ch != '\n' { ' ' } else { ch })
+        .collect();
+    let caption = caption.trim().to_string();
+    if utf16_len(&caption) > MAX_CAPTION_UNITS {
+        return Err(format!(
+            "caption is too long for Telegram (at most {MAX_CAPTION_UNITS} characters)"
+        ));
+    }
+    Ok(caption)
+}
+
+fn multipart(
+    boundary: &str,
+    chat_id: i64,
+    caption: &str,
+    field: &str,
+    file: &OutgoingFile,
+    bytes: &[u8],
+) -> Vec<u8> {
+    let mut body = Vec::with_capacity(bytes.len() + 512);
+    let text = |body: &mut Vec<u8>, name: &str, value: &str| {
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+            .as_bytes(),
+        );
+    };
+    text(&mut body, "chat_id", &chat_id.to_string());
+    if !caption.is_empty() {
+        text(&mut body, "caption", caption);
+    }
+    body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
+            file.name, file.mime
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    body
+}
+
+/// Uploads the file once. A photo Telegram refuses (odd dimensions, say) is
+/// sent again as a document: a refusal means nothing arrived. An unknown
+/// outcome is never retried.
+fn upload_file(
+    base: &str,
+    token: &str,
+    chat_id: i64,
+    file: &OutgoingFile,
+    caption: &str,
+) -> SendOutcome {
+    let handle = match std::fs::File::open(&file.path) {
+        Ok(handle) => handle,
+        Err(_) => return SendOutcome::new("rejected", 0, 1, "the file cannot be read".into()),
+    };
+    // The size is checked again while reading, in case the file grew.
+    let bytes = match read_limited(handle, MAX_UPLOAD_BYTES) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return SendOutcome::new(
+                "rejected",
+                0,
+                1,
+                "the file could not be read whole, or is over 50 MB".into(),
+            )
+        }
+    };
+    let boundary = format!("doi-{}", uuid::Uuid::new_v4().simple());
+    let content_type = format!("multipart/form-data; boundary={boundary}");
+    let send = |method: &str, field: &str| {
+        let body = multipart(&boundary, chat_id, caption, field, file, &bytes);
+        call_raw(base, token, method, &content_type, &body, UPLOAD_TIMEOUT)
+    };
+    let mut result = if file.photo && bytes.len() as u64 <= MAX_PHOTO_UPLOAD_BYTES {
+        send("sendPhoto", "photo")
+    } else {
+        send("sendDocument", "document")
+    };
+    if file.photo && matches!(result, Err(CallError::Rejected(_))) {
+        result = send("sendDocument", "document");
+    }
+    match result {
+        Ok(_) => SendOutcome::new("sent", 1, 1, String::new()),
+        Err(CallError::Rejected(reason)) => SendOutcome::new("rejected", 0, 1, reason),
+        Err(CallError::Unknown(reason)) => SendOutcome::new("unknown", 0, 1, reason),
+    }
+}
+
+/// The paired bot of this Mono and its token, or the outcome to report.
+fn paired_bot(bridge: &Telegram, mono_id: &str, total: usize) -> Result<(String, i64), SendOutcome> {
     let bot = {
         let inner = lock(&bridge.inner);
         inner
@@ -935,33 +1156,52 @@ pub async fn telegram_send(
             .find(|bot| bot.mono_id == mono_id && bot.enabled)
             .and_then(|bot| Some((bot.slug.clone(), bot.chat_id?)))
     };
-    let total = parts.len();
     let Some((slug, chat_id)) = bot else {
-        return Ok(SendOutcome::new("skipped", 0, total, String::new()));
+        return Err(SendOutcome::new("skipped", 0, total, String::new()));
     };
-    let token = match token_for(&slug) {
-        Ok(Some(token)) => token,
-        Ok(None) => {
-            return Ok(SendOutcome::new(
-                "rejected",
-                0,
-                total,
-                format!("в Keychain нет токена для «{slug}»"),
-            ))
-        }
-        Err(error) => {
-            return Ok(SendOutcome::new(
-                "rejected",
-                0,
-                total,
-                format!("Keychain: {}", clean_reason(&error, "")),
-            ))
-        }
+    match token_for(&slug) {
+        Ok(Some(token)) => Ok((token, chat_id)),
+        Ok(None) => Err(SendOutcome::new(
+            "rejected",
+            0,
+            total,
+            format!("в Keychain нет токена для «{slug}»"),
+        )),
+        Err(error) => Err(SendOutcome::new(
+            "rejected",
+            0,
+            total,
+            format!("Keychain: {}", clean_reason(&error, "")),
+        )),
+    }
+}
+
+/// Sends one local file to the Mono's paired private chat. The recipient is
+/// never the caller's to choose. Bad paths are refused before anything is
+/// read; `skipped` means this Mono has no paired bot.
+#[tauri::command]
+pub async fn telegram_send_file(
+    bridge: State<'_, Telegram>,
+    mono_id: String,
+    path: String,
+    caption: Option<String>,
+) -> Result<SendOutcome, String> {
+    let caption = match caption_of(caption) {
+        Ok(caption) => caption,
+        Err(reason) => return Ok(SendOutcome::new("rejected", 0, 1, reason)),
     };
-    // Off the UI thread, and one reply at a time so two never interleave.
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let file = match outgoing_file(&path, home.as_deref()) {
+        Ok(file) => file,
+        Err(reason) => return Ok(SendOutcome::new("rejected", 0, 1, reason)),
+    };
+    let (token, chat_id) = match paired_bot(&bridge, &mono_id, 1) {
+        Ok(bot) => bot,
+        Err(outcome) => return Ok(outcome),
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let _turn = SEND_LOCK.lock().unwrap_or_else(|error| error.into_inner());
-        send_parts(API, &token, chat_id, &parts)
+        upload_file(API, &token, chat_id, &file, &caption)
     })
     .await
     .map_err(|_| "Telegram: отправка прервалась".to_string())
@@ -1384,5 +1624,121 @@ mod tests {
         let outcome = send_parts("http://127.0.0.1:9", "T", 7, &[part(&text, json!([]))]);
         assert_eq!(outcome.status, "rejected");
         assert_eq!(outcome.sent, 0);
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("doi-tg-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(name)
+    }
+
+    #[test]
+    fn an_outgoing_file_is_checked_before_reading() {
+        let report = scratch("Отчёт \"Q4\".pdf");
+        std::fs::write(&report, b"%PDF-1.7 hello").unwrap();
+        let file = outgoing_file(report.to_str().unwrap(), None).unwrap();
+        assert_eq!(file.name, "Отчёт _Q4_.pdf");
+        assert_eq!(file.mime, "application/pdf");
+        assert!(!file.photo);
+
+        let photo = scratch("shot.PNG");
+        std::fs::write(&photo, b"\x89PNG\r\n\x1a\nxx").unwrap();
+        assert!(outgoing_file(photo.to_str().unwrap(), None).unwrap().photo);
+
+        let folder = report.parent().unwrap();
+        let empty = scratch("empty.txt");
+        std::fs::write(&empty, b"").unwrap();
+        for (path, why) in [
+            ("", "empty"),
+            ("relative/file.pdf", "absolute"),
+            ("/no/such/file.pdf", "no such file"),
+            (folder.to_str().unwrap(), "regular file"),
+            (empty.to_str().unwrap(), "empty"),
+        ] {
+            let error = outgoing_file(path, None).unwrap_err();
+            assert!(error.contains(why), "{path}: {error}");
+        }
+
+        // A link into a private place is followed and refused.
+        let home = folder.join("home");
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::write(home.join(".ssh/id_ed25519"), b"KEY").unwrap();
+        let link = folder.join("innocent.txt");
+        std::os::unix::fs::symlink(home.join(".ssh/id_ed25519"), &link).unwrap();
+        for path in [home.join(".ssh/id_ed25519"), link] {
+            let error = outgoing_file(path.to_str().unwrap(), Some(&home)).unwrap_err();
+            assert!(error.contains("never sent"), "{error}");
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn captions_are_plain_and_limited() {
+        assert_eq!(caption_of(None).unwrap(), "");
+        assert_eq!(caption_of(Some(" лови\u{7}\nвот ".into())).unwrap(), "лови \nвот");
+        assert!(caption_of(Some("я".repeat(1024))).is_ok());
+        assert!(caption_of(Some("😀".repeat(513))).is_err());
+    }
+
+    #[test]
+    fn a_file_is_uploaded_once_to_the_paired_chat_as_multipart() {
+        let path = scratch("notes.txt");
+        std::fs::write(&path, b"hello from the mono").unwrap();
+        let file = outgoing_file(path.to_str().unwrap(), None).unwrap();
+        let (base, server) = fake_telegram(vec![Some(r#"{"ok":true,"result":{}}"#)]);
+        let outcome = upload_file(&base, "SECRET", 42, &file, "лови");
+        assert_eq!(outcome, SendOutcome::new("sent", 1, 1, String::new()));
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert!(request.starts_with("POST /botSECRET/sendDocument "));
+        assert!(request.contains("multipart/form-data; boundary=doi-"));
+        assert!(request.contains("name=\"chat_id\"\r\n\r\n42\r\n"));
+        assert!(request.contains("name=\"caption\"\r\n\r\nлови\r\n"));
+        assert!(request.contains("name=\"document\"; filename=\"notes.txt\""));
+        assert!(request.contains("hello from the mono"));
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_refused_photo_goes_again_as_a_document_but_an_unknown_one_never() {
+        let path = scratch("wide.jpg");
+        std::fs::write(&path, b"\xff\xd8\xffjpeg").unwrap();
+        let file = outgoing_file(path.to_str().unwrap(), None).unwrap();
+        assert!(file.photo);
+
+        let (base, server) = fake_telegram(vec![
+            Some(r#"{"ok":false,"description":"Bad Request: PHOTO_INVALID_DIMENSIONS"}"#),
+            Some(r#"{"ok":true,"result":{}}"#),
+        ]);
+        assert_eq!(upload_file(&base, "SECRET", 1, &file, "").status, "sent");
+        let requests = server.join().unwrap();
+        assert!(requests[0].starts_with("POST /botSECRET/sendPhoto "));
+        assert!(requests[1].starts_with("POST /botSECRET/sendDocument "));
+        assert!(!requests[0].contains("name=\"caption\""));
+
+        // Hung up without an answer: maybe sent, so not repeated.
+        let (base, server) = fake_telegram(vec![None]);
+        let outcome = upload_file(&base, "SECRET", 1, &file, "");
+        assert_eq!(outcome.status, "unknown");
+        assert!(!outcome.reason.contains("SECRET"));
+        assert_eq!(server.join().unwrap().len(), 1);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn telegrams_refusal_reaches_the_caller_without_the_token() {
+        let path = scratch("a.txt");
+        std::fs::write(&path, b"x").unwrap();
+        let file = outgoing_file(path.to_str().unwrap(), None).unwrap();
+        let (base, server) = fake_telegram(vec![Some(
+            r#"{"ok":false,"description":"Forbidden: bot was blocked by the user SECRET"}"#,
+        )]);
+        let outcome = upload_file(&base, "SECRET", 1, &file, "");
+        assert_eq!(outcome.status, "rejected");
+        assert!(outcome.reason.contains("bot was blocked by the user"), "{}", outcome.reason);
+        assert!(!outcome.reason.contains("SECRET"));
+        server.join().unwrap();
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }

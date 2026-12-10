@@ -82,7 +82,7 @@ const ACTIONS: [&str; 12] = [
     "list", "delegate", "get", "steer", "message", "retry", "cancel", "wait", "review", "finish",
     "respond", "answer",
 ];
-const APP_ACTIONS: [&str; 32] = [
+const APP_ACTIONS: [&str; 33] = [
     "models.list",
     "sessions.list",
     "sessions.read",
@@ -115,6 +115,7 @@ const APP_ACTIONS: [&str; 32] = [
     "habits.run",
     "habits.remove",
     "chat.card",
+    "telegram.sendFile",
 ];
 const APP_USAGE: &str = r#"doi app access — use in a thread enabled by /operator.
 
@@ -262,6 +263,17 @@ Actions:
                    "schedule":{"kind":"daily","time":"09:00"}}
                   choices accepts 1–4 options. A habit card is a suggestion;
                   the user must start it before it is scheduled.
+  telegram.sendFile {"path":"/absolute/path/report.pdf","caption":"..."}
+                  Mono or habit only. Send one local file to the user in
+                  this Mono's paired private Telegram chat; the recipient is
+                  always that chat. caption is optional plain text (up to
+                  1024 characters). Up to 50 MB; JPEG, PNG and WebP up to
+                  10 MB go as a photo, anything else as a file. Folders,
+                  empty files and sign-in folders (~/.ssh and the like) are
+                  refused. Send only what the user asked for or clearly
+                  wants. An error means it was not sent; an "outcome unknown"
+                  error means it may have arrived, so do not resend it.
+                  Reuse --request-id on retries.
 
 The output is one JSON line: {"ok":true,"result":...} or {"ok":false,"error":"..."}.
 Use --input - to pass JSON on stdin. Never print doi credentials.
@@ -720,6 +732,13 @@ mod tests {
         assert!(parse_args_for(&args(&["chat.card"]), false).is_err());
         let help = app_help();
         assert!(help.contains("chat.card"));
+        assert!(help.contains("telegram.sendFile"));
+        assert!(parse_args_for(
+            &args(&["telegram.sendFile", "--json", r#"{"path":"/tmp/a.pdf","caption":"x"}"#]),
+            true
+        )
+        .is_ok());
+        assert!(parse_args_for(&args(&["telegram.sendFile"]), false).is_err());
         for kind in ["pr", "session", "choices", "habit"] {
             assert!(help.contains(&format!(r#""type":"{kind}""#)));
         }

@@ -97,6 +97,7 @@ import {
   canAccessAgentAppProject,
   type AppSessionListing,
   type AppSessionPlacement,
+  type TelegramFileOutcome,
 } from "../features/agent-app/model/agentApp";
 import { submitWithSettlement } from "./model/managedSubmission";
 import {
@@ -12564,6 +12565,13 @@ function Workspace({
               setSessions(sessionsRef.current);
               if (!isHabitRun(sessionId)) await upsertSession(updated);
             },
+            // doi fork: the Rust side picks the paired chat itself.
+            sendTelegramFile: (monoId, path, caption) =>
+              invoke<TelegramFileOutcome>("telegram_send_file", {
+                monoId,
+                path,
+                caption: caption ?? null,
+              }),
             isMono: (id) => isMonoSession(id),
             isHabitRun: (id) => isHabitRun(id),
             monoOf: (id) => {

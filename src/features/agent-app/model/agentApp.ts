@@ -155,6 +155,15 @@ export type AgentAppHost = {
   } | undefined;
   /** A hidden run of one of a Mono's habits: it may remember, not schedule. */
   isHabitRun?(sessionId: string): boolean;
+  /**
+   * doi fork: uploads a local file to the Mono's paired private Telegram
+   * chat. The recipient is never the caller's to choose.
+   */
+  sendTelegramFile?(
+    monoId: string,
+    path: string,
+    caption?: string,
+  ): Promise<TelegramFileOutcome>;
   /** Puts a card in the Mono's chat, or holds it for a habit run's report. */
   postCard?(sourceSessionId: string, card: MonoCard): void;
   habits?: {
@@ -178,6 +187,12 @@ export type AgentAppHost = {
   ): Promise<string>;
   /** The clock entries are dated by; tests pin it. */
   now?(): Date;
+};
+
+/** What `telegram_send_file` reports. */
+export type TelegramFileOutcome = {
+  status: "sent" | "skipped" | "rejected" | "unknown";
+  reason: string;
 };
 
 const FIELDS = new Map<string, readonly string[]>([
@@ -234,6 +249,7 @@ const FIELDS = new Map<string, readonly string[]>([
   ["habits.run", ["id"]],
   ["habits.remove", ["id"]],
   ["chat.card", [...CARD_FIELDS]],
+  ["telegram.sendFile", ["path", "caption"]],
 ]);
 
 function fields(action: string, input: Record<string, unknown>) {
@@ -983,6 +999,63 @@ async function handleArtifacts(
   return { ...card, saved: true, attached: true };
 }
 
+/**
+ * Requests whose upload may or may not have reached Telegram. A retry under
+ * the same request ID gets the same answer instead of a second upload.
+ */
+const uncertainTelegramFiles = new Map<string, string>();
+
+async function handleTelegramFile(
+  source: Session,
+  requestId: string,
+  input: Record<string, unknown>,
+  host: AgentAppHost,
+): Promise<unknown> {
+  const monoId =
+    host.isMono(source.id) || host.isHabitRun?.(source.id)
+      ? host.monoOf?.(source.id)?.id
+      : undefined;
+  if (!monoId || !host.sendTelegramFile)
+    throw new Error("Only a Mono can send files to its Telegram chat");
+  const path = requiredString(input.path, "path", 4096);
+  if (input.caption !== undefined && typeof input.caption !== "string")
+    throw new Error("caption must be a string");
+  const caption = input.caption?.trim() || undefined;
+  const key = `${source.id}:${requestId}`;
+  const earlier = uncertainTelegramFiles.get(key);
+  if (earlier) throw new Error(earlier);
+  let outcome: TelegramFileOutcome;
+  try {
+    outcome = await host.sendTelegramFile(monoId, path, caption);
+  } catch (error) {
+    // The app call itself broke off: the upload may have started.
+    outcome = {
+      status: "unknown",
+      reason: error instanceof Error ? error.message : String(error),
+    };
+  }
+  const reason = outcome.reason.trim() || "no details";
+  switch (outcome.status) {
+    case "sent":
+      return { sent: true, to: "the user's paired Telegram chat" };
+    case "skipped":
+      throw new Error(
+        "Not sent: this Mono has no Telegram bot paired with the user's chat. The user connects one in the Mono's settings.",
+      );
+    case "rejected":
+      throw new Error(`Not sent to Telegram: ${reason}`);
+    default: {
+      const message = `Telegram outcome unknown (${reason}): the file may have arrived. Do not resend it; ask the user whether it came through.`;
+      uncertainTelegramFiles.set(key, message);
+      if (uncertainTelegramFiles.size > 256) {
+        const first = uncertainTelegramFiles.keys().next().value;
+        if (first) uncertainTelegramFiles.delete(first);
+      }
+      throw new Error(message);
+    }
+  }
+}
+
 export async function handleAgentApp(
   source: Session,
   requestId: string,
@@ -999,6 +1072,8 @@ export async function handleAgentApp(
     return handleMemory(source, action, input, host);
   if (action.startsWith("habits."))
     return handleHabits(source, action, input, host);
+  if (action === "telegram.sendFile")
+    return handleTelegramFile(source, requestId, input, host);
   if (action === "chat.card") {
     if (
       !host.postCard ||
