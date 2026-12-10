@@ -158,7 +158,7 @@ import {
 import { useStableValue } from "../shared/hooks/useStableValue";
 import { useDragResize } from "../shared/hooks/useDragResize";
 import { beginLayoutTransition } from "../shared/lib/layoutTransition";
-import { noteProjectStep, Sidebar } from "./shell/Sidebar";
+import { MonoSpacesBar, noteProjectStep, Sidebar } from "./shell/Sidebar";
 import { ApprovalToasts } from "../features/sessions/ui/ApprovalToasts";
 import { ResourcePressureNotice } from "../features/notifications/ui/ResourcePressureNotice";
 import { HarnessUpdateNotice } from "../features/providers/ui/HarnessUpdateNotice";
@@ -234,6 +234,7 @@ import {
 } from "../features/source-control/model/worktrees";
 import { codexAccountCatalog } from "../integrations/harness/providers/codex/codexCatalog";
 import { UsageFooter } from "./shell/UsageFooter";
+import { MonoWorkBadges } from "../features/spaces/ui/MonoWorkBadges";
 import { useProjectBranches } from "../features/source-control/hooks/useProjectBranches";
 import { useInboxActivity } from "../features/inbox/hooks/useInboxUnseen";
 import {
@@ -15109,6 +15110,16 @@ function Workspace({
                                             : "hidden"
                                         }
                                       >
+                                        {/* doi fork: Mono layout — the sidebar's counts while it is closed. */}
+                                        {insetLayout &&
+                                        visible &&
+                                        monoLayoutActive &&
+                                        !sessionSidebarOpen ? (
+                                          <MonoWorkBadges
+                                            onClick={onToggleSidebar}
+                                            className="absolute left-2.5 top-0 z-10 h-10"
+                                          />
+                                        ) : null}
                                         {insetLayout &&
                                         visible &&
                                         monoViewMono ? (
@@ -15408,12 +15419,31 @@ function Workspace({
                 ) : null}
               </div>
               {insetLayout
-                ? (usageFooter ??
-                  // Settings has no footer, so the card runs down to the same
-                  // gutter as its right edge.
-                  <div
-                    className={`${settingsOpen ? "h-1.5" : "h-[30px]"} shrink-0`}
-                  />)
+                ? (() => {
+                    const footer = usageFooter ?? (
+                      // Settings has no footer, so the card runs down to the
+                      // same gutter as its right edge.
+                      <div
+                        className={`${settingsOpen ? "h-1.5" : "h-[30px]"} shrink-0`}
+                      />
+                    );
+                    // doi fork: Mono layout — the space switcher stays at the
+                    // bottom left when the sidebar (its usual home) is closed.
+                    return monoLayoutActive &&
+                      !sessionSidebarOpen &&
+                      !settingsOpen ? (
+                      <div className="flex shrink-0 items-center">
+                        <div className="w-[200px] shrink-0">
+                          <MonoSpacesBar />
+                        </div>
+                        <div className="flex min-w-0 flex-1 flex-col">
+                          {footer}
+                        </div>
+                      </div>
+                    ) : (
+                      footer
+                    );
+                  })()
                 : null}
             </div>
           </div>
