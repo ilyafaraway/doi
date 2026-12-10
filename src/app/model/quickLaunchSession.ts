@@ -12,6 +12,7 @@ import {
 } from "../../features/sessions/model/models";
 import {
   newSession,
+  type AccountRoute,
   type Block,
   type Session,
   type Attachment,
@@ -23,8 +24,14 @@ import {
 } from "../../features/workspace/model/layout";
 import type { SubmissionAcceptance } from "./submissionAcceptance";
 
-export function accountNoteBlock(text: string): Block {
-  return { id: crypto.randomUUID(), role: "system", text, notice: "account" };
+export function accountNoteBlock(text: string, route?: AccountRoute): Block {
+  return {
+    id: crypto.randomUUID(),
+    role: "system",
+    text,
+    notice: "account",
+    ...(route ? { accountRoute: route } : {}),
+  };
 }
 
 /** Complete the workspace handoff before the receiver acknowledges the launch. */
@@ -139,7 +146,7 @@ export async function acceptQuickLaunch(
   }
   // doi fork: say on the thread which subscription it took.
   const note = launch.accountNote
-    ? accountNoteBlock(launch.accountNote)
+    ? accountNoteBlock(launch.accountNote, launch.accountRoute)
     : undefined;
   workspace.updateSessions((sessions) =>
     sessions.map((item) =>

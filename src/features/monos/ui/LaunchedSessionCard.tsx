@@ -119,10 +119,19 @@ export function LaunchedSessionCard({
       {/* Squeezed, the title gives way first and the project after it. */}
       <span
         className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1 rounded-full border border-content/10 bg-content/5 px-2 py-0.5 text-[12px] text-content/65"
-        title={launch.cwd}
+        title={launch.account ? `${launch.cwd}\n${launch.account}` : launch.cwd}
       >
         <HarnessIcon harness={launch.harness} className="size-3.5 shrink-0" />
         <span className="min-w-0 truncate">{projectName(launch.cwd)}</span>
+        {/* doi fork: the account it actually runs on. */}
+        {launch.account ? (
+          <span
+            data-launched-account
+            className="shrink-0 text-content/45"
+          >
+            · {launch.account.split(" · ").slice(1).join(" · ") || launch.account}
+          </span>
+        ) : null}
       </span>
     </button>
   );

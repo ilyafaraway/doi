@@ -44,6 +44,11 @@ export function markSpent(
   );
 }
 
+/** Until when a subscription counts as empty; 0 when it does not. */
+export function spentUntil(subscription: Subscription): number {
+  return spent.get(keyOf(subscription)) ?? 0;
+}
+
 export function isSpent(
   subscription: Subscription,
   now = Date.now(),

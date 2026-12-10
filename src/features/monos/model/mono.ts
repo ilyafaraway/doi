@@ -21,10 +21,6 @@ import {
   projectMascot,
 } from "../../projects/model/projectMascots";
 import { removeMonoBackground } from "./monoBackground";
-import {
-  parseAccountPriority,
-  type PriorityEntry,
-} from "../../providers/model/accountPriority";
 
 /** The project palette's colors, plus indigo for a Mono's ninth preset. */
 export const MONO_COLORS = [
@@ -51,11 +47,6 @@ export type Mono = {
   showStartedSessionsInSidebar?: boolean;
   /** Files the sessions it starts into a sidebar folder named after it. */
   useSidebarFolders?: boolean;
-  /**
-   * doi fork: subscriptions its new threads try in order, ahead of the
-   * project's account. Absent leaves that choice to the project.
-   */
-  accountPriority?: PriorityEntry[];
   /** Superseded by SOUL.md; only read once, to seed it. */
   instructions?: string;
   /**
@@ -187,9 +178,6 @@ function parseMono(value: unknown): Mono | undefined {
       ? { showStartedSessionsInSidebar: entry.showStartedSessionsInSidebar }
       : {}),
     ...(entry.useSidebarFolders === true ? { useSidebarFolders: true } : {}),
-    ...(parseAccountPriority(entry.accountPriority).length
-      ? { accountPriority: parseAccountPriority(entry.accountPriority) }
-      : {}),
     ...(instructions ? { instructions } : {}),
     ...(legacyProject ? { legacyProject } : {}),
     ...(HARNESSES.includes(entry.harness as HarnessId)

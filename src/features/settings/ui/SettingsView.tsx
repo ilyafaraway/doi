@@ -4609,19 +4609,17 @@ function MonosPage() {
         </Row>
         {/* doi fork: Mono menu bar icon removed, so no toggle for it. */}
       </Group>
+      {/* doi fork: one subscription order for every Mono's threads. */}
+      <Group id="mono-subscriptions" title="Subscriptions for Mono threads">
+        <MonoAccountPriority />
+      </Group>
       <Group
         id="mono-list"
         title="Your monos"
         description="Choose whether new sessions started by each Mono appear in the sidebar. Hidden sessions remain saved and can be opened from the Mono's chat. Add a Mono with the plus on the rail and choose its projects from its details."
       >
         {monos.length ? (
-          monos.map((mono) => (
-            // doi fork: each Mono's subscription priority under its row.
-            <div key={mono.id} className="border-b border-content/5 last:border-b-0">
-              <MonoRow mono={mono} />
-              <MonoAccountPriority mono={mono} />
-            </div>
-          ))
+          monos.map((mono) => <MonoRow key={mono.id} mono={mono} />)
         ) : (
           <p className="px-4 py-3.5 text-[12px] text-content/45">
             No monos yet.

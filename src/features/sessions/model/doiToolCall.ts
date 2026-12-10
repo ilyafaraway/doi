@@ -8,6 +8,7 @@ export type DoiToolCall = {
 
 const ACTION_LABELS: Record<string, string> = {
   "models.list": "List models",
+  "accounts.list": "List accounts",
   "sessions.list": "List sessions",
   "sessions.read": "Read a session",
   "sessions.send": "Continue a session",

@@ -27,6 +27,7 @@ import {
   type RuntimeMode,
   type WorkspaceMode,
   type Attachment,
+  type AccountRoute,
   harnessSupportsAttachments,
   type HarnessId,
 } from "../../sessions/model/session";
@@ -78,6 +79,8 @@ export type QuickLaunch = {
   providerAccountId?: string;
   /** doi fork: which subscription was picked and why others were skipped. */
   accountNote?: string;
+  /** doi fork: the same, for doi to read back; pinned when named. */
+  accountRoute?: AccountRoute;
 };
 
 /** The panel exists on macOS only; elsewhere the shortcut is never claimed. */

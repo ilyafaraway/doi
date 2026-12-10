@@ -1643,3 +1643,136 @@ describe("sessions.start with a subscription priority", () => {
     ).toMatchObject({ accountNote: "Account: Codex · c." });
   });
 });
+
+// doi fork: a Mono names the account; doi uses it or refuses.
+describe("a named account", () => {
+  const im = { provider: "codex" as const, accountId: "account-im" };
+  function mono() {
+    const { source, host } = fixture();
+    source.harness = "codex";
+    host.isMono = () => true;
+    host.monoOf = () => ({ id: "mono", projects: [source.cwd] });
+    host.accountPriority = () => [
+      { provider: "codex" as const, accountId: "default" },
+      im,
+    ];
+    host.resolveAccount = vi.fn((name: string) => {
+      if (name !== "im" && name !== "account-im")
+        throw new Error(`No account “${name}”`);
+      return { ...im, label: "im" };
+    });
+    host.pickAccount = vi.fn(async () => ({
+      chosen: { entry: im, name: "Codex · im", usageKnown: true },
+      skipped: [],
+    }));
+    host.accountOf = () => "Codex · im";
+    return { source, host };
+  }
+  const started = (host: AgentAppHost) =>
+    vi.mocked(host.start).mock.calls[0][0];
+
+  it("starts on exactly that account, pinned, ahead of the order", async () => {
+    const { source, host } = mono();
+    const result = await handleAgentApp(source, "r1", "sessions.start", {
+      prompt: "Do it",
+      accountId: "im",
+    }, host);
+    expect(host.pickAccount).toHaveBeenCalledWith([im], source.cwd);
+    expect(started(host)).toMatchObject({
+      harness: "codex",
+      providerAccountId: "account-im",
+      accountRoute: { ...im, pinned: true },
+    });
+    expect(result).toMatchObject({ account: "Codex · im" });
+  });
+
+  it("refuses, starting nothing, when the Space or the limit says no", async () => {
+    const { source, host } = mono();
+    host.pickAccount = vi.fn(async () => ({
+      skipped: [
+        { name: "Codex · im", reason: "not allowed in this project's Space" },
+      ],
+    }));
+    await expect(
+      handleAgentApp(source, "r1", "sessions.start", {
+        prompt: "Do it",
+        accountId: "im",
+      }, host),
+    ).rejects.toThrow(
+      /Not started on the named account \(Codex · im: not allowed in this project's Space\)/,
+    );
+    expect(host.start).not.toHaveBeenCalled();
+    // Never another account from the order instead.
+    expect(host.pickAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an unknown account, a draft and another agent's harness", async () => {
+    const unknown = mono();
+    await expect(
+      handleAgentApp(unknown.source, "r1", "sessions.start", {
+        prompt: "Do it",
+        accountId: "zz",
+      }, unknown.host),
+    ).rejects.toThrow("No account “zz”");
+    const draft = mono();
+    await expect(
+      handleAgentApp(draft.source, "r1", "sessions.start", {
+        prompt: "Do it",
+        accountId: "im",
+        draft: true,
+      }, draft.host),
+    ).rejects.toThrow("accountId needs a submitted prompt");
+    const cursor = mono();
+    await expect(
+      handleAgentApp(cursor.source, "r1", "sessions.start", {
+        prompt: "Do it",
+        accountId: "im",
+        harness: "cursor",
+      }, cursor.host),
+    ).rejects.toThrow("accountId works with Claude Code and Codex");
+    for (const { host } of [unknown, draft, cursor])
+      expect(host.start).not.toHaveBeenCalled();
+  });
+
+  it("checks the account before sending a follow-up, and passes it on", async () => {
+    const { source, host } = mono();
+    host.session = vi.fn(async (id) => ({
+      ...newSession("codex", source.cwd),
+      id,
+    }));
+    const result = await handleAgentApp(source, "r2", "sessions.send", {
+      sessionId: "other",
+      prompt: "More",
+      accountId: "im",
+    }, host);
+    expect(vi.mocked(host.send).mock.calls[0][4]).toMatchObject({
+      ...im,
+      name: "Codex · im",
+    });
+    expect(result).toMatchObject({ account: "Codex · im" });
+
+    const refused = mono();
+    refused.host.session = host.session;
+    refused.host.pickAccount = vi.fn(async () => ({
+      skipped: [],
+      stoppedAt: "Codex · im",
+    }));
+    await expect(
+      handleAgentApp(refused.source, "r2", "sessions.send", {
+        sessionId: "other",
+        prompt: "More",
+        accountId: "im",
+      }, refused.host),
+    ).rejects.toThrow(/not signed in.*keeps the session's agent/);
+    expect(refused.host.send).not.toHaveBeenCalled();
+  });
+
+  it("lists accounts for the project", async () => {
+    const { source, host } = mono();
+    host.accounts = vi.fn(() => ({ automatic: true, accounts: [] }));
+    expect(
+      await handleAgentApp(source, "r3", "accounts.list", {}, host),
+    ).toEqual({ cwd: source.cwd, automatic: true, accounts: [] });
+    expect(host.accounts).toHaveBeenCalledWith(source.cwd);
+  });
+});

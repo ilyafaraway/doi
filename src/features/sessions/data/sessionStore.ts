@@ -1107,6 +1107,19 @@ function sanitizeBlock(
     ) {
       next.notice = block.notice;
     }
+    // doi fork: which subscription the thread was put on, and whether pinned.
+    const route = block.accountRoute;
+    if (
+      block.notice === "account" &&
+      (route?.provider === "claude" || route?.provider === "codex") &&
+      typeof route.accountId === "string" &&
+      /^[A-Za-z0-9_-]{1,80}$/.test(route.accountId)
+    )
+      next.accountRoute = {
+        provider: route.provider,
+        accountId: route.accountId,
+        ...(route.pinned ? { pinned: true as const } : {}),
+      };
   }
   return next;
 }

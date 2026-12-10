@@ -42,6 +42,9 @@ export function sanitizeMonoSpawnedSessions(
         ...(typeof item.accountNote === "string" && item.accountNote
           ? { accountNote: item.accountNote.slice(0, 600) }
           : {}),
+        ...(typeof item.account === "string" && item.account
+          ? { account: item.account.slice(0, 120) }
+          : {}),
       });
   }
   return [...result.values()];

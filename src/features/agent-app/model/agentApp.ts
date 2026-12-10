@@ -50,6 +50,7 @@ import {
   type AccountPick,
   keptToNote,
   type PriorityEntry,
+  type PriorityProvider,
 } from "../../providers/model/accountPriority";
 import {
   providerAccountMissing,
@@ -125,6 +126,8 @@ export type AgentAppHost = {
     prompt: string,
     requestId: string,
     notifyMonoId?: string,
+    /** doi fork: move the session to this account first, or refuse. */
+    account?: NamedAccount,
   ): Promise<{ alreadySubmitted: boolean }>;
   draft(
     id: string,
@@ -160,8 +163,23 @@ export type AgentAppHost = {
     /** Files the sessions it starts into a folder named after it. */
     folder?: { name: string; color: string };
   } | undefined;
-  /** doi fork: the subscription priority for threads this session starts. */
-  accountPriority?(sourceSessionId: string): PriorityEntry[] | undefined;
+  /**
+   * doi fork: the shared subscription order for threads this session starts
+   * in `project`, limited to what its Space allows.
+   */
+  accountPriority?(
+    sourceSessionId: string,
+    project: string,
+  ): PriorityEntry[] | undefined;
+  /** doi fork: an account named by ID or label; throws when not exactly one. */
+  resolveAccount?(
+    name: string,
+    provider?: HarnessId,
+  ): { provider: PriorityProvider; accountId: string; label: string };
+  /** doi fork: accounts.list for one project. No tokens or emails. */
+  accounts?(project: string): unknown;
+  /** doi fork: the account a session actually runs on, "Claude Code · im". */
+  accountOf?(sessionId: string): string | undefined;
   pickAccount?(
     entries: PriorityEntry[],
     project: string,
@@ -214,7 +232,11 @@ const FIELDS = new Map<string, readonly string[]>([
   ["models.list", []],
   ["sessions.list", ["project"]],
   ["sessions.read", ["sessionId", "before", "limit", "maxChars", "project"]],
-  ["sessions.send", ["sessionId", "prompt", "project", "notifyOnComplete"]],
+  ["accounts.list", ["project"]],
+  [
+    "sessions.send",
+    ["sessionId", "prompt", "project", "notifyOnComplete", "accountId"],
+  ],
   ["sessions.draft", ["sessionId", "prompt", "project"]],
   ["sessions.stop", ["sessionId", "project"]],
   ["sessions.archive", ["sessionId", "project"]],
@@ -239,6 +261,8 @@ const FIELDS = new Map<string, readonly string[]>([
       "notifyOnComplete",
       // doi fork: Mono layout — a Mono's PM thread may start its own threads.
       "appAccess",
+      // doi fork: run on this account or refuse.
+      "accountId",
     ],
   ],
   ["worktrees.list", ["project"]],
@@ -444,18 +468,82 @@ function allowedForMono(source: Session, harness: HarnessId): boolean {
   return !mono || !space || spaceAllowsProvider(space, harness);
 }
 
-/** doi fork: the account and provider a new thread takes from the priority. */
+/** doi fork: the account and provider a new thread takes. */
 type AccountRoute = {
   harness: HarnessId;
   providerAccountId: string;
   note: string;
   /** The caller left the provider open, so effort may not fit the pick. */
   openProvider: boolean;
+  /** The caller named this account: the thread never moves off it. */
+  pinned?: boolean;
 };
 
+/** doi fork: the account a caller named, checked before anything starts. */
+export type NamedAccount = {
+  provider: PriorityProvider;
+  accountId: string;
+  /** "Claude Code · im". */
+  name: string;
+  note: string;
+};
+
+/** The provider a model ID or harness in the request fixes, if any. */
+function requestedProvider(
+  input: Record<string, unknown>,
+): HarnessId | undefined | null {
+  const named = optionalString(input.model, "model");
+  if (!named) return input.harness as HarnessId | undefined;
+  // null: an unknown model, which startLaunch reports.
+  return (
+    HARNESSES.find((harness) =>
+      modelsFor(harness).some((model) => model.id === named),
+    ) ?? null
+  );
+}
+
 /**
- * Resolves the priority for one launch. A model or harness the caller named
- * keeps its provider; a replayed request keeps the account it already has.
+ * The account the caller named, by ID or label. Refuses with the reason
+ * when it is unknown, not allowed in the project's Space, signed out or used
+ * up; it never picks another account instead.
+ */
+async function checkNamedAccount(
+  requested: string,
+  provider: HarnessId | undefined,
+  project: string,
+  host: AgentAppHost,
+): Promise<NamedAccount> {
+  if (!host.resolveAccount || !host.pickAccount)
+    throw new Error("Choosing an account is not available here");
+  if (provider && provider !== "claude" && provider !== "codex")
+    throw new Error(
+      `accountId works with Claude Code and Codex sessions, not ${provider}`,
+    );
+  const account = host.resolveAccount(requested, provider);
+  const entry = { provider: account.provider, accountId: account.accountId };
+  const pick = await host.pickAccount([entry], project);
+  if (!pick.chosen) {
+    const reason = pick.stoppedAt
+      ? `${pick.stoppedAt} is not signed in with a subscription; sign it in under Settings → Providers`
+      : (pick.skipped
+          .map((item) => `${item.name}: ${item.reason}`)
+          .join("; ") || "it cannot be used");
+    throw new Error(
+      `Not started on the named account (${reason}). doi does not switch to another account when one is named; say so to the user, or start without accountId to use the automatic order.`,
+    );
+  }
+  const unknown = pick.chosen.usageKnown ? "" : " (usage unknown)";
+  return {
+    ...entry,
+    name: pick.chosen.name,
+    note: `Account: ${pick.chosen.name}${unknown}, named for this thread. doi keeps it on this account and does not switch when its limit runs out.`,
+  };
+}
+
+/**
+ * Resolves the account for one launch: the one the caller named, else the
+ * shared order. A model or harness the caller named keeps its provider; a
+ * replayed request keeps the account it already has.
  */
 async function routeAccount(
   source: Session,
@@ -463,20 +551,52 @@ async function routeAccount(
   input: Record<string, unknown>,
   host: AgentAppHost,
 ): Promise<AccountRoute | undefined> {
+  const requested = optionalString(input.accountId, "accountId", 200);
+  if (requested) {
+    if (input.draft === true)
+      throw new Error("accountId needs a submitted prompt, not a draft");
+    // Reject a bad request before reading any usage.
+    const project = requireProject(source, input, host);
+    agentPrompt(input.prompt);
+    const provider = requestedProvider(input);
+    if (provider === null) return undefined; // startLaunch reports the model.
+    const existing = await host.session(id);
+    if (existing?.providerAccountId) {
+      const again = host.resolveAccount?.(requested, provider);
+      if (
+        !again ||
+        again.provider !== existing.harness ||
+        again.accountId !== existing.providerAccountId
+      )
+        throw new Error("Request ID was already used with another account");
+      return {
+        harness: existing.harness,
+        providerAccountId: existing.providerAccountId,
+        note:
+          existing.blocks.find((block) => block.notice === "account")?.text ??
+          "",
+        openProvider: false,
+        pinned: true,
+      };
+    }
+    const named = await checkNamedAccount(requested, provider, project, host);
+    return {
+      harness: named.provider,
+      providerAccountId: named.accountId,
+      note: named.note,
+      openProvider: false,
+      pinned: true,
+    };
+  }
   if (input.draft || !host.pickAccount) return undefined;
-  let priority = host.accountPriority?.(source.id);
-  if (!priority?.length) return undefined;
   // Reject a bad request before reading any usage.
   const project = requireProject(source, input, host);
+  let priority = host.accountPriority?.(source.id, project);
+  if (!priority?.length) return undefined;
   agentPrompt(input.prompt);
-  const named = optionalString(input.model, "model");
-  const pinned = named
-    ? HARNESSES.find((harness) =>
-        modelsFor(harness).some((model) => model.id === named),
-      )
-    : (input.harness as HarnessId | undefined);
-  if (named && !pinned) return undefined; // startLaunch reports the model.
-  if (pinned) priority = priority.filter((entry) => entry.provider === pinned);
+  const kept = requestedProvider(input);
+  if (kept === null) return undefined; // startLaunch reports the model.
+  if (kept) priority = priority.filter((entry) => entry.provider === kept);
   if (!priority.length) return undefined;
   const existing = await host.session(id);
   if (existing?.providerAccountId)
@@ -485,13 +605,12 @@ async function routeAccount(
       providerAccountId: existing.providerAccountId,
       note:
         existing.blocks.find((block) => block.notice === "account")?.text ?? "",
-      openProvider: !pinned,
+      openProvider: !kept,
     };
-  const kept = priority[0].provider;
   const pick = await host.pickAccount(priority, project);
   const note = [
     describeAccountPick(pick),
-    ...(pinned ? [keptToNote(kept)] : []),
+    ...(kept ? [keptToNote(priority[0].provider)] : []),
   ].join(" ");
   if (!pick.chosen) {
     host.noAccount?.(source.id, note);
@@ -501,7 +620,7 @@ async function routeAccount(
     harness: pick.chosen.entry.provider,
     providerAccountId: pick.chosen.entry.accountId,
     note,
-    openProvider: !pinned,
+    openProvider: !kept,
   };
 }
 
@@ -537,7 +656,10 @@ function startLaunch(
     : (spaceProviderBlock(cwd, chosenHarness, undefined) ??
       (!accountProvider
         ? null
-        : providerAccountMissing(accountProvider, cwd)
+        : // doi fork: a routed or named account is checked, not the folder's.
+          route
+          ? spaceProviderBlock(cwd, chosenHarness, route.providerAccountId)
+          : providerAccountMissing(accountProvider, cwd)
           ? `No ${chosenHarness} account is chosen for this project. The user sets one in the project's space or in Settings → Providers.`
           : spaceProviderBlock(
               cwd,
@@ -653,6 +775,15 @@ function startLaunch(
       ? {
           providerAccountId: route.providerAccountId,
           ...(route.note ? { accountNote: route.note } : {}),
+          ...(route.harness === "claude" || route.harness === "codex"
+            ? {
+                accountRoute: {
+                  provider: route.harness,
+                  accountId: route.providerAccountId,
+                  ...(route.pinned ? { pinned: true as const } : {}),
+                },
+              }
+            : {}),
         }
       : {}),
   };
@@ -1213,6 +1344,12 @@ export async function handleAgentApp(
           })),
         })),
       };
+    // doi fork: which accounts a session may run on in this project.
+    case "accounts.list": {
+      const cwd = requireProject(source, input, host);
+      if (!host.accounts) throw new Error("Accounts are not available here");
+      return { cwd, ...(host.accounts(cwd) as object) };
+    }
     case "sessions.list": {
       const cwd = requireProject(source, input, host);
       return { cwd, sessions: await host.sessions(cwd) };
@@ -1245,18 +1382,43 @@ export async function handleAgentApp(
         );
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId))
         throw new Error("Invalid request ID");
-      await projectSession(source, id, input, host);
-      const result = await host.send(
-        id,
-        // doi fork: Mono layout — a monitored thread ends with a short RESULT block.
-        notifyMonoId ? withMonoResultContract(prompt) : prompt,
-        `app-${source.id}-${requestId}`,
-        ...(notifyMonoId ? [notifyMonoId] : []),
-      );
+      const target = await projectSession(source, id, input, host);
+      // doi fork: a named account is checked before anything is sent.
+      const requested = optionalString(input.accountId, "accountId", 200);
+      let account: NamedAccount | undefined;
+      if (requested) {
+        try {
+          account = await checkNamedAccount(
+            requested,
+            target.harness,
+            target.cwd,
+            host,
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          throw new Error(
+            `${message} sessions.send keeps the session's agent (${target.harness}); to use another agent, start a new session.`,
+          );
+        }
+      }
+      const sent = notifyMonoId ? withMonoResultContract(prompt) : prompt;
+      const deliveryId = `app-${source.id}-${requestId}`;
+      const result = account
+        ? await host.send(id, sent, deliveryId, notifyMonoId, account)
+        : await host.send(
+            id,
+            // doi fork: Mono layout — a monitored thread ends with a short RESULT block.
+            sent,
+            deliveryId,
+            ...(notifyMonoId ? [notifyMonoId] : []),
+          );
+      const runsOn = host.accountOf?.(id);
       return {
         sessionId: id,
         submitted: true,
         ...result,
+        ...(runsOn ? { account: runsOn } : {}),
+        ...(account ? { accountNote: account.note } : {}),
         ...(notifyMonoId ? { notifyOnComplete: true } : {}),
       };
     }
@@ -1367,6 +1529,9 @@ export async function handleAgentApp(
       const folder = host.monoOf?.(source.id)?.folder;
       if (folder && !launch.sidebarHidden)
         fileInMonoFolder(launch.cwd, id, folder);
+      // doi fork: the account the session really runs on, read back after
+      // the launch was accepted, never just the one asked for.
+      const runsOn = launch.draft ? undefined : host.accountOf?.(id);
       return {
         id,
         cwd: launch.cwd,
@@ -1374,6 +1539,7 @@ export async function handleAgentApp(
         model: launch.model,
         submitted: !launch.draft,
         draft: !!launch.draft,
+        ...(runsOn ? { account: runsOn } : {}),
         ...(launch.accountNote ? { accountNote: launch.accountNote } : {}),
         ...(notifyMonoId ? { notifyOnComplete: true } : {}),
       };

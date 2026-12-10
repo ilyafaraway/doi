@@ -217,6 +217,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "mono rail compact collapsed icons top divider project picker",
   },
   {
+    id: "mono-subscriptions",
+    section: "monos",
+    label: "Subscriptions for Mono threads",
+    keywords:
+      "mono account subscription priority order limit quota claude codex fallback pool",
+  },
+  {
     id: "mono-list",
     section: "monos",
     label: "Your monos",

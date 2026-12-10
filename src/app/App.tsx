@@ -93,10 +93,14 @@ import {
 import { takeOverRefusedTurn } from "./model/accountPool";
 import {
   accountName,
+  accountPinned,
   accountPriorityFor,
+  listAccounts,
+  namedAccount,
   noteAccountRefusal,
   pickMonoAccount,
   pooledPriority,
+  sessionAccountName,
 } from "../features/monos/model/monoAccountRoute";
 import { useWorkspaceNavigation } from "./hooks/useWorkspaceNavigation";
 import { useIdleSessionDetach } from "./hooks/useIdleSessionDetach";
@@ -113,6 +117,7 @@ import {
   canAccessAgentAppProject,
   type AppSessionListing,
   type AppSessionPlacement,
+  type NamedAccount,
   type TelegramFileOutcome,
 } from "../features/agent-app/model/agentApp";
 import { submitWithSettlement } from "./model/managedSubmission";
@@ -9316,7 +9321,8 @@ function Workspace({
           // doi fork: out of quota, a thread in a space continues on another
           // subscription the space allows, and reports from there.
           const ended = sessionsRef.current.find((s) => s.id === sessionId);
-          if (current && ended?.usageLimit && !ended.providerAccountPinned) {
+          // A thread put on a named account never moves off it.
+          if (current && ended?.usageLimit && !accountPinned(ended)) {
             void autoContinueRef.current(sessionId, options?.onSettled, outcome);
           } else {
             options?.onSettled?.(outcome);
@@ -9828,13 +9834,24 @@ function Workspace({
                 }
               : current,
           ),
-        note: (text) => {
-          const block = accountNoteBlock(text);
+        note: (text) =>
           change((current) => ({
             ...current,
-            blocks: [...current.blocks, block],
-          }));
-        },
+            blocks: [
+              ...current.blocks,
+              accountNoteBlock(
+                text,
+                current.harness === "claude" || current.harness === "codex"
+                  ? {
+                      provider: current.harness,
+                      accountId:
+                        current.providerAccountId ??
+                        DEFAULT_PROVIDER_ACCOUNT_ID,
+                    }
+                  : undefined,
+              ),
+            ],
+          })),
         // The card in the chat that started the thread follows it.
         moved: (current, accountNote) => {
           const before = new Set(sessionsRef.current);
@@ -9847,6 +9864,9 @@ function Workspace({
                 harness: current.harness,
                 model: current.model,
                 accountNote,
+                ...(sessionAccountName(current)
+                  ? { account: sessionAccountName(current) }
+                  : {}),
               }),
             ),
           );
@@ -10841,6 +10861,70 @@ function Workspace({
     },
     [onModelChange, onUsageLimitAccountChange],
   );
+
+  // doi fork: app sessions.send with a named account. The session moves onto
+  // it (conversation carried over) and is pinned there, or nothing is sent.
+  const chatAccountForSend = async (
+    sessionId: string,
+    account: NamedAccount,
+  ): Promise<Session> => {
+    const find = () =>
+      sessionsRef.current.find((session) => session.id === sessionId);
+    const current = find();
+    if (!current) throw new Error("Session is unavailable in this project");
+    if (current.harness !== account.provider)
+      throw new Error(
+        `Not sent: the session runs on ${HARNESS_TITLE[current.harness]}, not ${HARNESS_TITLE[account.provider]}. Start a new session for ${account.name}.`,
+      );
+    // What the next turn would use without the request, as submit decides.
+    const effective =
+      current.providerAccountId ??
+      (current.providerSessionId
+        ? DEFAULT_PROVIDER_ACCOUNT_ID
+        : selectedProviderAccountId(account.provider, current.cwd));
+    if (effective !== account.accountId) {
+      if (current.usageLimit) onUsageLimitDismiss(sessionId);
+      if (current.providerSessionId)
+        await onSwitchChatAccount(sessionId, account.provider, account.accountId);
+      else
+        updateSessionState(sessionsRef, setSessions, (sessions) =>
+          sessions.map((session) =>
+            session.id === sessionId
+              ? { ...session, providerAccountId: account.accountId }
+              : session,
+          ),
+        );
+    }
+    const moved = find();
+    if (
+      !moved ||
+      moved.busy ||
+      moved.harness !== account.provider ||
+      (moved.providerAccountId ?? effective) !== account.accountId
+    )
+      throw new Error(
+        `Not sent: the session could not be moved to ${account.name}. doi does not use another account when one is named.`,
+      );
+    const note = accountNoteBlock(account.note, {
+      provider: account.provider,
+      accountId: account.accountId,
+      pinned: true,
+    });
+    updateSessionState(sessionsRef, setSessions, (sessions) =>
+      sessions.map((session) =>
+        session.id === sessionId
+          ? {
+              ...session,
+              providerAccountId: account.accountId,
+              blocks: [...session.blocks, note],
+            }
+          : session,
+      ),
+    );
+    return find() ?? moved;
+  };
+  const chatAccountForSendRef = useRef(chatAccountForSend);
+  chatAccountForSendRef.current = chatAccountForSend;
 
   // doi fork: Mono layout — a space's own Mono chat runs from `~`, which
   // falls back to the global default account. Keep it on an account its
@@ -12521,6 +12605,10 @@ function Workspace({
                   ...(launch.accountNote
                     ? { accountNote: launch.accountNote }
                     : {}),
+                  // doi fork: the account it really runs on.
+                  ...(created && !launch.draft && sessionAccountName(created)
+                    ? { account: sessionAccountName(created) }
+                    : {}),
                 });
               };
               const open = sessionsRef.current.find(
@@ -12628,15 +12716,16 @@ function Workspace({
               isMonoSession(target.id)
                 ? readMonoConversation(target, options)
                 : sessionConversationPage(target, options),
-            send: async (id, prompt, requestId, notifyMonoId) => {
-              const target = await ensureOpenSessionRef.current(id);
+            send: async (id, prompt, requestId, notifyMonoId, account) => {
+              const opened = await ensureOpenSessionRef.current(id);
               if (
-                !target ||
-                target.orchestrationLeadId ||
-                !canAccessProject(target.cwd) ||
+                !opened ||
+                opened.orchestrationLeadId ||
+                !canAccessProject(opened.cwd) ||
                 orchestrator.run(id)
               )
                 throw new Error("Session is unavailable in this project");
+              let target: Session = opened;
               const rememberFollowUp = () => {
                 const current =
                   sessionsRef.current.find((session) => session.id === id) ??
@@ -12668,6 +12757,11 @@ function Workspace({
                 throw new Error(
                   "Session already has a draft; send or remove it first",
                 );
+              // doi fork: a named account: move the session onto it first
+              // (the conversation is carried over), and pin it there.
+              if (account) {
+                target = await chatAccountForSendRef.current(id, account);
+              }
               const onSettled = notifyMonoId
                 ? monitorCompletion(
                     notifyMonoId,
@@ -12826,8 +12920,26 @@ function Workspace({
             isMono: (id) => isMonoSession(id),
             isHabitRun: (id) => isHabitRun(id),
             // doi fork: subscription priority for a Mono's new threads.
-            accountPriority: (id) => accountPriorityFor(id, habitRunMono(id)),
+            accountPriority: (id, project) =>
+              accountPriorityFor(id, habitRunMono(id), project),
             pickAccount: pickMonoAccount,
+            resolveAccount: (name, provider) =>
+              namedAccount(
+                name,
+                provider === "claude" || provider === "codex"
+                  ? provider
+                  : undefined,
+              ),
+            accounts: (project) =>
+              listAccounts(project, (provider) =>
+                selectedProviderAccountId(provider, project),
+              ),
+            accountOf: (id) => {
+              const target = sessionsRef.current.find(
+                (session) => session.id === id,
+              );
+              return target ? sessionAccountName(target) : undefined;
+            },
             noAccount: (id, text) => {
               const target = sourceMono?.sessionId ?? id;
               const said = sessionsRef.current

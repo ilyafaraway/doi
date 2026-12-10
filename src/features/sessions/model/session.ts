@@ -59,6 +59,13 @@ export type BlockRole =
   | "handoff";
 
 /** A session created by a Mono during this conversation turn. */
+/** doi fork: see Block.accountRoute. */
+export type AccountRoute = {
+  provider: "claude" | "codex";
+  accountId: string;
+  pinned?: true;
+};
+
 export type MonoSpawnedSession = {
   sessionId: string;
   cwd: string;
@@ -67,6 +74,8 @@ export type MonoSpawnedSession = {
   model: string;
   /** doi fork: the subscription picked for it and why others were skipped. */
   accountNote?: string;
+  /** doi fork: the account it actually runs on, as "Claude Code · im". */
+  account?: string;
 };
 
 export type TaskListItemStatus =
@@ -408,6 +417,11 @@ export type Block = {
    * rather than turn chrome like a status ping. Never folds into the trail.
    */
   notice?: "error" | "interrupt" | "account";
+  /**
+   * doi fork: on an "account" notice, the subscription the thread was put on.
+   * Pinned: the Mono named it, so doi never moves the thread off it.
+   */
+  accountRoute?: AccountRoute;
   statusKey?: string;
   /** Posted to a Mono's chat by one of its habits, outside any turn. */
   monoHabit?: { id: string; name: string; at: number };

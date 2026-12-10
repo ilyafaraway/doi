@@ -82,8 +82,9 @@ const ACTIONS: [&str; 12] = [
     "list", "delegate", "get", "steer", "message", "retry", "cancel", "wait", "review", "finish",
     "respond", "answer",
 ];
-const APP_ACTIONS: [&str; 33] = [
+const APP_ACTIONS: [&str; 34] = [
     "models.list",
+    "accounts.list",
     "sessions.list",
     "sessions.read",
     "sessions.send",
@@ -127,14 +128,23 @@ left out when the Mono has a single project.
 
 Actions:
   models.list    {}  Available providers, models, settings and permission modes.
+  accounts.list  {}  Claude Code and Codex accounts for this project: harness,
+                  accountId, label, place in the shared order, whether the
+                  project's Space allows it, last known usage and the
+                  project's default. No tokens or emails; asks no provider.
   sessions.list  {}  Project sessions with IDs, busy status, hasDraft and archived.
   sessions.read  {"sessionId":"...","before":"<turnId>","limit":3,"maxChars":1200}
                   Read up to 3 recent user/assistant exchanges. Tools and
                   reasoning are omitted. Omit before for the newest page;
                   pass nextBefore from a result for older exchanges. maxChars
                   caps each message (200-6000, default 1200).
-  sessions.send  {"sessionId":"...","prompt":"...","notifyOnComplete":true}
+  sessions.send  {"sessionId":"...","prompt":"...","notifyOnComplete":true,
+                  "accountId":"..."}
                   Submit a follow-up to an idle session in this project.
+                  Optional accountId (an ID or label from accounts.list, same
+                  agent as the session) moves the session onto that account
+                  first, carrying the conversation over, and keeps it there;
+                  if that is not possible nothing is sent.
                   A busy session is rejected. Reuse --request-id on retries.
                   Optional notifyOnComplete:true asks for a completion report
                   in the calling Mono's chat. It waits until that Mono is idle.
@@ -179,13 +189,19 @@ Actions:
                   runtimeMode to inherit this
                   session's permission mode; set it to override. Run
                   models.list for allowed IDs. cwd is your project; no attachments.
-                  If the user set a subscription priority for this Mono, doi
-                  picks the account of a new submitted session, and its provider
-                  unless harness or model is given. The result's accountNote
-                  says which was picked; an error means none is available.
-                  Such a session moves down the list by itself when its limit
-                  runs out and carries on, so do not start a replacement;
-                  sessions.read shows its latest accountNote.
+                  Account: without accountId, a Mono's submitted session takes
+                  the first subscription in the shared order (Settings ->
+                  Monos) that the project's Space allows and whose limit is
+                  not used up; its provider too unless harness or model is
+                  given. Unknown usage still tries that account. When the
+                  limit runs out the session moves down the order by itself
+                  and carries on, so do not start a replacement. With
+                  "accountId":"<ID or label from accounts.list>" (add harness
+                  when a label exists for both agents) the session runs on
+                  exactly that account or the call fails with the reason;
+                  doi never switches such a session to another account.
+                  The result's "account" is the account it actually runs on
+                  and accountNote says why; sessions.read shows the latest.
   sessions.stop {"sessionId":"..."}
                   Stop a session's current turn and pause its queued messages.
                   The conversation and checkout are kept. Idle sessions are
@@ -693,6 +709,12 @@ mod tests {
         assert!(
             parse_args_for(&args(&["sessions.start", "--request-id", "bad/id"]), true).is_err()
         );
+        assert!(app_help().contains("accounts.list"));
+        assert!(app_help().contains("accountId"));
+        assert!(matches!(
+            parse_args_for(&args(&["accounts.list"]), true),
+            Ok(Parsed::Call(_, _, _))
+        ));
         assert!(app_help().contains("notes.read"));
         assert!(app_help().contains("notes.write"));
         for action in [
