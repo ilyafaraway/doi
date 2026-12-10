@@ -7238,8 +7238,10 @@ function Workspace({
           undefined,
           fileProjectCwd,
         );
-        const pin = !!options?.pin;
-        if (loadFileTabMode() === "workspace") {
+        // doi fork: chats ask for a top tab of the file's own (`topTab`).
+        const topTab = !!options?.topTab;
+        const pin = !!options?.pin || topTab;
+        if (topTab || loadFileTabMode() === "workspace") {
           // Built once: the updater may run twice in StrictMode.
           const created = newEditorWorkspaceTab(
             pin ? file : { ...file, preview: true },
@@ -7256,6 +7258,7 @@ function Workspace({
                 created,
                 (tabs, tab) => insertBesideActive(tabs, tab, fileProjectCwd),
                 pin,
+                topTab,
               );
               target = result;
               return result.tabs;

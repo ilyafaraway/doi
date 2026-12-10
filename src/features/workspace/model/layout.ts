@@ -263,6 +263,13 @@ export function previewWorkspaceFile(
   return pane.files[0].preview ? pane.files[0] : undefined;
 }
 
+/** doi fork: a top tab whose every pane is an editor pane (no chat, no terminal). */
+export function isFilesOnlyTab(tab: WorkspaceTab): boolean {
+  const editors = new Set(tab.editorPanes.map((pane) => pane.id));
+  const ids = leafIds(tab.layout);
+  return ids.length > 0 && ids.every((id) => editors.has(id));
+}
+
 /**
  * Workspace file-tab mode: focus the tab already showing `file`, else reuse
  * the project's preview tab, else insert `created`. Pure over `tabs` so it
@@ -274,10 +281,16 @@ export function openWorkspaceFile(
   created: WorkspaceTab,
   insert: (tabs: WorkspaceTab[], tab: WorkspaceTab) => WorkspaceTab[],
   pin = false,
+  /**
+   * doi fork: only reuse a top tab that holds files and nothing else, so a
+   * copy split beside a chat does not count as the file's own tab.
+   */
+  filesOnly = false,
 ): { tabs: WorkspaceTab[]; tabId: string; paneId?: string } {
   const key = editorTabKey(file);
   const project = pathKey(file.projectCwd ?? file.cwd);
   const existing = tabs
+    .filter((tab) => !filesOnly || isFilesOnlyTab(tab))
     .flatMap((tab) => tab.editorPanes.map((pane) => ({ tab, pane })))
     .find(({ pane }) => pane.files.some((open) => editorTabKey(open) === key));
   const hit =

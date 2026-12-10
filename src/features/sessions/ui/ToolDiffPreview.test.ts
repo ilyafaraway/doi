@@ -221,9 +221,15 @@ describe("tool diff popovers", () => {
       expect(dialog()?.textContent).toContain("before");
       expect(dialog()?.textContent).toContain("after");
       act(() => trigger.click());
-      expect(onOpenDiff ?? onOpenFile).toHaveBeenCalledWith(
-        "/Users/me/Documents/notes.md",
-      );
+      if (onOpenDiff)
+        expect(onOpenDiff).toHaveBeenCalledWith("/Users/me/Documents/notes.md");
+      // doi fork: files opened from a chat ask for a top tab of their own.
+      else
+        expect(onOpenFile).toHaveBeenCalledWith(
+          "/Users/me/Documents/notes.md",
+          undefined,
+          { topTab: true },
+        );
       if (onOpenDiff) expect(onOpenFile).not.toHaveBeenCalled();
       expect(dialog()).toBeNull();
     },

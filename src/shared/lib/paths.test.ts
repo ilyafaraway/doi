@@ -338,3 +338,19 @@ describe("document images", () => {
     ).toBeUndefined();
   });
 });
+
+describe("doi fork: chat links to local files", () => {
+  it("resolves relative, absolute and Cyrillic links of every viewer type", () => {
+    const cwd = "/Users/me/fanta";
+    for (const [href, path] of [
+      ["./отчёт.xlsx", `${cwd}/отчёт.xlsx`],
+      ["docs/%D0%BE%D1%82%D1%87%D1%91%D1%82.pdf", `${cwd}/docs/отчёт.pdf`],
+      ["site/index.html", `${cwd}/site/index.html`],
+      ["README.md", `${cwd}/README.md`],
+      ["/Users/me/fanta/notes.txt", `${cwd}/notes.txt`],
+      ["file:///Users/me/fanta/%D0%BF%D0%BB%D0%B0%D0%BD.md", `${cwd}/план.md`],
+    ]) {
+      expect(resolveWorkspaceFileReference(href, cwd)?.path).toBe(path);
+    }
+  });
+});

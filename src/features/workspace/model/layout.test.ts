@@ -5,6 +5,7 @@ import {
   editorTabKey,
   isChangesTab,
   isCommitTab,
+  isFilesOnlyTab,
   isFilesystemTab,
   isReleaseNotesTab,
   isReviewTab,
@@ -159,6 +160,43 @@ describe("preview tabs", () => {
     tabs = open(tabs, "/r/d.ts", "/r", true);
     tabs = open(tabs, "/r/e.ts", "/r");
     expect(files()).toEqual([["/r/e.ts"], ["/other/c.ts"], ["/r/d.ts"]]);
+  });
+
+  it("doi fork: chat links get one top tab per file and focus it again", () => {
+    const append = (tabs: WorkspaceTab[], tab: WorkspaceTab) => [...tabs, tab];
+    const fromChat = (tabs: WorkspaceTab[], path: string) => {
+      const file = newFileTab(path, "/r");
+      return openWorkspaceFile(
+        tabs,
+        file,
+        newEditorWorkspaceTab(file),
+        append,
+        true,
+        true,
+      );
+    };
+    // The chat tab already shows the sheet split beside the conversation.
+    const chat = openEditorTab(newTab("s"), newFileTab("/r/отчёт.xlsx", "/r"));
+    expect(isFilesOnlyTab(chat)).toBe(false);
+
+    let result = fromChat([chat], "/r/отчёт.xlsx");
+    expect(result.tabs).toHaveLength(2);
+    expect(result.tabs[0]).toBe(chat);
+    expect(isFilesOnlyTab(result.tabs[1]!)).toBe(true);
+    const sheetTab = result.tabId;
+
+    result = fromChat(result.tabs, "/r/page.html");
+    expect(result.tabs).toHaveLength(3);
+
+    // A second click on the same link focuses the existing tab.
+    result = fromChat(result.tabs, "/r/отчёт.xlsx");
+    expect(result.tabs).toHaveLength(3);
+    expect(result.tabId).toBe(sheetTab);
+    expect(
+      result.tabs.map((tab) =>
+        tab.editorPanes.flatMap((pane) => pane.files.map((f) => f.path)),
+      ),
+    ).toEqual([["/r/отчёт.xlsx"], ["/r/отчёт.xlsx"], ["/r/page.html"]]);
   });
 });
 

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import {
   cancelProjectSearch,
+  chatFileOpener,
   searchProject,
 } from "./search";
 import {
@@ -55,5 +56,20 @@ describe("project search cancellation", () => {
   it("does not send remote cancellation to this computer", async () => {
     await cancelProjectSearch("remote://env/home/me/repo", "remote-search");
     expect(invoke).not.toHaveBeenCalled();
+  });
+});
+
+describe("doi fork: chatFileOpener", () => {
+  it("asks for a top tab and keeps navigation and other options", () => {
+    const calls: unknown[][] = [];
+    const open = chatFileOpener((...args) => {
+      calls.push(args);
+    });
+    open("/r/a.ts", { line: 3 }, { exact: true });
+    open("/r/b.pdf");
+    expect(calls).toEqual([
+      ["/r/a.ts", { line: 3 }, { exact: true, topTab: true }],
+      ["/r/b.pdf", undefined, { topTab: true }],
+    ]);
   });
 });

@@ -42,7 +42,21 @@ export type FileOpenOptions = {
   exact?: boolean;
   /** Open as a permanent tab instead of the pane's preview tab. */
   pin?: boolean;
+  /**
+   * doi fork: always open in a top-level tab of its own, named after the file,
+   * whatever the file tab mode setting says. Set for clicks inside chats.
+   */
+  topTab?: boolean;
 };
+
+/**
+ * doi fork: file links clicked in a chat open in their own top tab, so the
+ * chat stays where it was and the file gets a tab with its name.
+ */
+export function chatFileOpener(open: OpenFileFn): OpenFileFn {
+  return (path, navigation, options) =>
+    open(path, navigation, { ...options, topTab: true });
+}
 
 export type OpenFileFn = (
   path: string,

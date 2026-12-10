@@ -31,6 +31,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { chatFileOpener, type OpenFileFn } from "../../search/model/search";
 import { flushSync } from "react-dom";
 import { AttachmentChip } from "./AttachmentChip";
 import { GeneratedImage } from "./GeneratedImage";
@@ -258,7 +259,7 @@ type Props = {
   onSendDraft?: (block: Block) => boolean | void;
   onRemoveDraft?: (block: Block) => boolean | void;
   onSaveSelectionNote?: (text: string) => void | Promise<void>;
-  onOpenFile?: (path: string) => void;
+  onOpenFile?: OpenFileFn;
   onOpenArtifact?: (id: string) => void;
   onOpenDiff?: (path: string) => void;
   onOpenPlan?: (blockId: string) => void;
@@ -1821,11 +1822,17 @@ function TranscriptContent({
 // Keep hidden panes' local state, and catch up with current props on activation.
 export const AgentTranscript = memo(
   function VisibleTranscript(props: Props) {
+    // doi fork: every file opened from a chat gets its own top tab.
+    const { onOpenFile } = props;
+    const openFromChat = useMemo(
+      () => (onOpenFile ? chatFileOpener(onOpenFile) : undefined),
+      [onOpenFile],
+    );
     return (
       <TranscriptVisibility.Provider value={props.visible ?? true}>
         <TranscriptPacing.Provider value={!props.bottomAligned}>
           <ToolDetailSession.Provider value={props.sessionId}>
-            <AgentTranscriptComponent {...props} />
+            <AgentTranscriptComponent {...props} onOpenFile={openFromChat} />
           </ToolDetailSession.Provider>
         </TranscriptPacing.Provider>
       </TranscriptVisibility.Provider>
