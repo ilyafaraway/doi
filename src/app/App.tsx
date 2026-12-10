@@ -558,7 +558,10 @@ import {
   type ProviderAccountProvider,
 } from "../features/providers/model/providerAccounts";
 // doi fork: Mono layout — agents and accounts a space allows.
-import { spaceProviderBlock } from "../features/spaces/model/spaceProviders";
+import {
+  spaceMonoAccountFix,
+  spaceProviderBlock,
+} from "../features/spaces/model/spaceProviders";
 import {
   HARNESSES,
   HARNESS_LABEL,
@@ -10280,6 +10283,24 @@ function Workspace({
     },
     [onModelChange, onUsageLimitAccountChange],
   );
+
+  // doi fork: Mono layout — a space's own Mono chat runs from `~`, which
+  // falls back to the global default account. Keep it on an account its
+  // space allows (moving the conversation over, like a footer switch).
+  useEffect(() => {
+    for (const session of sessions) {
+      if (session.busy) continue;
+      if (session.harness !== "claude" && session.harness !== "codex") continue;
+      const provider = session.harness;
+      const target = spaceMonoAccountFix(
+        session.id,
+        provider,
+        session.providerAccountId,
+        monoSpaces,
+      );
+      if (target) void onSwitchChatAccount(session.id, provider, target);
+    }
+  }, [sessions, monoSpaces, monoLayoutActive, onSwitchChatAccount]);
 
   const [usageLimitTick, setUsageLimitTick] = useState(0);
   useEffect(() => {

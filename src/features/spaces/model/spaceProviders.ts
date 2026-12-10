@@ -2,13 +2,18 @@
 import { loadMonoLayout } from "../../settings/model/monoLayout";
 import {
   providerAccountLabel,
+  providerAccounts,
+  selectedProviderAccountId,
   supportsAccountProfiles,
 } from "../../providers/model/providerAccounts";
+import { monoForSession } from "../../monos/model/mono";
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import {
+  loadSpaces,
   spaceAllowsAccount,
   spaceAllowsProvider,
   spaceForProject,
+  type SpaceAccountProvider,
 } from "./spaces";
 
 /**
@@ -38,4 +43,33 @@ export function spaceProviderBlock(
     return `The ${HARNESS_TITLE[harness]} account “${providerAccountLabel(harness, accountId)}” is not allowed in ${space.name}. Switch accounts, or turn it on in ${where}.`;
   }
   return null;
+}
+
+/**
+ * The account a space's own Mono chat must move to, or undefined when it is
+ * fine as is. The Mono runs from `~`, so without this it would sit on the
+ * global default account even when its space allows only another one.
+ * Prefers the space's default account, else the first allowed one.
+ */
+export function spaceMonoAccountFix(
+  sessionId: string,
+  provider: SpaceAccountProvider,
+  currentAccountId: string | undefined,
+  spaces = loadSpaces(),
+): string | undefined {
+  if (!loadMonoLayout()) return undefined;
+  const mono = monoForSession(sessionId);
+  if (!mono) return undefined;
+  const space = spaces.find((item) => item.monoId === mono.id);
+  if (!space?.providers) return undefined;
+  const ids = providerAccounts(provider).map((account) => account.id);
+  const current = currentAccountId ?? selectedProviderAccountId(provider, "~");
+  if (spaceAllowsAccount(space, provider, current)) {
+    // Not stamped yet: pin the allowed account so nothing changes it later.
+    return currentAccountId ? undefined : current;
+  }
+  const picked = space.accounts?.[provider];
+  if (picked && ids.includes(picked) && spaceAllowsAccount(space, provider, picked))
+    return picked;
+  return ids.find((id) => spaceAllowsAccount(space, provider, id));
 }
