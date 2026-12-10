@@ -452,6 +452,7 @@ type UserTurnExtra = {
   intent?: Block["intent"];
   appRequestId?: string;
   monoSessionCompletion?: Block["monoSessionCompletion"];
+  messageSource?: Block["messageSource"];
 };
 
 function userTurnFields(extra?: UserTurnExtra) {
@@ -463,6 +464,7 @@ function userTurnFields(extra?: UserTurnExtra) {
     ...(extra?.doi ? { doi: true } : {}),
     ...(extra?.intent ? { intent: extra.intent } : {}),
     ...(extra?.appRequestId ? { appRequestId: extra.appRequestId } : {}),
+    ...(extra?.messageSource ? { messageSource: extra.messageSource } : {}),
     ...(extra?.monoSessionCompletion
       ? { monoSessionCompletion: extra.monoSessionCompletion }
       : {}),

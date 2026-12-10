@@ -591,6 +591,7 @@ import {
   type PlanStatus,
   type SecondOpinionMeta,
   type MonoSpawnedSession,
+  type MessageSource,
   type Session,
   type UsageLimit,
   type WorkspaceMode,
@@ -599,6 +600,7 @@ import {
 import {
   canDispatchQueuedHead,
   canSteerQueuedHead,
+  canAutoDeliverQueuedHead,
   dequeueQueuedMessage,
   queuedMessageForSubmit,
 } from "../features/sessions/model/messageQueue";
@@ -656,8 +658,19 @@ import {
   setWindowFocused,
 } from "../features/notifications/model/notifications";
 import { useInputNotifications } from "../features/notifications/hooks/useInputNotifications";
-import { useTelegramBridge, sendMonoReplyToTelegram } from "../features/telegram/hooks/useTelegramBridge";
-import { lastMonoReplyText } from "../features/telegram/model/telegramReply";
+import {
+  sendMonoReplyToTelegram,
+  sendTelegramText,
+  telegramFailureNotice,
+  useTelegramBridge,
+} from "../features/telegram/hooks/useTelegramBridge";
+import {
+  telegramMessageForTurn,
+  telegramRoute,
+  TELEGRAM_NO_REPLY,
+  type TelegramRoute,
+} from "../features/telegram/model/telegramReply";
+import { monoSourceContext } from "../features/monos/model/monoMessageSource";
 import { archiveFocusedSession } from "../features/sessions/model/archiveShortcut";
 import {
   adjacentItemId,
@@ -979,6 +992,8 @@ type SubmitOptions = ComposerTurnOptions & {
   /** An app request that may arrive mid-turn, steering or queuing as one typed here would. */
   followsUp?: boolean;
   monoSessionCompletion?: Block["monoSessionCompletion"];
+  /** doi fork: set only by the Telegram bridge, never from the text. */
+  messageSource?: MessageSource;
   onSettled?: (outcome: ControlOutcome) => void;
   /** Generate a fresh title even when this is not the session's first turn. */
   refreshTitle?: boolean;
@@ -1841,6 +1856,30 @@ function Workspace({
     canForward: false,
   });
   const turnGen = useRef(new Map<string, number>());
+  // doi fork: which running Mono turns answer in Telegram, by session.
+  const telegramRoutes = useRef(new Map<string, TelegramRoute>());
+  // A reply that did not reach Telegram says so in the Mono's chat, as a row
+  // of its own: not a turn error, which would pause the Mono's queue.
+  const noteTelegramFailure = (sessionId: string, text: string) => {
+    updateSessionState(sessionsRef, setSessions, (prev) =>
+      prev.map((session) =>
+        session.id === sessionId
+          ? {
+              ...session,
+              blocks: [
+                ...session.blocks,
+                {
+                  id: crypto.randomUUID(),
+                  role: "system",
+                  text,
+                  notice: "error",
+                },
+              ],
+            }
+          : session,
+      ),
+    );
+  };
   const editedResends = useRef(createEditedResendCoordinator()).current;
   const lastPersisted = useRef(new Map<string, string>());
   const lastBoundProvider = useRef(new Map<string, string>());
@@ -7697,6 +7736,10 @@ function Workspace({
       }
       // The Mono has app access in every turn, without the command.
       const mono = isMonoSession(sessionId);
+      // doi fork: where the message came from rides along with it: on the
+      // queued row, the user bubble and the turn's context for the Mono.
+      const messageSource = options?.messageSource;
+      const sourceCard = messageSource ? { messageSource } : {};
       const queuedMonoMessage =
         mono && options?.queuedMessageId
           ? current.queuedMessages?.find(
@@ -7747,8 +7790,12 @@ function Workspace({
                   noteCard,
                   handoffCard,
                   intent,
+                  ...sourceCard,
                 },
-                rawCommand ? undefined : userTurnCards(noteCard),
+                {
+                  ...(rawCommand ? undefined : userTurnCards(noteCard)),
+                  ...sourceCard,
+                },
               )
             : session,
         );
@@ -7803,9 +7850,14 @@ function Workspace({
               cwd: initialWorkCwd,
               model: current.model,
               modelSettings: current.modelSettings,
+              // doi fork: a steered message carries its own source too.
               text: inboxAskPrompt(
                 rawCommand ? undefined : current.inboxAsk,
-                prepared.text,
+                rawCommand
+                  ? prepared.text
+                  : monoTurn(prepared.text, [
+                      monoSourceContext(message.messageSource),
+                    ]),
               ),
               attachments: prepared.attachments,
             }),
@@ -7815,9 +7867,22 @@ function Workspace({
                 mode: "follow-up",
                 text: submittedText,
                 attachments: displayAttachments(attachments),
-                cards: userTurnCards(noteCard),
+                cards: {
+                  ...userTurnCards(noteCard),
+                  ...(message.messageSource
+                    ? { messageSource: message.messageSource }
+                    : {}),
+                },
               }),
             );
+            // doi fork: this turn's answer now also answers Telegram.
+            const route = telegramRoutes.current.get(sessionId);
+            if (
+              message.messageSource === "telegram" &&
+              route &&
+              route.gen === gen
+            )
+              route.fromTelegram = true;
             flushHarnessEvents();
           },
           deferred: () =>
@@ -7852,7 +7917,13 @@ function Workspace({
           current.worktreePreparing ||
           intent === "plan" ||
           intent === "orchestrate" ||
-          operatorCommand.matched
+          operatorCommand.matched ||
+          // doi fork: a harness that takes nothing mid-turn (Hermes) runs a
+          // new message after the turn instead of refusing it. A queued row
+          // the user asked to steer stays where it is.
+          (isLiveHarness(current.harness) &&
+            !steerable &&
+            !options?.queuedMessageId)
             ? "queue"
             : // The agent has yielded and only background work is left, which
               // may never end (a dev server). Queuing would park the message
@@ -7885,6 +7956,7 @@ function Workspace({
                         noteCard,
                         handoffCard,
                         intent,
+                        ...sourceCard,
                       },
                     ],
                     queueStatus:
@@ -8062,6 +8134,16 @@ function Workspace({
 
       const gen = (turnGen.current.get(sessionId) ?? 0) + 1;
       turnGen.current.set(sessionId, gen);
+      if (mono)
+        telegramRoutes.current.set(
+          sessionId,
+          telegramRoute(
+            gen,
+            current.blocks,
+            messageSource,
+            !!options?.monoSessionCompletion,
+          ),
+        );
       const proposalId =
         intent === "orchestrate" ? crypto.randomUUID() : undefined;
       let proposalDraft: OrchestrationProposal | undefined = proposalId
@@ -8127,6 +8209,7 @@ function Workspace({
         ...(options?.monoSessionCompletion
           ? { monoSessionCompletion: options.monoSessionCompletion }
           : {}),
+        ...sourceCard,
       };
       const live = isLiveHarness(current.harness);
       const queuedHandoff =
@@ -8776,6 +8859,14 @@ function Workspace({
               `<doi_app>\n${handAgent ? "App access is always enabled in this thread." : "The user's Operator command enables app access in this thread, including later turns without the command."} You can start sessions, list and create project worktrees, choose a new session's checkout, read, continue, stop, archive or delete other project sessions, save unsent drafts, organize session folders, and read or write saved notes through its local CLI. Run \`${cli} --help\` when you need the exact commands and JSON fields. When reading another session, start with its latest two or three user/assistant exchanges. Request older exchanges with nextBefore or a larger excerpt only if needed. The CLI uses a session credential already in your environment; never print it. New sessions inherit this session's permission mode unless runtimeMode is set explicitly. For a new session with a draft, call sessions.start with its prompt and draft:true; do not submit a seed prompt. Sessions you start appear in the user's sidebar under this session without opening; the user opens them when they want. Only set placement right or down, or reveal:true, when the user asks to see a session open or side by side. The returned ID can be used as besideSessionId to split its pane again or moved into a folder immediately. A normal sessions.start submits its prompt but returns after acceptance, so do not wait for that agent to finish before organizing it.\n</doi_app>`,
             );
           }
+          // doi fork: every Mono turn says where its message came from.
+          if (mono && !rawCommand)
+            appContext.push(
+              monoSourceContext(
+                messageSource,
+                !!options?.monoSessionCompletion,
+              ),
+            );
           // A Mono reads who it is ahead of the message, so it never takes it
           // for something the user pasted. A command must stay first.
           if (mono && !rawCommand) sendText = monoTurn(sendText, appContext);
@@ -8935,15 +9026,28 @@ function Workspace({
             // A habit's hidden run speaks through its Mono's chat instead.
             if (finished && !isHabitRun(sessionId))
               void announceSessionFinished(finished, visible);
-            // doi fork: if a bot is listening for this Mono, it gets the
-            // same reply. A no-op when none is configured.
-            if (finished) {
-              const repliedMono = monoForSession(sessionId);
-              if (repliedMono)
-                sendMonoReplyToTelegram(
-                  repliedMono.id,
-                  lastMonoReplyText(finished),
-                );
+            // doi fork: a turn Telegram asked for answers there, as does a
+            // launched session's report; a message typed in doi stays here.
+            const route = telegramRoutes.current.get(sessionId);
+            if (route?.gen === gen) telegramRoutes.current.delete(sessionId);
+            const repliedMono = monoForSession(sessionId);
+            const outgoing =
+              finished && repliedMono && route?.gen === gen
+                ? telegramMessageForTurn(
+                    route,
+                    finished.blocks,
+                    controlOutcome.status === "failed",
+                  )
+                : undefined;
+            if (repliedMono && outgoing) {
+              void (
+                outgoing === TELEGRAM_NO_REPLY
+                  ? sendTelegramText(repliedMono.id, outgoing)
+                  : sendMonoReplyToTelegram(repliedMono.id, outgoing)
+              ).then((outcome) => {
+                const notice = telegramFailureNotice(outcome);
+                if (notice) noteTelegramFailure(sessionId, notice);
+              });
             }
           }, 0);
           notifyReviewChanged(sessionId);
@@ -9612,6 +9716,7 @@ function Workspace({
       !!submitSessionRef.current(sessionId, text, attachments, {
         appRequestId: requestId,
         followsUp: true,
+        messageSource: "telegram",
       }),
   });
 
@@ -9786,13 +9891,11 @@ function Workspace({
         continue;
       }
       if (
-        !(
-          canDispatchQueuedHead(session) ||
-          (monoForSession(session.id) &&
-            canSteerQueuedHead(session) &&
-            canSteerHarness(session.harness) &&
-            !consumeOperatorCommand(queued[0].text).matched)
-        ) ||
+        !canAutoDeliverQueuedHead(session, {
+          mono: !!monoForSession(session.id),
+          steerable: canSteerHarness(session.harness),
+          operatorCommand: consumeOperatorCommand(queued[0].text).matched,
+        }) ||
         queueDispatchingRef.current.has(session.id)
       ) {
         continue;
@@ -9813,13 +9916,11 @@ function Workspace({
             !latest ||
             !head ||
             head.id !== next.id ||
-            !(
-              canDispatchQueuedHead(latest) ||
-              (monoForSession(latest.id) &&
-                canSteerQueuedHead(latest) &&
-                canSteerHarness(latest.harness) &&
-                !consumeOperatorCommand(head.text).matched)
-            )
+            !canAutoDeliverQueuedHead(latest, {
+              mono: !!monoForSession(latest.id),
+              steerable: canSteerHarness(latest.harness),
+              operatorCommand: consumeOperatorCommand(head.text).matched,
+            })
           ) {
             queueDispatchingRef.current.delete(session.id);
             return;
@@ -9844,6 +9945,7 @@ function Workspace({
                 noteCard: head.noteCard,
                 handoffCard: head.handoffCard,
                 intent: head.intent,
+                messageSource: head.messageSource,
                 ...(head.monoSessionCompletion
                   ? {
                       monoSessionCompletion: head.monoSessionCompletion,
@@ -10000,6 +10102,7 @@ function Workspace({
         noteCard: message.noteCard,
         handoffCard: message.handoffCard,
         intent: message.intent,
+        messageSource: message.messageSource,
       });
     },
     [onSubmit, enqueueHarnessEvent, flushHarnessEvents],

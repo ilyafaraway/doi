@@ -194,23 +194,113 @@ fn request_error(error: ureq::Error) -> String {
     }
 }
 
-fn api_call(token: &str, method: &str, body: &Value) -> Result<Value, String> {
-    let url = format!("{API}/bot{token}/{method}");
-    let payload = serde_json::to_string(body).map_err(|error| error.to_string())?;
-    let response = agent(Duration::from_secs(35))
+/// How a call to Telegram went wrong. A request that surely never took
+/// effect may be tried again by its caller; one whose outcome is unknown may
+/// not, or the chat could get the same message twice.
+#[derive(Debug, PartialEq)]
+enum CallError {
+    Rejected(String),
+    Unknown(String),
+}
+
+impl CallError {
+    fn reason(&self) -> &str {
+        match self {
+            CallError::Rejected(reason) | CallError::Unknown(reason) => reason,
+        }
+    }
+}
+
+/// What Telegram said, made safe to show: never the token, no control
+/// characters, one short line.
+fn clean_reason(text: &str, token: &str) -> String {
+    let text = if token.is_empty() {
+        text.to_string()
+    } else {
+        text.replace(token, "…")
+    };
+    let line: String = text
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .take(300)
+        .collect();
+    line.trim().to_string()
+}
+
+fn description(body: &str, token: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    let text = value["description"].as_str()?;
+    let mut reason = clean_reason(text, token);
+    if let Some(wait) = value["parameters"]["retry_after"].as_u64() {
+        reason.push_str(&format!(" (retry after {wait}s)"));
+    }
+    Some(reason)
+}
+
+fn call_at(
+    base: &str,
+    token: &str,
+    method: &str,
+    body: &Value,
+    timeout: Duration,
+) -> Result<Value, CallError> {
+    let url = format!("{base}/bot{token}/{method}");
+    let payload =
+        serde_json::to_string(body).map_err(|error| CallError::Rejected(error.to_string()))?;
+    let response = agent(timeout)
         .post(&url)
         .set("Content-Type", "application/json")
-        .send_string(&payload)
-        .map_err(request_error)?;
-    let text = response.into_string().map_err(|error| error.to_string())?;
-    let value: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+        .send_string(&payload);
+    let response = match response {
+        Ok(response) => response,
+        Err(ureq::Error::Status(code, response)) => {
+            let body = response.into_string().unwrap_or_default();
+            let reason = match description(&body, token) {
+                Some(said) => format!("Telegram: HTTP {code}: {said}"),
+                None => format!("Telegram: HTTP {code}"),
+            };
+            // A 4xx is Telegram refusing the request; a 5xx may come from a
+            // proxy in front of it after the message went through.
+            return Err(if code < 500 {
+                CallError::Rejected(reason)
+            } else {
+                CallError::Unknown(reason)
+            });
+        }
+        Err(ureq::Error::Transport(transport)) => {
+            use ureq::ErrorKind::*;
+            let kind = transport.kind();
+            let reason = format!("Telegram: ошибка сети ({kind})");
+            // These fail before a byte of the request reaches Telegram.
+            return Err(match kind {
+                InvalidUrl
+                | UnknownScheme
+                | Dns
+                | InsecureRequestHttpsOnly
+                | ConnectionFailed
+                | InvalidProxyUrl
+                | ProxyConnect
+                | ProxyUnauthorized => CallError::Rejected(reason),
+                _ => CallError::Unknown(reason),
+            });
+        }
+    };
+    let text = response
+        .into_string()
+        .map_err(|_| CallError::Unknown("Telegram: ответ не дочитан".into()))?;
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|_| CallError::Unknown("Telegram: непонятный ответ".into()))?;
     if value["ok"].as_bool() != Some(true) {
-        return Err(value["description"]
-            .as_str()
-            .unwrap_or("Telegram API error")
-            .to_string());
+        return Err(CallError::Rejected(
+            description(&text, token).unwrap_or_else(|| "Telegram API error".into()),
+        ));
     }
     Ok(value)
+}
+
+fn api_call(token: &str, method: &str, body: &Value) -> Result<Value, String> {
+    call_at(API, token, method, body, Duration::from_secs(35))
+        .map_err(|error| error.reason().to_string())
 }
 
 fn get_updates(token: &str, offset: i64) -> Result<Vec<Value>, String> {
@@ -219,27 +309,101 @@ fn get_updates(token: &str, offset: i64) -> Result<Vec<Value>, String> {
     Ok(value["result"].as_array().cloned().unwrap_or_default())
 }
 
-/// Telegram caps a message at 4096 UTF-16 code units; chunk well under that.
-fn chunk_text(text: &str, max_chars: usize) -> Vec<String> {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= max_chars {
-        return vec![text.to_string()];
-    }
-    chars
-        .chunks(max_chars)
-        .map(|chunk| chunk.iter().collect())
-        .collect()
+/// Telegram caps a message at 4096 UTF-16 code units. The app already splits
+/// replies on paragraph and line boundaries; this only guards the limit.
+const MAX_MESSAGE_UNITS: usize = 4096;
+const SEND_TIMEOUT: Duration = Duration::from_secs(30);
+static SEND_LOCK: Mutex<()> = Mutex::new(());
+
+/// One message of a reply: plain text and Telegram's own formatting ranges,
+/// so nothing in the text can break a parse mode.
+#[derive(Clone, Debug, Deserialize)]
+pub struct OutgoingPart {
+    text: String,
+    #[serde(default)]
+    entities: Vec<Value>,
 }
 
-fn send_message(token: &str, chat_id: i64, text: &str) -> Result<(), String> {
-    for chunk in chunk_text(text, 3500) {
-        api_call(
-            token,
-            "sendMessage",
-            &json!({ "chat_id": chat_id, "text": chunk }),
-        )?;
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendOutcome {
+    /// `sent`, `skipped` (no bot for this Mono), `rejected` (a part was
+    /// surely not delivered) or `unknown` (a part may or may not have been).
+    status: &'static str,
+    sent: usize,
+    total: usize,
+    reason: String,
+}
+
+impl SendOutcome {
+    fn new(status: &'static str, sent: usize, total: usize, reason: String) -> Self {
+        SendOutcome {
+            status,
+            sent,
+            total,
+            reason,
+        }
     }
-    Ok(())
+}
+
+fn utf16_len(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// Sends the parts in order and stops at the first one that did not surely
+/// arrive. A formatting refusal is resent once without formatting: Telegram
+/// said no, so that cannot double the message. Nothing else is retried.
+fn send_parts(base: &str, token: &str, chat_id: i64, parts: &[OutgoingPart]) -> SendOutcome {
+    let parts: Vec<&OutgoingPart> = parts
+        .iter()
+        .filter(|part| !part.text.trim().is_empty())
+        .collect();
+    let total = parts.len();
+    for (index, part) in parts.iter().enumerate() {
+        if utf16_len(&part.text) > MAX_MESSAGE_UNITS {
+            return SendOutcome::new(
+                "rejected",
+                index,
+                total,
+                "Telegram: слишком длинная часть".into(),
+            );
+        }
+        let mut body = json!({ "chat_id": chat_id, "text": part.text });
+        if !part.entities.is_empty() {
+            body["entities"] = Value::Array(part.entities.clone());
+        }
+        let mut result = call_at(base, token, "sendMessage", &body, SEND_TIMEOUT);
+        if let Err(CallError::Rejected(reason)) = &result {
+            if !part.entities.is_empty() && reason.contains("entit") {
+                let plain = json!({ "chat_id": chat_id, "text": part.text });
+                result = call_at(base, token, "sendMessage", &plain, SEND_TIMEOUT);
+            }
+        }
+        match result {
+            Ok(_) => {}
+            Err(CallError::Rejected(reason)) => {
+                return SendOutcome::new("rejected", index, total, reason)
+            }
+            Err(CallError::Unknown(reason)) => {
+                return SendOutcome::new("unknown", index, total, reason)
+            }
+        }
+    }
+    SendOutcome::new("sent", total, total, String::new())
+}
+
+/// A short notice of our own, such as a refused file.
+fn send_plain(token: &str, chat_id: i64, text: &str) -> Result<(), String> {
+    let part = OutgoingPart {
+        text: text.to_string(),
+        entities: Vec::new(),
+    };
+    let outcome = send_parts(API, token, chat_id, &[part]);
+    if outcome.status == "sent" {
+        Ok(())
+    } else {
+        Err(outcome.reason)
+    }
 }
 
 fn poll_loop(bridge: Telegram, mono_id: String, shutdown: Arc<AtomicBool>) {
@@ -644,7 +808,13 @@ fn handle_update(bridge: &Telegram, mono_id: &str, token: &str, update: &Value) 
         match fetched {
             Ok(file) => attachment = Some(file),
             Err(notice) => {
-                let _ = send_message(token, incoming.chat_id, notice);
+                if let Err(error) = send_plain(token, incoming.chat_id, notice) {
+                    eprintln!("[doi] telegram notice not sent: {error}");
+                    lock(&bridge.inner).errors.insert(
+                        mono_id.to_string(),
+                        format!("Уведомление в Telegram не ушло: {error}"),
+                    );
+                }
                 // The caption still goes through as an ordinary message.
                 if incoming.text.trim().is_empty() {
                     return;
@@ -734,25 +904,52 @@ pub fn telegram_remove(
     Ok(status_of(&bridge))
 }
 
+/// Sends a Mono's reply to its paired chat. A Mono with no enabled, paired
+/// bot is `skipped`, not an error: most Monos have none.
 #[tauri::command]
-pub fn telegram_send(
+pub async fn telegram_send(
     bridge: State<'_, Telegram>,
     mono_id: String,
-    text: String,
-) -> Result<(), String> {
-    let (slug, chat_id) = {
+    parts: Vec<OutgoingPart>,
+) -> Result<SendOutcome, String> {
+    let bot = {
         let inner = lock(&bridge.inner);
-        let bot = inner
+        inner
             .bots
             .iter()
             .find(|bot| bot.mono_id == mono_id && bot.enabled)
-            .ok_or("Этот моно не подключён к Telegram")?;
-        (bot.slug.clone(), bot.chat_id)
+            .and_then(|bot| Some((bot.slug.clone(), bot.chat_id?)))
     };
-    let chat_id =
-        chat_id.ok_or("Бот ещё не получил ни одного сообщения — напишите ему в Telegram первым")?;
-    let token = token_for(&slug)?.ok_or_else(|| keychain_instructions(&slug))?;
-    send_message(&token, chat_id, &text)
+    let total = parts.len();
+    let Some((slug, chat_id)) = bot else {
+        return Ok(SendOutcome::new("skipped", 0, total, String::new()));
+    };
+    let token = match token_for(&slug) {
+        Ok(Some(token)) => token,
+        Ok(None) => {
+            return Ok(SendOutcome::new(
+                "rejected",
+                0,
+                total,
+                format!("в Keychain нет токена для «{slug}»"),
+            ))
+        }
+        Err(error) => {
+            return Ok(SendOutcome::new(
+                "rejected",
+                0,
+                total,
+                format!("Keychain: {}", clean_reason(&error, "")),
+            ))
+        }
+    };
+    // Off the UI thread, and one reply at a time so two never interleave.
+    tauri::async_runtime::spawn_blocking(move || {
+        let _turn = SEND_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        send_parts(API, &token, chat_id, &parts)
+    })
+    .await
+    .map_err(|_| "Telegram: отправка прервалась".to_string())
 }
 
 #[cfg(test)]
@@ -939,5 +1136,196 @@ mod tests {
         server.join().unwrap();
         // The server is gone now, so this is a transport failure.
         assert!(!get().contains("SECRET"));
+    }
+
+    /// A local stand-in for Telegram: answers each request with the next
+    /// canned response (`None` hangs up without answering) and records what
+    /// it was sent.
+    fn fake_telegram(
+        responses: Vec<Option<&'static str>>,
+    ) -> (String, thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let mut requests = Vec::new();
+            for response in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0; 4096];
+                // Read the head, then the body its Content-Length promises.
+                loop {
+                    let read = stream.read(&mut buffer).unwrap_or(0);
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..read]);
+                    let text = String::from_utf8_lossy(&request).to_string();
+                    if let Some(head_end) = text.find("\r\n\r\n") {
+                        let length = text[..head_end]
+                            .lines()
+                            .find_map(|line| {
+                                line.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|value| value.trim().parse::<usize>().unwrap_or(0))
+                            })
+                            .unwrap_or(0);
+                        if request.len() >= head_end + 4 + length {
+                            break;
+                        }
+                    }
+                }
+                requests.push(String::from_utf8_lossy(&request).to_string());
+                if let Some(body) = response {
+                    let status = if body.contains("\"ok\":true") {
+                        "200 OK"
+                    } else if body.contains("Too Many") {
+                        "429 Too Many Requests"
+                    } else if body.contains("Internal") {
+                        "502 Bad Gateway"
+                    } else {
+                        "400 Bad Request"
+                    };
+                    let reply = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    stream.write_all(reply.as_bytes()).unwrap();
+                }
+            }
+            requests
+        });
+        (base, server)
+    }
+
+    fn part(text: &str, entities: Value) -> OutgoingPart {
+        serde_json::from_value(json!({ "text": text, "entities": entities })).unwrap()
+    }
+
+    const OK: Option<&str> = Some(r#"{"ok":true,"result":{"message_id":1}}"#);
+
+    #[test]
+    fn a_reply_goes_out_part_by_part_with_its_formatting() {
+        let (base, server) = fake_telegram(vec![OK, OK]);
+        let bold = json!([{ "type": "bold", "offset": 0, "length": 3 }]);
+        let outcome = send_parts(
+            &base,
+            "SECRET",
+            7,
+            &[
+                part("Hi there", bold),
+                part("   ", json!([])),
+                part("Second", json!([])),
+            ],
+        );
+        assert_eq!(outcome, SendOutcome::new("sent", 2, 2, String::new()));
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].contains("/botSECRET/sendMessage"));
+        assert!(requests[0].contains(r#""entities":["#));
+        assert!(requests[0].contains(r#""type":"bold""#));
+        assert!(requests[1].contains(r#""text":"Second""#));
+        assert!(!requests[1].contains("entities"));
+    }
+
+    #[test]
+    fn a_refusal_stops_the_reply_and_says_why_without_the_token() {
+        let (base, server) = fake_telegram(vec![
+            OK,
+            Some(
+                r#"{"ok":false,"error_code":400,"description":"Bad Request: chat not found SECRET"}"#,
+            ),
+        ]);
+        let outcome = send_parts(
+            &base,
+            "SECRET",
+            7,
+            &[
+                part("one", json!([])),
+                part("two", json!([])),
+                part("three", json!([])),
+            ],
+        );
+        assert_eq!(outcome.status, "rejected");
+        assert_eq!((outcome.sent, outcome.total), (1, 3));
+        assert!(outcome
+            .reason
+            .contains("HTTP 400: Bad Request: chat not found"));
+        assert!(!outcome.reason.contains("SECRET"));
+        assert_eq!(server.join().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn rate_limits_are_refusals_with_the_wait() {
+        let (base, server) = fake_telegram(vec![Some(
+            r#"{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 5","parameters":{"retry_after":5}}"#,
+        )]);
+        let outcome = send_parts(&base, "T", 7, &[part("one", json!([]))]);
+        assert_eq!(outcome.status, "rejected");
+        assert!(outcome.reason.contains("HTTP 429"));
+        assert!(outcome.reason.contains("retry after 5s"));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn bad_formatting_is_resent_once_as_plain_text() {
+        let (base, server) = fake_telegram(vec![
+            Some(
+                r#"{"ok":false,"error_code":400,"description":"Bad Request: can't parse entities: bad offset"}"#,
+            ),
+            OK,
+        ]);
+        let bold = json!([{ "type": "bold", "offset": 0, "length": 99 }]);
+        let outcome = send_parts(&base, "T", 7, &[part("Hi", bold)]);
+        assert_eq!(outcome.status, "sent");
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].contains("entities"));
+        assert!(!requests[1].contains("entities"));
+    }
+
+    #[test]
+    fn an_unanswered_send_is_unknown_and_never_repeated() {
+        // The server reads the message and hangs up: it may have gone out.
+        let (base, server) = fake_telegram(vec![None]);
+        let outcome = send_parts(
+            &base,
+            "SECRET",
+            7,
+            &[part("one", json!([])), part("two", json!([]))],
+        );
+        assert_eq!(outcome.status, "unknown");
+        assert_eq!((outcome.sent, outcome.total), (0, 2));
+        assert!(!outcome.reason.contains("SECRET"));
+        assert_eq!(server.join().unwrap().len(), 1);
+
+        let (base, server) = fake_telegram(vec![Some(
+            r#"{"ok":false,"description":"Internal Server Error"}"#,
+        )]);
+        let outcome = send_parts(&base, "T", 7, &[part("one", json!([]))]);
+        assert_eq!(outcome.status, "unknown");
+        assert!(outcome.reason.contains("HTTP 502"));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn an_unreachable_server_is_a_refusal() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let outcome = send_parts(&base, "SECRET", 7, &[part("one", json!([]))]);
+        assert_eq!(outcome.status, "rejected");
+        assert!(!outcome.reason.contains("SECRET"));
+    }
+
+    #[test]
+    fn an_oversized_part_is_refused_before_sending() {
+        // 2100 emoji are 4200 UTF-16 units, though only 2100 chars.
+        let text = "😀".repeat(2100);
+        let outcome = send_parts("http://127.0.0.1:9", "T", 7, &[part(&text, json!([]))]);
+        assert_eq!(outcome.status, "rejected");
+        assert_eq!(outcome.sent, 0);
     }
 }

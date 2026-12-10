@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const sent: string[] = [];
 let onLine: ((line: string) => void) | undefined;
@@ -33,9 +33,11 @@ const {
   bindHermesSession,
   respondHermesApproval,
   sendHermesTurn,
+  steerHermesTurn,
   stopHermesSession,
 } = await import("./hermes");
-import type { HarnessEvent } from "../../core/types";
+const { hermesAdapter } = await import("./hermesAdapter");
+import { TurnNotReadyError, type HarnessEvent } from "../../core/types";
 
 const parse = () => sent.map((line) => JSON.parse(line));
 
@@ -80,6 +82,103 @@ describe("Hermes live ACP sequence", () => {
     onLine = undefined;
     onStderr = undefined;
     textFiles.clear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // doi fork: a bot's gateway may hold an accepted turn behind its own queue
+  // for as long as that takes. doi used to give up after 30 minutes (and a
+  // follow-up after 20 seconds), reporting "Not sent" for work Hermes then did.
+  it("waits for an accepted turn however long it takes and never resends it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const events: HarnessEvent[] = [];
+    const turn = sendHermesTurn({
+      sessionId: "hermes-live-slow",
+      cwd: "/repo",
+      model: "hermes:nous:hermes-4",
+      runtimeMode: "supervised",
+      text: "from telegram",
+      attachments: [],
+      onEvent: (event) => events.push(event),
+    });
+    let settled = false;
+    void turn.then(() => {
+      settled = true;
+    });
+    await initialize();
+    await newSession();
+    await waitFor(
+      () => parse().some((message) => message.method === "session/set_mode"),
+      "session/set_mode",
+    );
+    reply(
+      parse().find((message) => message.method === "session/set_mode")!.id,
+      {},
+    );
+    await waitFor(
+      () => parse().some((message) => message.method === "session/prompt"),
+      "session/prompt",
+    );
+    const prompt = parse().find(
+      (message) => message.method === "session/prompt",
+    )!;
+
+    // A mid-turn message is not sent to Hermes at all; doi queues it.
+    expect(hermesAdapter.canSteer).toBe(false);
+    await expect(
+      steerHermesTurn({
+        sessionId: "hermes-live-slow",
+        cwd: "/repo",
+        model: "hermes:nous:hermes-4",
+        text: "а это ты увидел?",
+        attachments: [],
+      }),
+    ).rejects.toBeInstanceOf(TurnNotReadyError);
+
+    await vi.advanceTimersByTimeAsync(31 * 60_000);
+    expect(settled).toBe(false);
+    expect(events.some((event) => event.type === "session.error")).toBe(false);
+
+    onLine!(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: "hermes-session-1",
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "Готово." },
+          },
+        },
+      }),
+    );
+    reply(prompt.id, { stopReason: "end_turn" });
+    await turn;
+    expect(events).toContainEqual({ type: "message.delta", text: "Готово." });
+    expect(events.some((event) => event.type === "session.error")).toBe(false);
+    expect(
+      parse().filter((message) => message.method === "session/prompt"),
+    ).toHaveLength(1);
+
+    // Work the gateway runs on its own after the turn never lands in the chat.
+    const before = events.length;
+    onLine!(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: "hermes-session-1",
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "late" },
+          },
+        },
+      }),
+    );
+    expect(events).toHaveLength(before);
+    await stopHermesSession("hermes-live-slow");
   });
 
   it("starts Hermes ACP, selects model and mode, and sends attachments", async () => {

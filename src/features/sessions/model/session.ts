@@ -277,6 +277,12 @@ export type MonoSessionCompletion = {
   sessionCount?: number;
 };
 
+/**
+ * doi fork: where a user's message came from. Only the app sets it (the
+ * Telegram bridge), never the message's text; absent means typed in doi.
+ */
+export type MessageSource = "telegram";
+
 export type QueuedMessage = {
   id: string;
   /** User bubble already shown optimistically in a Mono's conversation. */
@@ -288,6 +294,7 @@ export type QueuedMessage = {
   intent?: TurnIntent;
   /** An app notification that must wait for an idle Mono, never steer its work. */
   monoSessionCompletion?: MonoSessionCompletion;
+  messageSource?: MessageSource;
   /** Delivery failed; the message remains available to retry or edit. */
   error?: string;
 };
@@ -344,6 +351,8 @@ export type Block = {
   intent?: Extract<TurnIntent, "plan" | "orchestrate">;
   /** Stable CLI request that submitted this turn, for safe retries. */
   appRequestId?: string;
+  /** doi fork: a user message that arrived from outside doi (Telegram). */
+  messageSource?: MessageSource;
   /** Provider-reported token metrics for this user turn, when available. */
   turnMetrics?: TurnMetrics;
   tool?: {

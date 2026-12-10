@@ -66,7 +66,11 @@ type Resume = { acpSessionId: string; cwd: string };
 const INIT_TIMEOUT_MS = 90_000;
 const SESSION_TIMEOUT_MS = 120_000;
 const CONTROL_TIMEOUT_MS = 20_000;
-const PROMPT_TIMEOUT_MS = 30 * 60_000;
+// doi fork: no clock on an accepted session/prompt. A bot's gateway queues
+// it behind whatever the bot is already doing and answers only when this turn
+// has run, however long that takes; giving up early reported a turn as failed
+// while Hermes went on to run it. The child exiting, Stop and Cancel still
+// end the wait.
 const BACKGROUND_POLL_MS = 500;
 const TRANSCRIPT_TAIL_CHARS = 6_000;
 
@@ -107,6 +111,11 @@ export async function sendHermesTurn(input: SendTurnInput): Promise<void> {
       } catch (error) {
         if (live.cancelled) return;
         throw error;
+      } finally {
+        // doi fork: a bot's gateway can run work doi never sent (its own
+        // queue, schedules). Streamed into a chat with no turn running, it
+        // showed text that vanished again as each tool call folded it away.
+        live.muteUpdates = true;
       }
     });
 
@@ -147,16 +156,18 @@ async function findBotChat(acp: AcpClient): Promise<string | undefined> {
   return undefined;
 }
 
-/** Hermes redirects a concurrent text prompt, or queues it when redirect is unavailable. */
+/**
+ * doi fork: Hermes takes no follow-up mid-turn (`canSteer: false`), so doi
+ * holds it in its own queue and sends it as the next turn. A second
+ * session/prompt during a turn is a whole new turn to a bot's gateway: its
+ * reply arrives only after that later turn, outside the one doi is running,
+ * so the message read as "Not sent" and its answer reached no one.
+ */
 export async function steerHermesTurn(input: SteerTurnInput): Promise<void> {
-  const live = liveByThread.get(input.sessionId);
-  if (!live) throw new TurnNotReadyError("No active Hermes Agent session");
-  const blocks = hermesPromptBlocks(input.text, input.attachments);
-  if (blocks.length === 0) return;
-  await live.acp.request(
-    "session/prompt",
-    { sessionId: live.acpSessionId, prompt: blocks },
-    CONTROL_TIMEOUT_MS,
+  throw new TurnNotReadyError(
+    liveByThread.has(input.sessionId)
+      ? "Hermes Agent takes follow-ups after the current turn"
+      : "No active Hermes Agent session",
   );
 }
 
@@ -440,7 +451,6 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
       const pending = live.acp.request(
         "session/prompt",
         { sessionId: live.acpSessionId, prompt: blocks },
-        PROMPT_TIMEOUT_MS,
       );
       if (!accepted) {
         accepted = true;
