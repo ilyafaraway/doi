@@ -12,6 +12,7 @@ import {
 } from "../../features/sessions/model/models";
 import {
   newSession,
+  type Block,
   type Session,
   type Attachment,
 } from "../../features/sessions/model/session";
@@ -21,6 +22,10 @@ import {
   type WorkspaceTab,
 } from "../../features/workspace/model/layout";
 import type { SubmissionAcceptance } from "./submissionAcceptance";
+
+export function accountNoteBlock(text: string): Block {
+  return { id: crypto.randomUUID(), role: "system", text, notice: "account" };
+}
 
 /** Complete the workspace handoff before the receiver acknowledges the launch. */
 export async function acceptQuickLaunch(
@@ -84,6 +89,9 @@ export async function acceptQuickLaunch(
     );
   session.id = deliveryId;
   if (!existing && launch.sidebarHidden) session.sidebarHidden = true;
+  // doi fork: only a brand-new session takes the priority's account.
+  if (!existing && launch.providerAccountId)
+    session.providerAccountId = launch.providerAccountId;
   if (launch.modelSettings) {
     session.modelSettings = mergeModelSettings(
       resolveModel(session.harness, session.model),
@@ -129,9 +137,19 @@ export async function acceptQuickLaunch(
   ) {
     throw new Error("The workspace could not accept the queued session yet.");
   }
+  // doi fork: say on the thread which subscription it took.
+  const note = launch.accountNote
+    ? accountNoteBlock(launch.accountNote)
+    : undefined;
   workspace.updateSessions((sessions) =>
     sessions.map((item) =>
-      item.id === deliveryId ? { ...item, quickLaunchAccepted: true } : item,
+      item.id === deliveryId
+        ? {
+            ...item,
+            quickLaunchAccepted: true,
+            ...(note ? { blocks: [...item.blocks, note] } : {}),
+          }
+        : item,
     ),
   );
 }

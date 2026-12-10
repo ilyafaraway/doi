@@ -39,6 +39,9 @@ export function sanitizeMonoSpawnedSessions(
         title: item.title.trim().slice(0, 300) || "Agent session",
         harness: item.harness,
         model: item.model,
+        ...(typeof item.accountNote === "string" && item.accountNote
+          ? { accountNote: item.accountNote.slice(0, 600) }
+          : {}),
       });
   }
   return [...result.values()];
@@ -67,6 +70,30 @@ export function recordMonoSpawnedSession(
     monoSpawnedSessions: [...(block.monoSpawnedSessions ?? []), launched],
   };
   return { ...mono, blocks };
+}
+
+/** doi fork: a thread moved to another subscription before doing any work. */
+export function updateMonoSpawnedSession(
+  mono: Session,
+  launched: MonoSpawnedSession,
+): Session {
+  let changed = false;
+  const blocks = mono.blocks.map((block) => {
+    if (
+      !block.monoSpawnedSessions?.some(
+        (entry) => entry.sessionId === launched.sessionId,
+      )
+    )
+      return block;
+    changed = true;
+    return {
+      ...block,
+      monoSpawnedSessions: block.monoSpawnedSessions.map((entry) =>
+        entry.sessionId === launched.sessionId ? launched : entry,
+      ),
+    };
+  });
+  return changed ? { ...mono, blocks } : mono;
 }
 
 type SessionReceipt = {
@@ -195,7 +222,9 @@ export function launchedSessionState(session: Session): LaunchedSessionState {
   if (sessionNeedsInput(session)) return "input";
   if (session.busy) return "working";
   if (sessionDraftBlock(session)) return "draft";
-  const notice = session.blocks[session.blocks.length - 1]?.notice;
+  const notice = [...session.blocks]
+    .reverse()
+    .find((block) => block.notice !== "account")?.notice;
   if (notice === "error") return "failed";
   if (notice === "interrupt") return "stopped";
   return "done";

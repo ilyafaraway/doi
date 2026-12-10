@@ -1226,6 +1226,31 @@ fn logout_default_provider_account(provider: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// doi fork: variables that would move a CLI's own login from its
+/// subscription to API billing. Named profiles have them stripped below.
+fn api_billing_env(provider: &str) -> &'static [&'static str] {
+    match provider {
+        "claude" => &[
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_BASE_URL",
+            "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_CODE_USE_VERTEX",
+        ],
+        "codex" => &["OPENAI_API_KEY", "CODEX_API_KEY"],
+        _ => &[],
+    }
+}
+
+/// doi fork: asked before the subscription priority uses a default login.
+/// Only a yes or no leaves the host, never a value.
+#[tauri::command]
+pub fn provider_default_login_overridden(provider: String) -> bool {
+    api_billing_env(&provider)
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
+}
+
 fn apply_provider_account(
     app: &AppHandle,
     cmd: &mut Command,

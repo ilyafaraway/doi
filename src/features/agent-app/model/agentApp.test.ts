@@ -1518,3 +1518,128 @@ describe("agent app commands", () => {
     ).rejects.toThrow("body is required");
   });
 });
+
+// doi fork: subscription priority for a Mono's new threads.
+describe("sessions.start with a subscription priority", () => {
+  const priority = [
+    { provider: "claude" as const, accountId: "a" },
+    { provider: "codex" as const, accountId: "c" },
+  ];
+  const picked = {
+    chosen: { entry: priority[1], name: "Codex · c", usageKnown: true },
+    skipped: [{ name: "Claude Code · a", reason: "5h limit used up" }],
+  };
+  function mono() {
+    const { source, host } = fixture();
+    host.isMono = () => true;
+    host.monoOf = () => ({ id: "mono", projects: [source.cwd] });
+    host.accountPriority = () => priority;
+    host.pickAccount = vi.fn(async () => picked);
+    host.noAccount = vi.fn();
+    return { source, host };
+  }
+  const started = (host: AgentAppHost) =>
+    vi.mocked(host.start).mock.calls[0][0];
+
+  it("gives the new thread the picked account and says why", async () => {
+    const { source, host } = mono();
+    source.harness = "claude";
+    const result = await handleAgentApp(source, "r1", "sessions.start", {
+      prompt: "Do it",
+      effort: "not-a-codex-effort",
+    }, host);
+    // The harness was left open, so a Claude effort is dropped, not rejected.
+    expect(started(host)).toMatchObject({
+      harness: "codex",
+      providerAccountId: "c",
+    });
+    expect(result).toMatchObject({
+      accountNote:
+        "Account: Codex · c. Skipped: Claude Code · a (5h limit used up).",
+    });
+  });
+
+  it("keeps a named provider to that provider's accounts", async () => {
+    const { source, host } = mono();
+    await handleAgentApp(source, "r1", "sessions.start", {
+      prompt: "Do it",
+      harness: "codex",
+    }, host);
+    expect(host.pickAccount).toHaveBeenCalledWith([priority[1]], source.cwd);
+    expect(started(host).accountNote).toContain("Kept to Codex accounts");
+  });
+
+  it("starts nothing and reports it when no account is available", async () => {
+    const { source, host } = mono();
+    host.pickAccount = vi.fn(async () => ({ skipped: picked.skipped }));
+    await expect(
+      handleAgentApp(source, "r1", "sessions.start", { prompt: "Do it" }, host),
+    ).rejects.toThrow("No subscription is available");
+    expect(host.start).not.toHaveBeenCalled();
+    expect(host.noAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves drafts, replays and priority-less launches alone", async () => {
+    const draft = mono();
+    draft.source.harness = "codex";
+    await handleAgentApp(draft.source, "r1", "sessions.start", {
+      prompt: "Later",
+      draft: true,
+    }, draft.host);
+    expect(draft.host.pickAccount).not.toHaveBeenCalled();
+    expect(started(draft.host).providerAccountId).toBeUndefined();
+
+    const replay = mono();
+    replay.host.session = vi.fn(async (id) => ({
+      ...newSession("codex", replay.source.cwd),
+      id,
+      providerAccountId: "c",
+    }));
+    await handleAgentApp(replay.source, "r1", "sessions.start", {
+      prompt: "Do it",
+    }, replay.host);
+    expect(replay.host.pickAccount).not.toHaveBeenCalled();
+
+    const off = mono();
+    off.host.accountPriority = () => undefined;
+    await handleAgentApp(off.source, "r1", "sessions.start", {
+      prompt: "Do it",
+    }, off.host);
+    expect(off.host.pickAccount).not.toHaveBeenCalled();
+  });
+
+  it("does not accept an account from the caller", async () => {
+    const { source, host } = mono();
+    await expect(
+      handleAgentApp(source, "r1", "sessions.start", {
+        prompt: "Do it",
+        providerAccountId: "c",
+      }, host),
+    ).rejects.toThrow("Unknown sessions.start fields");
+  });
+
+  it("shows a routed thread's account through sessions.read", async () => {
+    const { source, host } = mono();
+    host.session = vi.fn(async (id) => ({
+      ...newSession("codex", source.cwd),
+      id,
+      blocks: [
+        {
+          id: "n",
+          role: "system" as const,
+          text: "Account: Codex · c.",
+          notice: "account" as const,
+        },
+      ],
+    }));
+    expect(
+      await handleAgentApp(
+        source,
+        "r2",
+        "sessions.read",
+        { sessionId: "other" },
+        host,
+      ),
+    ).toMatchObject({ accountNote: "Account: Codex · c." });
+  });
+});

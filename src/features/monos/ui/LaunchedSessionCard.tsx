@@ -97,7 +97,7 @@ export function LaunchedSessionCard({
     launch.harness,
   );
   const status = view ? STATUS[view.state] : undefined;
-  return (
+  const card = (
     <button
       type="button"
       data-launched-session={launch.sessionId}
@@ -125,5 +125,15 @@ export function LaunchedSessionCard({
         <span className="min-w-0 truncate">{projectName(launch.cwd)}</span>
       </span>
     </button>
+  );
+  // doi fork: the subscription picked for it, and why others were skipped.
+  if (!launch.accountNote) return card;
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      {card}
+      <p className="max-w-[min(32rem,100%)] px-1 font-sans text-[11px] leading-snug text-content/45">
+        {launch.accountNote}
+      </p>
+    </div>
   );
 }
