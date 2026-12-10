@@ -38,7 +38,7 @@ const MAX_DOCUMENT_BYTES: u64 = crate::fs::MAX_ATTACHMENT_EMBED_BYTES;
 const DOCUMENT_TIMEOUT: Duration = Duration::from_secs(60);
 const DOCUMENT_FAILED: &str = "Не получилось получить файл из Telegram. Пришлите его ещё раз.";
 const DOCUMENT_UNSUPPORTED: &str =
-    "Такой файл не принимаю. Можно PDF, Word, Excel, PowerPoint, текст, код и картинки PNG, JPEG, GIF, WebP.";
+    "Такой файл не принимаю. Можно PDF, Word, Excel, PowerPoint, текст, код, ZIP-архивы и картинки PNG, JPEG, GIF, WebP.";
 const DOCUMENT_TOO_BIG: &str =
     "Файл слишком большой: принимаю до 20 МБ, а картинки файлом до 3,5 МБ.";
 /// Said for media doi cannot take in (voice, video, stickers and the like), so
@@ -574,6 +574,8 @@ fn document_type(extension: &str) -> Option<(&'static str, Content)> {
             Zip,
         ),
         "rtf" => ("application/rtf", Rtf),
+        // Kept as a file: never unpacked or run here.
+        "zip" => ("application/zip", Zip),
         "png" => ("image/png", Png),
         "jpg" | "jpeg" => ("image/jpeg", Jpeg),
         "gif" => ("image/gif", Gif),
@@ -598,6 +600,26 @@ fn document_type(extension: &str) -> Option<(&'static str, Content)> {
         }
         _ => return None,
     })
+}
+
+/// The type Telegram reports for a `.zip`: a ZIP type, or a generic one some
+/// clients send, since the bytes are checked for the ZIP signature anyway.
+/// Other formats keep going by their extension alone, as before.
+fn telegram_mime_fits(extension: &str, mime: Option<&str>) -> bool {
+    if extension != "zip" {
+        return true;
+    }
+    match mime.map(|mime| mime.trim().to_ascii_lowercase()) {
+        None => true,
+        Some(mime) => matches!(
+            mime.as_str(),
+            "" | "application/zip"
+                | "application/x-zip"
+                | "application/x-zip-compressed"
+                | "multipart/x-zip"
+                | "application/octet-stream"
+        ),
+    }
 }
 
 /// The sender's file name, cut down to a harmless leaf: no folders, control or
@@ -628,6 +650,9 @@ fn wanted_document(document: &Value) -> Result<Wanted, &'static str> {
         .and_then(document_name)
         .ok_or(DOCUMENT_UNSUPPORTED)?;
     let (mime, content) = document_type(&extension).ok_or(DOCUMENT_UNSUPPORTED)?;
+    if !telegram_mime_fits(&extension, document["mime_type"].as_str()) {
+        return Err(DOCUMENT_UNSUPPORTED);
+    }
     let limit = if content.is_image() {
         MAX_PHOTO_BYTES
     } else {
@@ -1344,7 +1369,6 @@ mod tests {
         assert_eq!(docx.content, Content::Zip);
 
         for name in [
-            "a.zip",
             "setup.exe",
             "run.command",
             "voice.ogg",
@@ -1366,6 +1390,104 @@ mod tests {
             document("a.png", MAX_PHOTO_BYTES + 1).unwrap_err(),
             DOCUMENT_TOO_BIG
         );
+    }
+
+    fn zip_message(name: &str, mime: Option<&str>, size: u64) -> Value {
+        let mut message = document_message(1, "private", name, size);
+        if let Some(mime) = mime {
+            message["document"]["mime_type"] = json!(mime);
+        }
+        message
+    }
+
+    #[test]
+    fn a_zip_from_the_paired_chat_is_taken_as_a_plain_file() {
+        for mime in [
+            None,
+            Some("application/zip"),
+            Some("application/x-zip-compressed"),
+            Some("application/octet-stream"),
+        ] {
+            let mut message = zip_message("Проект v2.ZIP", mime, 10);
+            message["caption"] = json!("лови архив");
+            let incoming = admit(&mut bot(Some(1)), &message).expect("admitted");
+            assert_eq!(incoming.text, "лови архив");
+            let wanted = incoming.file.unwrap().unwrap();
+            assert_eq!(wanted.name, "Проект v2.zip", "{mime:?}");
+            assert_eq!(wanted.mime, "application/zip");
+            assert_eq!(wanted.content, Content::Zip);
+            assert_eq!(wanted.limit, MAX_DOCUMENT_BYTES);
+            assert!(!wanted.photo);
+        }
+        // Without a caption too.
+        let bare = admit(&mut bot(Some(1)), &zip_message("a.zip", None, 10)).unwrap();
+        assert_eq!(bare.text, "");
+        assert!(bare.file.unwrap().is_ok());
+    }
+
+    #[test]
+    fn a_zip_keeps_the_document_limits() {
+        let refused = |message: &Value| {
+            admit(&mut bot(Some(1)), message).unwrap().file.unwrap().unwrap_err()
+        };
+        // A type that says it is something else is refused before download.
+        for mime in ["application/vnd.android.package-archive", "application/x-msdownload", "text/html"] {
+            assert_eq!(refused(&zip_message("a.zip", Some(mime), 10)), DOCUMENT_UNSUPPORTED, "{mime}");
+        }
+        assert_eq!(
+            refused(&zip_message("a.zip", None, MAX_DOCUMENT_BYTES + 1)),
+            DOCUMENT_TOO_BIG
+        );
+        // Only the paired private chat, and a file never pairs a bot.
+        let from = |chat, kind| {
+            let mut message = zip_message("a.zip", Some("application/zip"), 10);
+            message["chat"] = json!({ "id": chat, "type": kind });
+            message
+        };
+        assert!(admit(&mut bot(Some(1)), &from(2, "private")).is_none());
+        assert!(admit(&mut bot(Some(1)), &from(1, "group")).is_none());
+        let mut unpaired = bot(None);
+        assert!(admit(&mut unpaired, &from(1, "private")).is_none());
+        assert_eq!(unpaired.chat_id, None);
+        // The name is cut to a harmless leaf.
+        let wanted = admit(&mut bot(Some(1)), &zip_message("../../evil.zip", None, 10))
+            .unwrap()
+            .file
+            .unwrap()
+            .unwrap();
+        assert_eq!(wanted.name, "evil.zip");
+        // Other formats still go by extension alone, whatever the type says.
+        let mut pdf = document_message(1, "private", "a.pdf", 10);
+        pdf["document"]["mime_type"] = json!("application/octet-stream");
+        assert!(admit(&mut bot(Some(1)), &pdf).unwrap().file.unwrap().is_ok());
+    }
+
+    #[test]
+    fn a_stored_zip_is_only_the_bytes_received_never_unpacked_or_runnable() {
+        use std::os::unix::fs::PermissionsExt;
+        let wanted = admit(&mut bot(Some(1)), &zip_message("a.zip", None, 10))
+            .unwrap()
+            .file
+            .unwrap()
+            .unwrap();
+        // An empty archive still carries a local header in real files; the
+        // signature check needs one.
+        let bytes = b"PK\x03\x04\x14\x00rest-of-archive";
+        assert!(wanted.content.matches(bytes));
+        assert!(!wanted.content.matches(b"MZ\x90\x00 not a zip"));
+        assert!(!wanted.content.matches(b"<html>"));
+        let stored = store_file(&wanted, bytes).unwrap();
+        let path = std::path::PathBuf::from(stored["path"].as_str().unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert!(path.extension().is_some_and(|ext| ext == "zip"));
+        assert_eq!(stored["mimeType"], "application/zip");
+        assert!(stored["data"].is_null());
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        // Nothing was unpacked beside it.
+        let stem = path.file_stem().unwrap().to_string_lossy().to_string();
+        assert!(!path.with_file_name(&stem).exists());
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
