@@ -88,6 +88,8 @@ export type Tab = {
   appView?: AppView;
   /** A Mono open as a tab; its name is the title. */
   mono?: { mascot: string; color: string; status: MonoState["status"] };
+  /** doi fork: Mono layout — the space's Mono: first, never scrolls away or closes. */
+  pinned?: boolean;
   /** Project folder name, e.g. `agent-terminal`. */
   project: string;
   /** Focused conversation title; empty for a fresh session. */
@@ -253,6 +255,7 @@ export function tabStripOverflow(
 }
 
 export function titleTabClosable(tab: Tab, tabCount: number): boolean {
+  if (tab.pinned) return false; // doi fork: Mono layout
   return tabCount > 1 || !tab.blank;
 }
 
@@ -842,7 +845,18 @@ function TitleBarComponent({
         }
       : undefined;
   }, [activeId, onPlaceOnPane]);
-  const sortable = useAnimatedReorder(tabIds, onReorder, "x", externalTabDrop);
+  // doi fork: Mono layout — the pinned Mono tab sits outside the scrolling
+  // strip, so it neither scrolls away nor joins a drag.
+  const pinnedTab = tabs.find((tab) => tab.pinned);
+  const sortableIds = pinnedTab
+    ? tabIds.filter((id) => id !== pinnedTab.id)
+    : tabIds;
+  const sortable = useAnimatedReorder(
+    sortableIds,
+    onReorder,
+    "x",
+    externalTabDrop,
+  );
   const paneToTabDrop = useExternalTitleTabDrop();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const setTabStripRef = useCallback(
@@ -1277,7 +1291,7 @@ function TitleBarComponent({
           <MonoTitle look={mono.look} state={mono.state} />
         ) : (
           <div
-            className="relative h-full min-w-0 flex-1 overflow-hidden"
+            className="relative flex h-full min-w-0 flex-1 overflow-hidden"
             onWheel={(event) => {
               const el = tabStripRef.current;
               if (!el || el.scrollWidth <= el.clientWidth) return;
@@ -1286,6 +1300,38 @@ function TitleBarComponent({
               }
             }}
           >
+            {/* doi fork: Mono layout — the space's Mono, pinned first. */}
+            {pinnedTab ? (
+              <div
+                className="flex h-full w-48 min-w-28 shrink-0 items-center pl-1.5"
+                data-title-tab-id={pinnedTab.id}
+                data-pinned-title-tab
+                data-tauri-drag-region="false"
+              >
+                <TitleTabItem
+                  tab={pinnedTab}
+                  active={pinnedTab.id === activeId}
+                  closable={false}
+                  canDrag={false}
+                  sortable={sortable}
+                  onSelect={onSelect}
+                  onClose={onClose}
+                  onPinFile={onPinFile}
+                  onContextMenu={(tabId, event) =>
+                    setTabMenu({ tabId, x: event.clientX, y: event.clientY })
+                  }
+                  itemRef={
+                    pinnedTab.id === activeId
+                      ? () => {
+                          // Always in view; the strip has nothing to scroll to.
+                          activeTabRef.current = null;
+                        }
+                      : undefined
+                  }
+                />
+              </div>
+            ) : null}
+            <div className="relative h-full min-w-0 flex-1">
             {tabOverflow.left ? (
               <TabStripChevron side="left" onClick={() => scrollTabsBy(-1)} />
             ) : null}
@@ -1299,6 +1345,7 @@ function TitleBarComponent({
             >
               {displayed.map((entry) => {
                 const tab = entry.item;
+                if (pinnedTab && tab.id === pinnedTab.id) return null;
                 const shell = (
                   <div
                     ref={entry.closing ? undefined : tabNodeRef(tab.id)}
@@ -1380,6 +1427,7 @@ function TitleBarComponent({
                   <Plus className="size-3.5" strokeWidth={1.75} />
                 </button>
               ) : null}
+            </div>
             </div>
           </div>
         )}

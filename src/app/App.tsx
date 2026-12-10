@@ -34,6 +34,10 @@ import {
   useSpaces,
 } from "../features/spaces/model/spaces";
 import {
+  pinTabFirst,
+  withSpaceMonoTab,
+} from "../features/spaces/model/spaceMonoTab"; // doi fork: Mono layout
+import {
   ALL_PROJECTS_GROUP,
   loadInboxScopeGroup,
   saveInboxScopeGroup,
@@ -1184,7 +1188,8 @@ function titleTabsEqual(a: TitleTab[], b: TitleTab[]): boolean {
       tab.blank === other.blank &&
       tab.terminal === other.terminal &&
       tab.previewFileId === other.previewFileId &&
-      tab.groupId === other.groupId
+      tab.groupId === other.groupId &&
+      tab.pinned === other.pinned // doi fork: Mono layout
     );
   });
 }
@@ -12844,7 +12849,16 @@ function Workspace({
     [onOpenApprovalSession],
   );
 
-  const orderedTitleTabs: TitleTab[] = orderByIds(
+  // doi fork: Mono layout — the active space's Mono, pinned as the first tab.
+  const pinnedSpaceMonoId =
+    insetLayout &&
+    monosEnabled &&
+    monoSpaceCwds &&
+    monoSpace?.monoId &&
+    findMono(monoSpace.monoId)
+      ? monoSpace.monoId
+      : undefined;
+  const unpinnedTitleTabs: TitleTab[] = orderByIds(
     [
       ...deckProjectTabs.map((tab) =>
         toTitleTab(tab, sessions, dirtyFiles, unseenFinishedIds),
@@ -12864,7 +12878,9 @@ function Workspace({
               files: [],
             }))
         : []),
-      ...shownMonoTabs.flatMap((monoId): TitleTab[] => {
+      // doi fork: Mono layout — the space's Mono keeps its tab, opened or not.
+      ...withSpaceMonoTab(shownMonoTabs, pinnedSpaceMonoId).flatMap(
+        (monoId): TitleTab[] => {
         const mono = findMono(monoId);
         // Each Space shows its own Mono, even with no project tab underneath.
         if (!mono) return [];
@@ -12892,25 +12908,21 @@ function Workspace({
             harnesses: [],
             busyHarnesses: [],
             files: [],
+            ...(monoId === pinnedSpaceMonoId ? { pinned: true } : {}),
           },
         ];
-      }),
+        },
+      ),
     ],
     insetLayout ? titleTabOrder : [],
   );
   // doi fork: Mono layout — the active space's Mono tab always stands first,
   // however many tabs are open or wherever it was dragged.
   // Other Monos' tabs keep their places.
-  const spaceMonoId = monoSpaceCwds
-    ? monoSpaces.find((item) => item.id === monoActiveSpaceId)?.monoId
-    : undefined;
-  const spaceMonoTabAt = spaceMonoId
-    ? orderedTitleTabs.findIndex((tab) => tab.id === monoTabId(spaceMonoId))
-    : -1;
-  if (spaceMonoTabAt > 0) {
-    const [spaceMonoTab] = orderedTitleTabs.splice(spaceMonoTabAt, 1);
-    orderedTitleTabs.unshift(spaceMonoTab);
-  }
+  const orderedTitleTabs = pinTabFirst(
+    unpinnedTitleTabs,
+    pinnedSpaceMonoId ? monoTabId(pinnedSpaceMonoId) : undefined,
+  );
   // Like a browser, a Mono or app tab can be the only tab. The project's lone
   // blank session tab stays underneath, out of the strip, until closing the
   // last of them shows it again.
@@ -13734,6 +13746,8 @@ function Workspace({
   /** Closing a Mono's tab puts its view away when it is the one shown. */
   const onCloseMonoTab = useCallback(
     (monoId: string, selectNeighbor = true) => {
+      // doi fork: Mono layout — the space's pinned Mono tab never closes.
+      if (monoId === pinnedSpaceMonoId) return;
       const navigation = displayedTabNavigation.current;
       const id = monoTabId(monoId);
       const showing = navigation.activeId === id;
@@ -13750,7 +13764,7 @@ function Workspace({
         else if (showing) closeMonoView();
       });
     },
-    [closeMonoView],
+    [closeMonoView, pinnedSpaceMonoId],
   );
   const closeViewTab = useCallback(
     (id: string, selectNeighbor?: boolean) => {
