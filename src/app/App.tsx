@@ -84,12 +84,13 @@ import {
   accountNoteBlock,
 } from "./model/quickLaunchSession";
 // doi fork: subscription priority for a Mono's new threads.
-import { accountFallbackSettlement } from "./model/accountFallback";
+import { takeOverRefusedTurn } from "./model/accountPool";
 import {
   accountName,
   accountPriorityFor,
   noteAccountRefusal,
   pickMonoAccount,
+  pooledPriority,
 } from "../features/monos/model/monoAccountRoute";
 import { useWorkspaceNavigation } from "./hooks/useWorkspaceNavigation";
 import { useIdleSessionDetach } from "./hooks/useIdleSessionDetach";
@@ -1011,6 +1012,10 @@ type SubmitOptions = ComposerTurnOptions & {
   refreshTitle?: boolean;
   /** Internal guard for the retry after resolving a renamed project. */
   projectLocationReady?: boolean;
+  /** doi fork: what the agent receives instead of the shown message. */
+  sendText?: string;
+  /** doi fork: accounts already refused while carrying this turn on. */
+  poolTried?: string[];
 };
 
 type Submit = (
@@ -7533,6 +7538,18 @@ function Workspace({
     [invalidateLoadedSession],
   );
 
+  // doi fork: set below, once the callbacks it needs exist.
+  const accountPoolRef = useRef<
+    (
+      sessionId: string,
+      turn: {
+        text: string;
+        attachments: Attachment[];
+        options?: SubmitOptions;
+      },
+      outcome: ControlOutcome,
+    ) => boolean
+  >(() => false);
   const submitSession = useCallback(
     (
       sessionId: string,
@@ -7774,6 +7791,7 @@ function Workspace({
         isNativeCommandPrompt(submittedText, current.harness);
       const ciContext = options?.ciRepair?.prompt ?? options?.ciContext;
       const harnessText =
+        options?.sendText ??
         options?.ciRepair?.prompt ??
         (rawCommand ? submittedText : composeNoteMessage(noteCard, promptText));
 
@@ -9106,11 +9124,17 @@ function Workspace({
         .finally(() => {
           editedResend?.reject();
           if (editedResend) editedResends.finish(sessionId);
-          options?.onSettled?.(
+          const outcome: ControlOutcome =
             turnGen.current.get(sessionId) !== gen
               ? { status: "cancelled", text: controlText }
-              : controlOutcome,
+              : controlOutcome;
+          // doi fork: a pooled thread whose limit ran out carries on.
+          const pooled = accountPoolRef.current(
+            sessionId,
+            { text, attachments, options },
+            outcome,
           );
+          if (!pooled) options?.onSettled?.(outcome);
         });
       return true;
     },
@@ -9552,6 +9576,100 @@ function Workspace({
   launchQuickSessionRef.current = launchQuickSession;
   const submitSessionRef = useRef(submitSession);
   submitSessionRef.current = submitSession;
+  accountPoolRef.current = (sessionId, turn, outcome) => {
+    const find = () =>
+      sessionsRef.current.find((session) => session.id === sessionId);
+    const session = find();
+    if (!session || isMonoSession(sessionId) || orchestrator.run(sessionId))
+      return false;
+    const change = (next: (current: Session) => Session) =>
+      void updateSessionState(sessionsRef, setSessions, (all) =>
+        all.map((entry) => (entry.id === sessionId ? next(entry) : entry)),
+      );
+    const options = turn.options;
+    return takeOverRefusedTurn({
+      priority: pooledPriority(session, habitRunMono(sessionId)),
+      tried: options?.poolTried ?? [],
+      outcome,
+      done: (final) => options?.onSettled?.(final),
+      defer: (run) => void window.setTimeout(run, 50),
+      host: {
+        getSession: find,
+        replaceSession: (next) => change(() => next),
+        accountName,
+        noteRefusal: noteAccountRefusal,
+        pick: (entries) => pickMonoAccount(entries, session.cwd),
+        forget: (current) => forgetHarnessSession(current.harness, sessionId),
+        carry: async (current, toAccountId) => {
+          if (
+            (current.harness !== "claude" && current.harness !== "codex") ||
+            !current.providerSessionId
+          )
+            throw new Error("Nothing to carry");
+          await transferHarnessSessionAccount({
+            harness: current.harness,
+            threadId: sessionId,
+            providerSessionId: current.providerSessionId,
+            cwd: sessionWorkCwd(current),
+            fromAccountId: current.providerAccountId,
+            toAccountId,
+            blocks: current.blocks,
+          });
+        },
+        resend: async (poolTried) =>
+          submitSessionRef.current(sessionId, turn.text, turn.attachments, {
+            ...options,
+            queuedMessageId: undefined,
+            poolTried,
+          }),
+        proceed: async (next) =>
+          submitSessionRef.current(sessionId, next.text, [], {
+            sendText: next.sendText,
+            poolTried: next.tried,
+            onSettled: options?.onSettled,
+            ...(options?.intent === "plan" ? { intent: "plan" } : {}),
+          }),
+        releaseQueue: () =>
+          change((current) =>
+            current.queuedMessages?.length
+              ? {
+                  ...current,
+                  queueStatus: "active",
+                  queuedMessages: current.queuedMessages.map((message) => ({
+                    ...message,
+                    error: undefined,
+                  })),
+                }
+              : current,
+          ),
+        note: (text) => {
+          const block = accountNoteBlock(text);
+          change((current) => ({
+            ...current,
+            blocks: [...current.blocks, block],
+          }));
+        },
+        // The card in the chat that started the thread follows it.
+        moved: (current, accountNote) => {
+          const before = new Set(sessionsRef.current);
+          const next = updateSessionState(sessionsRef, setSessions, (all) =>
+            all.map((entry) =>
+              updateMonoSpawnedSession(entry, {
+                sessionId,
+                cwd: current.cwd,
+                title: current.title,
+                harness: current.harness,
+                model: current.model,
+                accountNote,
+              }),
+            ),
+          );
+          for (const entry of next)
+            if (!before.has(entry)) persistSession(entry);
+        },
+      },
+    });
+  };
   const saveDraftRef = useRef(onSaveDraft);
   saveDraftRef.current = onSaveDraft;
   const ensureOpenSessionRef = useRef(ensureOpenSession);
@@ -12069,67 +12187,6 @@ function Workspace({
                     launch.prompt,
                   )
                 : undefined;
-              // doi fork: a refusal before any work moves the thread to the
-              // next subscription; the Mono hears only the final outcome.
-              const settle =
-                launch.providerAccountId && !launch.draft
-                  ? accountFallbackSettlement({
-                      fallbacks: launch.accountFallbacks ?? [],
-                      skipped: launch.accountSkipped ?? [],
-                      onSettled,
-                      host: {
-                        getSession: () =>
-                          sessionsRef.current.find((entry) => entry.id === id),
-                        replaceSession: (next) => {
-                          sessionsRef.current = sessionsRef.current.map(
-                            (entry) => (entry.id === id ? next : entry),
-                          );
-                          setSessions(sessionsRef.current);
-                        },
-                        accountName,
-                        noteRefusal: noteAccountRefusal,
-                        pick: (entries) =>
-                          pickMonoAccount(entries, launch.cwd),
-                        forget: (session) =>
-                          forgetHarnessSession(session.harness, id),
-                        submit: async (next) =>
-                          submitSessionRef.current(id, launch.prompt, [], {
-                            appRequestId: id,
-                            onSettled: next,
-                          }),
-                        note: (text) => {
-                          const block = accountNoteBlock(text);
-                          sessionsRef.current = sessionsRef.current.map(
-                            (entry) =>
-                              entry.id === id
-                                ? {
-                                    ...entry,
-                                    blocks: [...entry.blocks, block],
-                                  }
-                                : entry,
-                          );
-                          setSessions(sessionsRef.current);
-                        },
-                        moved: (session, note) => {
-                          sessionsRef.current = sessionsRef.current.map(
-                            (entry) =>
-                              entry.id === source.id
-                                ? updateMonoSpawnedSession(entry, {
-                                    sessionId: id,
-                                    cwd: session.cwd,
-                                    title: session.title,
-                                    harness: session.harness,
-                                    model: session.model,
-                                    accountNote: note,
-                                  })
-                                : entry,
-                          );
-                          setSessions(sessionsRef.current);
-                        },
-                        defer: (run) => void window.setTimeout(run, 50),
-                      },
-                    })
-                  : onSettled;
               try {
                 // Started sessions wait in the sidebar, under the session
                 // that started them, until the user opens one. Only an
@@ -12139,7 +12196,7 @@ function Workspace({
                   launch,
                   id,
                   placement,
-                  settle,
+                  onSettled,
                   !!placement || (!isMonoSession(source.id) && launch.reveal),
                 );
                 rememberLaunch();

@@ -1,8 +1,9 @@
 /**
  * doi fork: subscription priority for the threads a Mono starts. The user
- * orders accounts; a new thread takes the first one that is not used up.
- * Only subscription logins qualify, never API-key billing, and "usage
- * unknown" is not treated as "used up".
+ * orders accounts; a thread takes the first one that is not used up, and
+ * moves on only when a limit is used up or the provider says so. Unknown
+ * usage and network errors never move it. Only subscription logins qualify,
+ * never API-key billing.
  */
 import {
   formatResetDuration,
@@ -45,14 +46,19 @@ export type UsageVerdict =
   | { kind: "unknown" }
   | { kind: "signed-out" };
 
-const LOGIN_ERROR = /expired|sign-in|not signed in|not connected|authentication/i;
+// Narrow on purpose: "certificate has expired" is a network error, not a
+// sign-out.
+const SIGNED_OUT =
+  /not signed in|sign-in expired|authentication required|not authenticated/i;
 
 export function usageVerdict(
   limits: ProviderRateLimits,
   now: number,
 ): UsageVerdict {
-  if (limits.status === "unavailable") return { kind: "signed-out" };
-  if (limits.status === "error" && LOGIN_ERROR.test(limits.error ?? ""))
+  if (
+    (limits.status === "unavailable" || limits.status === "error") &&
+    SIGNED_OUT.test(limits.error ?? "")
+  )
     return { kind: "signed-out" };
   const windows = [
     ["5h", limits.session],
@@ -106,7 +112,7 @@ export type PriorityDeps = {
   refresh(entry: PriorityEntry): Promise<ProviderRateLimits>;
   /** The CLI's own login is redirected to an API key by the environment. */
   apiKeyOverride(entry: PriorityEntry): Promise<boolean>;
-  /** A subscription login is on disk; asked only when usage is unknown. */
+  /** A ChatGPT login is on disk; asked only for Codex with unknown usage. */
   signedIn(entry: PriorityEntry): Promise<boolean>;
   /** Until when this account's last refusal still holds. */
   refusedUntil(entry: PriorityEntry): number | undefined;
@@ -123,8 +129,11 @@ export type AccountPick = {
     usageKnown: boolean;
   };
   skipped: SkippedAccount[];
-  /** Entries after the chosen one, for a refusal at start. */
-  rest: PriorityEntry[];
+  /**
+   * The account the walk stopped at without choosing it: signed out is not
+   * "used up", so the thread does not move past it.
+   */
+  stoppedAt?: string;
 };
 
 function resetPhrase(resetsAt: number | null | undefined, now: number): string {
@@ -139,7 +148,7 @@ export async function pickAccount(
   deps: PriorityDeps,
 ): Promise<AccountPick> {
   const skipped: SkippedAccount[] = [];
-  for (const [index, entry] of entries.entries()) {
+  for (const entry of entries) {
     const account = deps.account(entry);
     const name = `${deps.providerName(entry.provider)} · ${account?.label ?? "removed account"}`;
     const skip = (reason: string) => skipped.push({ name, reason });
@@ -175,20 +184,22 @@ export async function pickAccount(
       skip(`${verdict.window} limit used up${resetPhrase(verdict.resetsAt, deps.now())}`);
       continue;
     }
+    // Codex with an API-key login would bill that key, so unknown usage
+    // still needs a ChatGPT login on disk. Claude only reports unknown for
+    // an account that has a subscription token.
     if (
       verdict.kind === "signed-out" ||
-      (verdict.kind === "unknown" && !(await deps.signedIn(entry)))
-    ) {
-      skip("no subscription sign-in");
-      continue;
-    }
+      (verdict.kind === "unknown" &&
+        entry.provider === "codex" &&
+        !(await deps.signedIn(entry)))
+    )
+      return { skipped, stoppedAt: name };
     return {
       chosen: { entry, name, usageKnown: verdict.kind === "available" },
       skipped,
-      rest: entries.slice(index + 1),
     };
   }
-  return { skipped, rest: [] };
+  return { skipped };
 }
 
 /** The line shown on the thread and its card. */
@@ -196,8 +207,23 @@ export function describeAccountPick(pick: AccountPick): string {
   const skipped = pick.skipped
     .map((item) => `${item.name} (${item.reason})`)
     .join("; ");
+  if (pick.stoppedAt)
+    return `${pick.stoppedAt} is not signed in with a subscription, and doi moves past an account only when its limit is used up. Sign it in under Settings → Providers, or take it off the list.${skipped ? ` Skipped: ${skipped}.` : ""}`;
   if (!pick.chosen)
     return `No subscription is available for this thread. Skipped: ${skipped || "nothing in the list"}.`;
   const unknown = pick.chosen.usageKnown ? "" : " (usage unknown)";
   return `Account: ${pick.chosen.name}${unknown}.${skipped ? ` Skipped: ${skipped}.` : ""}`;
+}
+
+/**
+ * A launch that named its provider stays with it, also after a restart, so
+ * the note on the thread carries that.
+ */
+export function keptToNote(provider: PriorityProvider): string {
+  return `Kept to ${provider === "claude" ? "Claude Code" : "Codex"} accounts, as the launch asked.`;
+}
+
+export function keptToProvider(note: string): PriorityProvider | undefined {
+  const name = /Kept to (Claude Code|Codex) accounts/.exec(note)?.[1];
+  return name ? (name === "Codex" ? "codex" : "claude") : undefined;
 }

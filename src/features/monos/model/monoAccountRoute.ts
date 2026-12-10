@@ -1,6 +1,6 @@
 /**
  * doi fork: connects the subscription priority to doi's accounts and shared
- * usage cache, and decides when a refused thread may move to the next one.
+ * usage cache, and says which threads it looks after.
  */
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -19,7 +19,6 @@ import {
   refreshRateLimits,
 } from "../../providers/model/rateLimitsCache";
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
-import { usageLimitFromError } from "../../sessions/model/usageLimit";
 import type { Session } from "../../sessions/model/session";
 import { spaceProviderBlock } from "../../spaces/model/spaceProviders";
 import { findMono, listMonos, monoForSession, type Mono } from "./mono";
@@ -45,14 +44,23 @@ export function accountPriorityFor(
 
 /** Refusals seen this run; kept apart so the usage indicators stay factual. */
 const refusals = new Map<string, number>();
-const UNKNOWN_RESET_MS = 15 * 60_000;
+// A refusal may be for one model's own limit, and some carry no reset or a
+// past one: hold it briefly, then let the usage reading decide.
+const REFUSAL_MIN_MS = 5 * 60_000;
+const REFUSAL_MAX_MS = 15 * 60_000;
 
 export function noteAccountRefusal(
   entry: PriorityEntry,
   resetsAt: number | undefined,
   now = Date.now(),
 ): void {
-  refusals.set(priorityKey(entry), resetsAt ?? now + UNKNOWN_RESET_MS);
+  refusals.set(
+    priorityKey(entry),
+    Math.min(
+      now + REFUSAL_MAX_MS,
+      Math.max(now + REFUSAL_MIN_MS, resetsAt ?? Infinity),
+    ),
+  );
 }
 
 export function clearAccountRefusals(): void {
@@ -110,30 +118,28 @@ export function pickMonoAccount(
   });
 }
 
-const REFUSAL_REPLY_MAX = 300;
-// "You've hit your session limit", "5-hour limit reached".
-const REFUSAL_REPLY =
-  /hit your [\w -]{0,20}limit|(?:usage |5-hour |session |weekly )limit reached/i;
-
 /**
- * True only when the provider turned the first turn down at its usage limit
- * and nothing happened: no tool, no thinking, no reply of its own, nothing
- * waiting to be sent. Anything else is left for the user to resume.
+ * The priority looking after this thread, or undefined. Only a thread it
+ * routed (it carries the account note) and that still runs on a listed
+ * account: a pick of another account by hand takes it out.
  */
-export function refusedBeforeWork(session: Session): boolean {
-  if (!session.usageLimit || session.busy || session.queuedMessages?.length)
-    return false;
-  if (session.blocks.filter((block) => block.role === "user").length !== 1)
-    return false;
-  return session.blocks.every((block) => {
-    if (block.role === "user" || block.role === "system") return true;
-    if (block.role !== "assistant") return false;
-    // Claude writes the refusal itself as a short reply.
-    const text = block.text.trim();
-    return (
-      !text ||
-      (text.length <= REFUSAL_REPLY_MAX &&
-        (!!usageLimitFromError(text) || REFUSAL_REPLY.test(text)))
-    );
-  });
+export function pooledPriority(
+  session: Session,
+  habitMonoId?: string,
+): PriorityEntry[] | undefined {
+  if (
+    !session.id.startsWith("app-") ||
+    session.orchestrationLeadId ||
+    session.inboxAsk ||
+    !session.blocks.some((block) => block.notice === "account")
+  )
+    return undefined;
+  const priority = accountPriorityFor(session.id, habitMonoId);
+  return priority?.some(
+    (entry) =>
+      entry.provider === session.harness &&
+      entry.accountId === session.providerAccountId,
+  )
+    ? priority
+    : undefined;
 }

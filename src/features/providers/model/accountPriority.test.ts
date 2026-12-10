@@ -79,7 +79,6 @@ describe("pickAccount", () => {
     const { deps, refresh, signedIn } = fixture({ a: usage(80) });
     const pick = await pickAccount(list, deps);
     expect(pick.chosen?.entry).toEqual(list[0]);
-    expect(pick.rest).toEqual(list.slice(1));
     expect(refresh).not.toHaveBeenCalled();
     expect(signedIn).not.toHaveBeenCalled();
   });
@@ -137,22 +136,51 @@ describe("pickAccount", () => {
     expect(describeAccountPick(pick)).toContain("usage unknown");
   });
 
-  it("skips unknown usage without a sign-in, and signed-out accounts", async () => {
-    const { deps } = fixture(
-      {
-        a: { ...errorRateLimits("claude", "timeout"), updatedAt: NOW },
-        b: { ...unavailableRateLimits("claude", "Claude not signed in"), updatedAt: NOW },
-        c: usage(0),
+  it("stays on the priority account through network errors", async () => {
+    for (const error of [
+      "Claude usage request failed: certificate has expired",
+      "Claude usage request failed: timed out",
+      "Claude usage updates after your next Claude message",
+    ]) {
+      const { deps, signedIn } = fixture(
+        {},
+        { a: { ...errorRateLimits("claude", error), updatedAt: NOW } },
+      );
+      const pick = await pickAccount(list, deps);
+      expect(pick.chosen?.entry).toEqual(list[0]);
+      expect(signedIn).not.toHaveBeenCalled();
+    }
+  });
+
+  it("treats a missing usage answer as unknown, not signed out", () => {
+    expect(
+      usageVerdict(unavailableRateLimits("codex", "No Codex usage data"), NOW)
+        .kind,
+    ).toBe("unknown");
+  });
+
+  it("stops at a signed-out account instead of moving past it", async () => {
+    const { deps, refresh } = fixture({
+      a: {
+        ...unavailableRateLimits("claude", "Claude not signed in"),
+        updatedAt: NOW,
       },
+      b: usage(0),
+    });
+    const pick = await pickAccount(list, deps);
+    expect(pick.chosen).toBeUndefined();
+    expect(pick.stoppedAt).toBe("Claude Code · a");
+    expect(describeAccountPick(pick)).toContain("not signed in");
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("does not start Codex on unknown usage without a ChatGPT login", async () => {
+    const { deps } = fixture(
+      { c: { ...errorRateLimits("codex", "timeout"), updatedAt: NOW } },
       {},
       { signedIn: async () => false },
     );
-    const pick = await pickAccount(list, deps);
-    expect(pick.chosen?.entry).toEqual(list[2]);
-    expect(pick.skipped.map((item) => item.reason)).toEqual([
-      "no subscription sign-in",
-      "no subscription sign-in",
-    ]);
+    expect((await pickAccount([list[2]], deps)).stoppedAt).toBe("Codex · c");
   });
 
   it("never uses API billing or removed accounts, and reads no usage for them", async () => {

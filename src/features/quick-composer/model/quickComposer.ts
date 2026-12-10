@@ -1,7 +1,3 @@
-import type {
-  PriorityEntry,
-  SkippedAccount,
-} from "../../providers/model/accountPriority";
 import { parseQuickAttachments } from "./quickAttachments";
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
 import { invoke } from "@tauri-apps/api/core";
@@ -82,9 +78,6 @@ export type QuickLaunch = {
   providerAccountId?: string;
   /** doi fork: which subscription was picked and why others were skipped. */
   accountNote?: string;
-  /** doi fork: what to try if the pick refuses before doing anything. */
-  accountFallbacks?: PriorityEntry[];
-  accountSkipped?: SkippedAccount[];
 };
 
 /** The panel exists on macOS only; elsewhere the shortcut is never claimed. */

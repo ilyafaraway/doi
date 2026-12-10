@@ -20,8 +20,11 @@ import { createMono, updateMono } from "./mono";
 import {
   accountPriorityFor,
   clearAccountRefusals,
+  noteAccountRefusal,
   pickMonoAccount,
+  pooledPriority,
 } from "./monoAccountRoute";
+import { newSession } from "../../sessions/model/session";
 
 const entry = { provider: "claude" as const, accountId: "account-x" };
 
@@ -63,5 +66,46 @@ describe("Mono account route", () => {
       expect(accountPriorityFor(id)).toEqual([entry]);
     expect(accountPriorityFor("manual")).toBeUndefined();
     expect(accountPriorityFor("app-other-r1")).toBeUndefined();
+  });
+
+  it("looks after only the threads it routed, on listed accounts", () => {
+    const mono = createMono();
+    updateMono(mono.id, (value) => ({
+      ...value,
+      sessionId: "chat",
+      accountPriority: [entry],
+    }));
+    const routed = {
+      ...newSession("claude", "/tmp/project"),
+      id: "app-chat-r1",
+      providerAccountId: "account-x",
+      blocks: [
+        {
+          id: "n",
+          role: "system" as const,
+          text: "Account: work.",
+          notice: "account" as const,
+        },
+      ],
+    };
+    expect(pooledPriority(routed)).toEqual([entry]);
+    expect(pooledPriority({ ...routed, blocks: [] })).toBeUndefined();
+    expect(pooledPriority({ ...routed, id: "manual" })).toBeUndefined();
+    expect(
+      pooledPriority({ ...routed, providerAccountId: "picked-by-hand" }),
+    ).toBeUndefined();
+  });
+
+  it("holds a refusal briefly even without a usable reset time", async () => {
+    fetchClaude.mockImplementation(async () => ({
+      ...idleRateLimits("claude"),
+      status: "ok",
+      updatedAt: Date.now(),
+      session: { usedPercent: 1, windowMinutes: 300, resetsAt: null },
+    }));
+    noteAccountRefusal(entry, 1);
+    const pick = await pickMonoAccount([entry], "/tmp/project");
+    expect(pick.chosen).toBeUndefined();
+    expect(pick.skipped[0].reason).toContain("refused");
   });
 });

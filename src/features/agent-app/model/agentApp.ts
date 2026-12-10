@@ -47,8 +47,8 @@ import { withMonoResultContract } from "../../monos/model/monoSessionCompletion"
 import {
   describeAccountPick,
   type AccountPick,
+  keptToNote,
   type PriorityEntry,
-  type SkippedAccount,
 } from "../../providers/model/accountPriority";
 import {
   CARD_FIELDS,
@@ -416,8 +416,6 @@ type AccountRoute = {
   harness: HarnessId;
   providerAccountId: string;
   note: string;
-  fallbacks: PriorityEntry[];
-  skipped: SkippedAccount[];
   /** The caller left the provider open, so effort may not fit the pick. */
   openProvider: boolean;
 };
@@ -454,12 +452,14 @@ async function routeAccount(
       providerAccountId: existing.providerAccountId,
       note:
         existing.blocks.find((block) => block.notice === "account")?.text ?? "",
-      fallbacks: [],
-      skipped: [],
       openProvider: !pinned,
     };
+  const kept = priority[0].provider;
   const pick = await host.pickAccount(priority, project);
-  const note = describeAccountPick(pick);
+  const note = [
+    describeAccountPick(pick),
+    ...(pinned ? [keptToNote(kept)] : []),
+  ].join(" ");
   if (!pick.chosen) {
     host.noAccount?.(source.id, note);
     throw new Error(note);
@@ -468,8 +468,6 @@ async function routeAccount(
     harness: pick.chosen.entry.provider,
     providerAccountId: pick.chosen.entry.accountId,
     note,
-    fallbacks: pick.rest,
-    skipped: pick.skipped,
     openProvider: !pinned,
   };
 }
@@ -598,10 +596,6 @@ function startLaunch(
       ? {
           providerAccountId: route.providerAccountId,
           ...(route.note ? { accountNote: route.note } : {}),
-          ...(route.fallbacks.length
-            ? { accountFallbacks: route.fallbacks }
-            : {}),
-          ...(route.skipped.length ? { accountSkipped: route.skipped } : {}),
         }
       : {}),
   };
@@ -1114,7 +1108,14 @@ export async function handleAgentApp(
         limit: input.limit as number | undefined,
         maxChars: input.maxChars as number | undefined,
       };
-      return host.readConversation ? host.readConversation(target, options) : sessionConversationPage(target, options);
+      const page = await (host.readConversation
+        ? host.readConversation(target, options)
+        : sessionConversationPage(target, options));
+      // doi fork: which subscription a routed thread is on, and why.
+      const note = [...target.blocks]
+        .reverse()
+        .find((block) => block.notice === "account")?.text;
+      return note ? { ...(page as object), accountNote: note } : page;
     }
     case "sessions.send": {
       const id = requiredString(input.sessionId, "sessionId", 256);

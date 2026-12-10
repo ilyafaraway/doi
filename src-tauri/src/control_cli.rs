@@ -182,6 +182,9 @@ Actions:
                   picks the account of a new submitted session, and its provider
                   unless harness or model is given. The result's accountNote
                   says which was picked; an error means none is available.
+                  Such a session moves down the list by itself when its limit
+                  runs out and carries on, so do not start a replacement;
+                  sessions.read shows its latest accountNote.
   sessions.stop {"sessionId":"..."}
                   Stop a session's current turn and pause its queued messages.
                   The conversation and checkout are kept. Idle sessions are

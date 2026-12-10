@@ -1528,7 +1528,6 @@ describe("sessions.start with a subscription priority", () => {
   const picked = {
     chosen: { entry: priority[1], name: "Codex · c", usageKnown: true },
     skipped: [{ name: "Claude Code · a", reason: "5h limit used up" }],
-    rest: [],
   };
   function mono() {
     const { source, host } = fixture();
@@ -1567,14 +1566,12 @@ describe("sessions.start with a subscription priority", () => {
       harness: "codex",
     }, host);
     expect(host.pickAccount).toHaveBeenCalledWith([priority[1]], source.cwd);
+    expect(started(host).accountNote).toContain("Kept to Codex accounts");
   });
 
   it("starts nothing and reports it when no account is available", async () => {
     const { source, host } = mono();
-    host.pickAccount = vi.fn(async () => ({
-      skipped: picked.skipped,
-      rest: [],
-    }));
+    host.pickAccount = vi.fn(async () => ({ skipped: picked.skipped }));
     await expect(
       handleAgentApp(source, "r1", "sessions.start", { prompt: "Do it" }, host),
     ).rejects.toThrow("No subscription is available");
@@ -1619,5 +1616,30 @@ describe("sessions.start with a subscription priority", () => {
         providerAccountId: "c",
       }, host),
     ).rejects.toThrow("Unknown sessions.start fields");
+  });
+
+  it("shows a routed thread's account through sessions.read", async () => {
+    const { source, host } = mono();
+    host.session = vi.fn(async (id) => ({
+      ...newSession("codex", source.cwd),
+      id,
+      blocks: [
+        {
+          id: "n",
+          role: "system" as const,
+          text: "Account: Codex · c.",
+          notice: "account" as const,
+        },
+      ],
+    }));
+    expect(
+      await handleAgentApp(
+        source,
+        "r2",
+        "sessions.read",
+        { sessionId: "other" },
+        host,
+      ),
+    ).toMatchObject({ accountNote: "Account: Codex · c." });
   });
 });
