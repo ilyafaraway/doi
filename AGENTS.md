@@ -80,6 +80,7 @@
 
 - Правки в `src/`: `scripts/heavy.sh npx tsc --noEmit` и `scripts/heavy.sh npx vitest run <папка>` (именно папку, а не все тесты).
 - Правки в `src-tauri/`: из `src-tauri` — `../scripts/heavy.sh cargo check` (без `--release`). Чужую компиляцию не убивай.
+- Никогда не зови `cargo check/clippy/test` напрямую: без `heavy.sh` (и `cargo` не первым словом после него) в worktree вырастет свой `target/` на гигабайты. Через очередь все worktree делят один кэш в `~/Library/Caches/doi-cargo` (код `scripts/cargo-cache.sh`): он сам чистится при размере больше 12 ГБ, после 14 дней без дела и когда на диске меньше 8 ГБ. После смены worktree свои крейты пересобираются заново — это нормально.
 
 ### Локальная сборка (только по просьбе владельца)
 
