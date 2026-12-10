@@ -41,6 +41,15 @@ const DOCUMENT_UNSUPPORTED: &str =
     "Такой файл не принимаю. Можно PDF, Word, Excel, PowerPoint, текст, код и картинки PNG, JPEG, GIF, WebP.";
 const DOCUMENT_TOO_BIG: &str =
     "Файл слишком большой: принимаю до 20 МБ, а картинки файлом до 3,5 МБ.";
+/// Said for media doi cannot take in (voice, video, stickers and the like), so
+/// it is never dropped silently. Its caption still reaches the Mono.
+const MEDIA_UNSUPPORTED: &str =
+    "Такое пока не принимаю: голосовые, видео, кружки, стикеры и аудио до моно не доходят. Можно текст, фото или файл.";
+/// Message kinds that carry no text or file doi takes.
+const OTHER_MEDIA: [&str; 11] = [
+    "voice", "audio", "video", "video_note", "sticker", "animation", "location", "venue",
+    "contact", "poll", "dice",
+];
 const DOCUMENT_MISMATCH: &str =
     "Файл не принят: содержимое не похоже на то, что обещает расширение.";
 
@@ -638,7 +647,12 @@ fn admit(bot: &mut BotConfig, message: &Value) -> Option<Incoming> {
     let chat_id = message["chat"]["id"].as_i64()?;
     let sizes = message["photo"].as_array();
     let document = message.get("document").filter(|value| value.is_object());
-    let has_file = sizes.is_some() || document.is_some();
+    // An animation also carries a `document`: it is refused as other media.
+    let other_media = OTHER_MEDIA
+        .iter()
+        .any(|kind| message.get(*kind).is_some_and(|value| !value.is_null()));
+    let document = document.filter(|_| !other_media);
+    let has_file = sizes.is_some() || document.is_some() || other_media;
     // First sender after pairing becomes the only one this bot will ever
     // listen to; anyone else's messages are dropped silently so the bot
     // can't be hijacked by someone else finding or being sent its username.
@@ -660,9 +674,10 @@ fn admit(bot: &mut BotConfig, message: &Value) -> Option<Incoming> {
     if message["chat"]["type"].as_str() != Some("private") {
         return None;
     }
-    let file = match sizes {
-        Some(sizes) => wanted_photo(sizes),
-        None => wanted_document(document?),
+    let file = match (sizes, document) {
+        (Some(sizes), _) => wanted_photo(sizes),
+        (None, Some(document)) => wanted_document(document),
+        (None, None) => Err(MEDIA_UNSUPPORTED),
     };
     Some(Incoming {
         chat_id,
@@ -995,6 +1010,48 @@ mod tests {
         captioned["caption"] = json!("что тут?");
         let incoming = admit(&mut bot(Some(1)), &captioned).unwrap();
         assert_eq!(incoming.text, "что тут?");
+    }
+
+    #[test]
+    fn the_two_photos_of_the_live_report_both_reach_the_mono() {
+        // Regression: 2026-12-10 05:41, one photo without a caption and one
+        // with «лови»; a build reading only `text` dropped both silently.
+        let bare = admit(&mut bot(Some(1)), &photo_message(1, "private")).unwrap();
+        assert_eq!(bare.text, "");
+        assert!(bare.file.unwrap().is_ok());
+        let mut captioned = photo_message(1, "private");
+        captioned["caption"] = json!("лови");
+        let incoming = admit(&mut bot(Some(1)), &captioned).unwrap();
+        assert_eq!(incoming.text, "лови");
+        assert!(incoming.file.unwrap().is_ok());
+    }
+
+    #[test]
+    fn other_media_is_refused_aloud_and_keeps_its_caption() {
+        for kind in ["voice", "video", "video_note", "sticker", "audio"] {
+            let mut message = json!({ "chat": { "id": 1, "type": "private" } });
+            message[kind] = json!({ "file_id": "x" });
+            message["caption"] = json!("лови");
+            let incoming = admit(&mut bot(Some(1)), &message).expect(kind);
+            assert_eq!(incoming.text, "лови", "{kind}");
+            assert_eq!(incoming.file.unwrap().unwrap_err(), MEDIA_UNSUPPORTED, "{kind}");
+        }
+        // A GIF arrives as an animation with a document: refused, not stored.
+        let gif = json!({
+            "chat": { "id": 1, "type": "private" },
+            "animation": { "file_id": "a" },
+            "document": { "file_id": "a", "file_name": "a.mp4", "file_size": 10 },
+        });
+        assert_eq!(
+            admit(&mut bot(Some(1)), &gif).unwrap().file.unwrap().unwrap_err(),
+            MEDIA_UNSUPPORTED
+        );
+        // Still only from the paired private chat, and never pairing a bot.
+        let voice = json!({ "chat": { "id": 2, "type": "private" }, "voice": {} });
+        assert!(admit(&mut bot(Some(1)), &voice).is_none());
+        let mut unpaired = bot(None);
+        assert!(admit(&mut unpaired, &voice).is_none());
+        assert_eq!(unpaired.chat_id, None);
     }
 
     #[test]
