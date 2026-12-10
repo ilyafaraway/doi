@@ -2,15 +2,22 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import { findMono } from "../../monos/model/mono";
-import type { Session } from "../../sessions/model/session";
+import type { Attachment, Session } from "../../sessions/model/session";
+import {
+  telegramAttachments,
+  type TelegramMessage,
+} from "../model/telegramMessage";
 
 const MESSAGE_EVENT = "doi-telegram-message";
 
-type IncomingMessage = { monoId: string; text: string };
-
 type Options = {
   openSession: (sessionId: string) => Promise<Session | null>;
-  submit: (sessionId: string, text: string, requestId: string) => boolean;
+  submit: (
+    sessionId: string,
+    text: string,
+    attachments: Attachment[],
+    requestId: string,
+  ) => boolean;
 };
 
 /**
@@ -25,7 +32,7 @@ export function useTelegramBridge(options: Options) {
 
   useEffect(() => {
     let disposed = false;
-    const listening = listen<IncomingMessage>(MESSAGE_EVENT, ({ payload }) => {
+    const listening = listen<TelegramMessage>(MESSAGE_EVENT, ({ payload }) => {
       void (async () => {
         if (disposed) return;
         const mono = findMono(payload.monoId);
@@ -36,6 +43,7 @@ export function useTelegramBridge(options: Options) {
         current.current.submit(
           sessionId,
           payload.text,
+          telegramAttachments(payload),
           crypto.randomUUID(),
         );
       })();

@@ -9608,8 +9608,8 @@ function Workspace({
   // doi fork: a Mono with a Telegram bot configured gets its messages here.
   useTelegramBridge({
     openSession: (sessionId) => ensureOpenSessionRef.current(sessionId),
-    submit: (sessionId, text, requestId) =>
-      !!submitSessionRef.current(sessionId, text, [], {
+    submit: (sessionId, text, attachments, requestId) =>
+      !!submitSessionRef.current(sessionId, text, attachments, {
         appRequestId: requestId,
         followsUp: true,
       }),
