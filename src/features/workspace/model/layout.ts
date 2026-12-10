@@ -100,6 +100,13 @@ export type WorkspaceTab = {
   diffFocused?: boolean;
   /** Explicit tab group; absent means ungrouped. */
   groupId?: string;
+  /** doi fork: the user asked for this empty chat (+ or ⌘T). */
+  asked?: boolean;
+  /**
+   * doi fork: an empty chat that was not on the strip when a Mono's file
+   * opened. It stays off the strip while empty and off screen.
+   */
+  underneath?: boolean;
 };
 
 const MIN_SIZE = 0.08;

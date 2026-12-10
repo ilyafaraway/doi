@@ -477,6 +477,8 @@ function sanitizeTab(raw: unknown): WorkspaceTab | null {
     terminalPanes,
     ...(value.diffOpen === true ? { diffOpen: true } : {}),
     ...(value.diffFocused === true ? { diffFocused: true } : {}),
+    ...(value.asked === true ? { asked: true } : {}),
+    ...(value.underneath === true ? { underneath: true } : {}),
     ...(typeof value.groupId === "string" && value.groupId
       ? { groupId: value.groupId }
       : {}),

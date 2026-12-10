@@ -3058,6 +3058,13 @@ function Workspace({
 
       if (reason === "workspace") setActiveTabIdState(id);
       else setActiveTabId(id);
+      // doi fork: going to a set-aside tab puts it back on the strip.
+      if (tab?.underneath)
+        setTabs((prev) =>
+          prev.map((entry) =>
+            entry.id === id ? { ...entry, underneath: false } : entry,
+          ),
+        );
       if (tab && nextFocusedId && nextFocusedId !== tab.focusedId) {
         setTabs((prev) =>
           prev.map((entry) =>
@@ -3177,7 +3184,8 @@ function Workspace({
       monoActiveSpaceIdRef.current,
     );
     const session = newWorkspaceSession(cwd, sessionDefaults?.runtimeMode);
-    const tab = newTab(session.id);
+    // doi fork: asked for by name, so it is never set aside.
+    const tab = { ...newTab(session.id), asked: true };
     setSessions((prev) => [...prev, session]);
     appendTab(tab, cwd);
     setActiveTabId(tab.id);
@@ -4599,12 +4607,28 @@ function Workspace({
       return;
     onCloseTabs([old.id], activeTabIdRef.current, { confirmed: true });
   }, [lastChatTabId, threadTabsOn, tabOwners, onCloseTabs]);
+  // doi fork: a set-aside empty chat is listed only while it is on screen.
+  const workspaceCovered = monoCovers || !!activeAppView;
   const deckProjectTabs = useMemo(
     () =>
-      threadTabsOn
+      (threadTabsOn
         ? filterThreadTabs(projectDeckTabs, deckActiveTabId, threadTabId, tabOwners)
-        : projectDeckTabs,
-    [threadTabsOn, projectDeckTabs, deckActiveTabId, threadTabId, tabOwners],
+        : projectDeckTabs
+      ).filter(
+        (tab) =>
+          !tab.underneath ||
+          (tab.id === deckActiveTabId && !workspaceCovered) ||
+          !isBlankWorkspaceTab(tab, sessions),
+      ),
+    [
+      threadTabsOn,
+      projectDeckTabs,
+      deckActiveTabId,
+      threadTabId,
+      tabOwners,
+      workspaceCovered,
+      sessions,
+    ],
   );
 
   const onNext = useCallback(() => {
@@ -7289,6 +7313,11 @@ function Workspace({
       const initialHome = homeFor(path);
       const openCwd = initialHome?.cwd ?? gitCwdRef.current;
       const openProjectCwd = initialHome?.projectCwd ?? sidebarCwdRef.current;
+      // doi fork: what the strip showed at the click on a Mono's file.
+      const onStrip =
+        chatOpen && !chat && insetLayoutRef.current
+          ? new Set(displayedTabNavigation.current.tabs.map((item) => item.id))
+          : undefined;
       closeMonoView();
       void (async () => {
         const resolved = await resolveFileOpenRequest(openCwd, path, options);
@@ -7330,7 +7359,20 @@ function Workspace({
                 topTab,
               );
               target = result;
-              return result.tabs;
+              if (!onStrip) return result.tabs;
+              // doi fork: an empty chat nobody was shown must not turn up
+              // beside the file. It is only set aside, never closed.
+              return result.tabs.map((entry) =>
+                !entry.asked &&
+                !onStrip.has(entry.id) &&
+                isBlankWorkspaceTab(entry, sessionsRef.current) &&
+                sameProjectPath(
+                  workspaceTabCwd(entry, sessionsRef.current) ?? "",
+                  fileProjectCwd,
+                )
+                  ? { ...entry, underneath: true }
+                  : entry,
+              );
             });
           });
           if (target?.paneId) activateTab(target.tabId, target.paneId);
@@ -13104,7 +13146,7 @@ function Workspace({
       setNotesViewOpen(false);
       setAutomationsViewOpen(false);
       const session = newSubThreadSession(parent);
-      const tab = newTab(session.id);
+      const tab = { ...newTab(session.id), asked: true };
       setSessions((prev) => [...prev, session]);
       appendTab(tab, parent.cwd);
       setActiveTabId(tab.id);

@@ -745,3 +745,21 @@ describe("worktree tab cleanup", () => {
     expect(snapshot.sessions.map((stub) => stub.id)).toEqual(["main"]);
   });
 });
+
+describe("empty chats set aside", () => {
+  it("stay set aside, and asked ones stay asked, after a reload", () => {
+    const snapshot = collectWorkspaceSnapshot(
+      [
+        { ...newTab("left"), id: "tab-left", underneath: true },
+        { ...newTab("mine"), id: "tab-mine", asked: true },
+      ],
+      [chat("left", "/repo"), chat("mine", "/repo")],
+      "tab-mine",
+      "/repo",
+      new Map(),
+    );
+    const restored = hydrateWorkspaceSnapshot(snapshot, new Map())!.tabs;
+    expect(restored[0].underneath).toBe(true);
+    expect(restored[1].asked).toBe(true);
+  });
+});

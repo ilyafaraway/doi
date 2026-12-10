@@ -22,8 +22,7 @@ const doi = "/Users/me/pro/doi";
 const fanta = "/Users/me/jobs/fanta";
 const files = [`${fanta}/shared/voltra.xlsx`, `${fanta}/inbox/notes.md`];
 
-it.each(files)("keeps a top tab for %s opened from a Mono chat", async (path) => {
-  const name = path.split("/").pop()!;
+function stubDesktop() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("__TAURI_INTERNALS__", {
     metadata: {
@@ -55,6 +54,11 @@ it.each(files)("keeps a top tab for %s opened from a Mono chat", async (path) =>
   vi.stubGlobal("__TAURI_EVENT_PLUGIN_INTERNALS__", {
     unregisterListener: () => {},
   });
+}
+
+it.each(files)("keeps a top tab for %s opened from a Mono chat", async (path) => {
+  const name = path.split("/").pop()!;
+  stubDesktop();
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -208,5 +212,183 @@ it.each(files)("keeps a top tab for %s opened from a Mono chat", async (path) =>
     container.remove();
     localStorage.clear();
     vi.unstubAllGlobals();
+  }
+});
+
+// A space none of whose tabs has been on screen. Its saved layout may still
+// hold an empty chat left by an older build.
+async function openCleanSpace(options: { leftover: boolean }) {
+  stubDesktop();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+  const path = files[0];
+  const name = path.split("/").pop()!;
+  const thread = {
+    ...newSession("codex", doi),
+    blocks: [{ id: "prompt", role: "user" as const, text: "Prompt" }],
+  };
+  const leftover = newSession("cursor", fanta);
+  const chat = {
+    ...newSession("claude", "/Users/me"),
+    title: "Mono chat",
+    blocks: [
+      { id: "ask", role: "user" as const, text: "Table?" },
+      {
+        id: "answer",
+        role: "assistant" as const,
+        text: `Here: [${name}](<${path}>)`,
+      },
+    ],
+  };
+  const doiTab = newTab(thread.id);
+  const leftoverTab = newTab(leftover.id);
+  for (const [key, value] of Object.entries({
+    "doi.insetLayout": "1",
+    "doi.sessionSidebarOpen": "1",
+    "doi.monoLayout": "1",
+    "doi.monosEnabled": "1",
+    "doi.threadTabs": "0",
+    "doi.fileTabMode": "workspace",
+    "doi.activeSpace": "fanta",
+    "doi.spaces": JSON.stringify([
+      {
+        id: "fanta",
+        name: "fanta",
+        groupIds: ["in"],
+        monoId: "mono-fanta",
+        hermesBot: false,
+      },
+    ]),
+    "doi.projectGroups": JSON.stringify([{ id: "in", name: "in" }]),
+    "doi.projectGroupAssignments": JSON.stringify({ [fanta]: "in" }),
+    "doi.recentProjects": JSON.stringify([{ path: doi }, { path: fanta }]),
+    "doi:mono-roster": JSON.stringify([
+      {
+        id: "mono-fanta",
+        sessionId: chat.id,
+        projects: [fanta],
+        name: "fanta",
+      },
+    ]),
+    "doi:open-mono": "mono-fanta",
+  }))
+    localStorage.setItem(key, value);
+
+  await act(async () => {
+    root.render(
+      createElement(App, {
+        resumed: {
+          sessions: options.leftover
+            ? [thread, leftover, chat]
+            : [thread, chat],
+          tabs: options.leftover ? [doiTab, leftoverTab] : [doiTab],
+          activeTabId: doiTab.id,
+          projectCwd: doi,
+        },
+      }),
+    );
+  });
+  await settle();
+
+  const press = async (selector: string) => {
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(selector)!.click();
+    });
+    await settle();
+  };
+  return {
+    name,
+    monoTab: monoTabId("mono-fanta"),
+    /** Every tab on the strip, in order. */
+    strip: () =>
+      [...container.querySelectorAll<HTMLElement>("[data-title-tab-id]")].map(
+        (tab) => tab.dataset.titleTabId!,
+      ),
+    label: (id: string) =>
+      container.querySelector(`[data-title-tab-id="${id}"]`)!.textContent,
+    select: (id: string) =>
+      press(`[data-title-tab-id="${id}"] [data-title-tab]`),
+    close: (id: string) =>
+      press(`[data-title-tab-id="${id}"] [aria-label^="Close"]`),
+    newSessionTab: () => press(`[aria-label^="New session ("]`),
+    clickLink: async () => {
+      const link = [...container.querySelectorAll("a")].find((anchor) =>
+        anchor.textContent?.includes(name),
+      )!;
+      expect(link).toBeDefined();
+      await act(async () => link.click());
+      await settle();
+    },
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+      vi.unstubAllGlobals();
+    },
+  };
+}
+
+it("shows only the Mono and the file after the first click", async () => {
+  const space = await openCleanSpace({ leftover: false });
+  try {
+    expect(space.strip()).toEqual([space.monoTab]);
+    await space.select(space.monoTab);
+    await space.clickLink();
+    const [, file] = space.strip();
+    expect(space.strip()).toEqual([space.monoTab, file]);
+    expect(space.label(file)).toContain(space.name);
+  } finally {
+    await space.unmount();
+  }
+});
+
+it("keeps an empty chat nobody was shown out of the strip", async () => {
+  const space = await openCleanSpace({ leftover: true });
+  try {
+    expect(space.strip()).toEqual([space.monoTab]);
+    await space.select(space.monoTab);
+    await space.clickLink();
+    const [, file] = space.strip();
+    expect(space.strip()).toEqual([space.monoTab, file]);
+    expect(space.label(file)).toContain(space.name);
+
+    await space.select(space.monoTab);
+    expect(space.strip()).toEqual([space.monoTab, file]);
+    await space.select(file);
+    await space.select(space.monoTab);
+    await space.clickLink();
+    expect(space.strip()).toEqual([space.monoTab, file]);
+
+    // Closing the file leaves the Mono alone, and the next open is as clean.
+    await space.close(file);
+    expect(space.strip()).toEqual([space.monoTab]);
+    await space.select(space.monoTab);
+    await space.clickLink();
+    const [, again] = space.strip();
+    expect(space.strip()).toEqual([space.monoTab, again]);
+    expect(space.label(again)).toContain(space.name);
+  } finally {
+    await space.unmount();
+  }
+});
+
+it("keeps a New session the user asked for", async () => {
+  const space = await openCleanSpace({ leftover: false });
+  try {
+    await space.newSessionTab();
+    const asked = space.strip()[1];
+    expect(space.label(asked)).toContain("New session");
+    await space.select(space.monoTab);
+    await space.clickLink();
+    const [, , file] = space.strip();
+    expect(space.strip()).toEqual([space.monoTab, asked, file]);
+    expect(space.label(file)).toContain(space.name);
+  } finally {
+    await space.unmount();
   }
 });
