@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { resolveAppShortcut } from "./appShortcuts";
+import { isEditorSaveChord, resolveAppShortcut } from "./appShortcuts";
 import { saveKeybindingOverride } from "./settings";
 
 function key(partial: Partial<Parameters<typeof resolveAppShortcut>[0]>) {
@@ -35,6 +35,38 @@ describe("resolveAppShortcut", () => {
     expect(
       resolveAppShortcut(key({ key: "I", metaKey: true, shiftKey: true })),
     ).toBeNull();
+  });
+
+  it("toggles the sidebar with Mod+S and leaves Mod+B free", () => {
+    expect(
+      resolveAppShortcut(key({ key: "s", code: "KeyS", metaKey: true })),
+    ).toBe("App: Toggle Sidebar");
+    expect(
+      resolveAppShortcut(key({ key: "b", code: "KeyB", metaKey: true })),
+    ).toBeNull();
+  });
+
+  it("leaves Mod+S to the file editor", () => {
+    const editor = { closest: (sel: string) => (sel === ".cm-editor" ? {} : null) };
+    const outside = { closest: () => null };
+    const ElementStub = function () {} as unknown as typeof Element;
+    Object.setPrototypeOf(editor, ElementStub.prototype);
+    Object.setPrototypeOf(outside, ElementStub.prototype);
+    Object.defineProperty(globalThis, "Element", {
+      configurable: true,
+      value: ElementStub,
+    });
+    const chord = (target: unknown) => ({
+      code: "KeyS",
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      target: target as EventTarget,
+    });
+    expect(isEditorSaveChord("App: Toggle Sidebar", chord(editor))).toBe(true);
+    expect(isEditorSaveChord("App: Toggle Sidebar", chord(outside))).toBe(false);
+    expect(isEditorSaveChord("App: Search", chord(editor))).toBe(false);
   });
 
   it("resolves the default app chords", () => {

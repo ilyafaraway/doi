@@ -13,7 +13,7 @@ type AppShortcutEvent = ShortcutEvent & {
 const APP_SHORTCUTS: [string, string, boolean][] = [
   ["App: New Window", "n", true],
   ["App: Open Project", "o", false],
-  ["App: Toggle Sidebar", "b", false],
+  ["App: Toggle Sidebar", "s", false],
   ["App: Toggle Session Sidebar", "b", true],
   ["App: Toggle Mono", "i", false],
   ["App: Go to File", "p", false],
@@ -46,4 +46,35 @@ export function resolveAppShortcut(event: AppShortcutEvent): string | null {
     return keybindingPressed(command, event, true) ? command : null;
   }
   return null;
+}
+
+/**
+ * doi fork: Toggle Sidebar sits on ⌘S, which the file editor uses to save.
+ * True when that chord is pressed inside the editor, so the app leaves it to
+ * the editor's own keymap.
+ */
+export function isEditorSaveChord(
+  command: string,
+  event: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "target">,
+): boolean {
+  if (command !== "App: Toggle Sidebar") return false;
+  if (event.code !== "KeyS" || event.altKey || event.shiftKey) return false;
+  if (!event.metaKey && !event.ctrlKey) return false;
+  const target = event.target;
+  return (
+    typeof Element !== "undefined" &&
+    target instanceof Element &&
+    !!target.closest(".cm-editor")
+  );
+}
+
+let editorSaveAt = -Infinity;
+
+/** The editor just took ⌘S; the native menu's copy of it must not toggle. */
+export function noteEditorSave() {
+  editorSaveAt = performance.now();
+}
+
+export function editorSaveJustPressed(): boolean {
+  return performance.now() - editorSaveAt < 500;
 }

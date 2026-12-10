@@ -384,6 +384,7 @@ import {
   loadNotesEnabled,
   loadMonosEnabled,
   loadKeybindingOverrides,
+  nativeMenuKeybindingOverrides,
   loadQuickComposerEnabled,
   loadQuickComposerShortcut,
   loadTabAnimationsEnabled,
@@ -3059,7 +3060,9 @@ function KeybindingsPage() {
 
   const save = async (command: string, override: KeybindingOverride) => {
     const next = saveKeybindingOverride(command, override);
-    if (IS_MAC) await invoke("keybindings_set_overrides", { overrides: next });
+    if (IS_MAC) await invoke("keybindings_set_overrides", {
+        overrides: nativeMenuKeybindingOverrides(next),
+      });
   };
 
   return (

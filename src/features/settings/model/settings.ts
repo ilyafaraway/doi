@@ -1176,7 +1176,7 @@ export const KEYBINDINGS: KeybindingRow[] = [
         },
       ]
     : []),
-  { command: "App: Toggle Sidebar", keys: `${MOD}B`, when: "Always" },
+  { command: "App: Toggle Sidebar", keys: `${MOD}S`, when: "Always" },
   {
     command: "App: Toggle Session Sidebar",
     keys: `${MOD}${SHIFT}B`,
@@ -1425,6 +1425,19 @@ export function loadKeybindingOverrides(): KeybindingOverrides {
   } catch {
     return {};
   }
+}
+
+/**
+ * doi fork: what the native menu is told. Toggle Sidebar moved from ⌘B to ⌘S,
+ * and a doi built before that still defaults its menu item to ⌘B, so the
+ * default is sent as an override until the user picks their own.
+ */
+export function nativeMenuKeybindingOverrides(
+  overrides: KeybindingOverrides = loadKeybindingOverrides(),
+): KeybindingOverrides {
+  return overrides["App: Toggle Sidebar"]
+    ? overrides
+    : { "App: Toggle Sidebar": { shortcut: "Command+KeyS" }, ...overrides };
 }
 
 export function saveKeybindingOverride(

@@ -282,6 +282,8 @@ const MIN_WIDTH = 260;
 /** The inset sidebar's one-line rows stay legible narrower. */
 const INSET_MIN_WIDTH = 200;
 /** How close to the window's left edge the pointer peeks the sidebar out. */
+/** doi fork: the collapsed sidebar never slides out on hover. */
+const SIDEBAR_PEEK: boolean = false;
 const PEEK_EDGE = 6;
 /** Grace before a peek closes, so the pointer can cross a gap to the panel. */
 const PEEK_CLOSE_DELAY = 180;
@@ -1146,7 +1148,9 @@ function SidebarComponent({
   const drawerAnimation = useRef<Animation | null>(null);
   // The inset layout peeks a collapsed sidebar out over the workspace while
   // the pointer rests on the window's left edge or the sidebar toggle.
-  const peekMode = inset && !open && sidebarAvailable;
+  // doi fork: off — the sidebar is either pinned open or fully closed, and
+  // only its button or shortcut opens it (all layouts, Mono included).
+  const peekMode = SIDEBAR_PEEK && inset && !open && sidebarAvailable;
   const [peekOpen, setPeekOpen] = useState(false);
   const peekOpenRef = useRef(false);
   peekOpenRef.current = peekOpen;

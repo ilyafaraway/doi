@@ -400,7 +400,7 @@ describe("workspace navigation keybindings", () => {
         ),
       ),
     ).toEqual([
-      { command: "App: Toggle Sidebar", keys: `${MOD}B`, when: "Always" },
+      { command: "App: Toggle Sidebar", keys: `${MOD}S`, when: "Always" },
       {
         command: "App: Toggle Session Sidebar",
         keys: `${MOD}${SHIFT}B`,
