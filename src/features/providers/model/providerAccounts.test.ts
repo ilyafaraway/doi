@@ -34,7 +34,6 @@ import {
   setSpaceAccount,
   updateSpace,
 } from "../../spaces/model/spaces";
-import { saveMonoLayout } from "../../settings/model/monoLayout";
 
 beforeEach(() => {
   localStorage.clear();
@@ -229,7 +228,7 @@ describe("provider accounts", () => {
   });
 
   // doi fork: Mono layout — a space's default account.
-  it("falls back to the space's default account in the Mono layout", () => {
+  it("falls back to the space's default account in every layout", () => {
     saveProjectGroups([
       { id: "g-job", name: "Job", collapsed: false },
       { id: "g-free", name: "Free", collapsed: false },
@@ -245,9 +244,6 @@ describe("provider accounts", () => {
     setSpaceAccount(space.id, "claude", work.id);
     expect(loadSpaces()[0].accounts).toEqual({ claude: work.id });
 
-    // Outside the Mono layout spaces decide nothing.
-    expect(inheritedProviderAccountId("claude", "/repo/job-a")).toBeUndefined();
-    saveMonoLayout(true);
     expect(inheritedProviderAccountId("claude", "/repo/job-a")).toBe(work.id);
     expect(selectedProviderAccountId("claude", "/repo/job-a")).toBe(work.id);
     expect(providerAccountMissing("claude", "/repo/job-a")).toBe(false);
@@ -255,9 +251,12 @@ describe("provider accounts", () => {
     // A group outside the space is unaffected.
     expect(inheritedProviderAccountId("claude", "/repo/free")).toBeUndefined();
 
-    // The group's own pick and the folder's own pick still win.
+    // The space decides before the group; the folder's own pick still wins.
     selectGroupProviderAccount("claude", "g-job", other.id);
+    expect(selectedProviderAccountId("claude", "/repo/job-a")).toBe(work.id);
+    setSpaceAccount(space.id, "claude", undefined);
     expect(selectedProviderAccountId("claude", "/repo/job-a")).toBe(other.id);
+    setSpaceAccount(space.id, "claude", work.id);
     clearGroupProviderAccountSelection("claude", "g-job");
     selectProviderAccount("claude", "/repo/job-a", other.id);
     expect(selectedProviderAccountId("claude", "/repo/job-a")).toBe(other.id);

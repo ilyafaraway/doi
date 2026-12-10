@@ -23,11 +23,14 @@ export function UsageLimitAccountPicker({
   accountId,
   onSelect,
   variant = "mono",
+  allowed,
 }: {
   harness: HarnessId;
   accountId?: string;
   onSelect: (accountId: string) => void;
   variant?: "composer" | "mono";
+  /** doi fork: only accounts the chat's space allows. */
+  allowed?: (accountId: string) => boolean;
 }) {
   const snapshot = useSyncExternalStore(
     subscribeProviderAccounts,
@@ -38,7 +41,9 @@ export function UsageLimitAccountPicker({
     () => "[]",
   );
   const accounts = (JSON.parse(snapshot) as ProviderAccount[]).filter(
-    (account) => !sameProviderAccountId(account.id, accountId),
+    (account) =>
+      !sameProviderAccountId(account.id, accountId) &&
+      (!allowed || allowed(account.id)),
   );
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);

@@ -4,9 +4,9 @@
 //! live in `mcp-vault.json` in the app data folder; each server's full config,
 //! which often carries tokens, lives in the system keychain.
 //!
-//! Every connection belongs to one profile (a job: "fanta", "sk", "im").
-//! The UI works out the project's profile and passes it with the spawn; only
-//! that profile's connections are loaded. Claude Code then runs with `--strict-mcp-config` and only those
+//! Connections are added to doi once; each space ticks the ones its
+//! repositories get. The UI passes those ids with the spawn and only they are
+//! loaded. Claude Code then runs with `--strict-mcp-config` and only those
 //! servers; Codex gets every server from its own config switched off and only
 //! the granted ones added. Other harnesses are not isolated.
 
@@ -25,7 +25,8 @@ pub struct VaultEntry {
     pub id: String,
     pub name: String,
     pub transport: String,
-    /// The profile this connection belongs to. Without one it is never used.
+    /// The profile it belonged to before profiles were removed. Kept so the
+    /// UI can carry old access over; it grants nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile_id: Option<String>,
     /// Where it was imported from, for display only.
@@ -43,12 +44,9 @@ struct VaultFile {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpAccess {
-    /// The project's profile. None: no connections at all.
+    /// The connections this repository's space allows. Empty: none at all.
     #[serde(default)]
-    pub profile_id: Option<String>,
-    /// Profile connections this project opted out of.
-    #[serde(default)]
-    pub excluded_ids: Vec<String>,
+    pub connection_ids: Vec<String>,
     /// Let Claude Code load the claude.ai connectors of its account.
     #[serde(default)]
     pub claude_ai: bool,
@@ -125,7 +123,6 @@ fn store_entry(
     app: &AppHandle,
     name: String,
     config: Value,
-    profile_id: String,
     source: Option<String>,
 ) -> Result<VaultEntry, String> {
     if !valid_name(&name) {
@@ -133,23 +130,16 @@ fn store_entry(
     }
     let path = vault_path(app)?;
     let mut vault = read_vault_at(&path)?;
-    if profile_id.is_empty() {
-        return Err("Pick a profile for the connection".into());
-    }
-    if vault
-        .entries
-        .iter()
-        .any(|entry| entry.name == name && entry.profile_id.as_deref() == Some(&profile_id))
-    {
+    if vault.entries.iter().any(|entry| entry.name == name) {
         return Err(format!(
-            "This profile already has a connection named “{name}”. Pick another name."
+            "There is already a connection named “{name}”. Pick another name, such as {name}-work."
         ));
     }
     let entry = VaultEntry {
         id: uuid::Uuid::new_v4().to_string(),
         name,
         transport: transport_of(&config),
-        profile_id: Some(profile_id),
+        profile_id: None,
         source,
     };
     let body = serde_json::to_string(&config).map_err(|e| e.to_string())?;
@@ -170,31 +160,9 @@ pub fn mcp_vault_list(app: AppHandle) -> Result<Vec<VaultEntry>, String> {
 /// Add a server from pasted JSON: either `{"command": …}` / `{"url": …}`
 /// with a name, or a whole `{"mcpServers": {"name": {…}}}` block.
 #[tauri::command(async)]
-pub fn mcp_vault_add(
-    app: AppHandle,
-    name: String,
-    config: String,
-    profile_id: String,
-) -> Result<VaultEntry, String> {
+pub fn mcp_vault_add(app: AppHandle, name: String, config: String) -> Result<VaultEntry, String> {
     let (name, server) = crate::mcp::server_from_json("claude", &name, &config)?;
-    store_entry(&app, name, server, profile_id, Some("Added in doi".into()))
-}
-
-#[tauri::command(async)]
-pub fn mcp_vault_set_profile(
-    app: AppHandle,
-    id: String,
-    profile_id: String,
-) -> Result<(), String> {
-    let path = vault_path(&app)?;
-    let mut vault = read_vault_at(&path)?;
-    let entry = vault
-        .entries
-        .iter_mut()
-        .find(|entry| entry.id == id)
-        .ok_or("Connection not found")?;
-    entry.profile_id = Some(profile_id).filter(|id| !id.is_empty());
-    write_vault_at(&path, &vault)
+    store_entry(&app, name, server, Some("Added in doi".into()))
 }
 
 #[tauri::command(async)]
@@ -399,7 +367,6 @@ pub fn mcp_vault_import(
     path: String,
     name: String,
     as_name: Option<String>,
-    profile_id: String,
 ) -> Result<VaultEntry, String> {
     let (candidate, config) = collect_candidates(&app, &cwd)
         .into_iter()
@@ -430,24 +397,20 @@ pub fn mcp_vault_import(
         .map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or(candidate.name);
-    store_entry(&app, name, config, profile_id, Some(source))
+    store_entry(&app, name, config, Some(source))
 }
 
 // ---------------------------------------------------------------- spawn
 
-/// The profile's connections minus the project's opt-outs, with configs.
+/// The allowed connections, with their configs.
 fn granted_servers(
     entries: &[VaultEntry],
     access: &McpAccess,
     read_config: impl Fn(&str) -> Result<Option<String>, String>,
 ) -> Result<Vec<(String, Value)>, String> {
     let mut out = Vec::new();
-    let Some(profile) = access.profile_id.as_deref() else {
-        return Ok(out);
-    };
     for entry in entries {
-        if entry.profile_id.as_deref() != Some(profile) || access.excluded_ids.contains(&entry.id)
-        {
+        if !access.connection_ids.contains(&entry.id) {
             continue;
         }
         if out.iter().any(|(name, _): &(String, Value)| name == &entry.name) {
@@ -455,7 +418,7 @@ fn granted_servers(
         }
         let raw = read_config(&entry.id)?.ok_or_else(|| {
             format!(
-                "The MCP connection “{}” has no config in the keychain. Remove it in Settings → Profiles and add it again.",
+                "The MCP connection “{}” has no config in the keychain. Remove it in Settings → MCP and add it again.",
                 entry.name
             )
         })?;
@@ -679,44 +642,33 @@ mod tests {
         }
     }
 
+    fn allow(ids: &[&str]) -> McpAccess {
+        McpAccess {
+            connection_ids: ids.iter().map(|id| id.to_string()).collect(),
+            claude_ai: false,
+            yab_space: None,
+        }
+    }
+
     #[test]
-    fn only_the_profiles_connections_minus_opt_outs() {
+    fn only_the_ticked_connections() {
         let entries = vec![
             entry("a", "gitlab", Some("fanta")),
             entry("b", "slack", Some("sk")),
             entry("c", "notes", None),
-            entry("d", "jira", Some("fanta")),
-            entry("e", "github", Some("sk")),
         ];
         let read = |_: &str| Ok(Some(r#"{"command":"x"}"#.to_string()));
-        let access = McpAccess {
-            profile_id: Some("fanta".into()),
-            excluded_ids: vec!["d".into()],
-            claude_ai: false,
-            yab_space: None,
-        };
-        let servers = granted_servers(&entries, &access, read).unwrap();
+        let servers = granted_servers(&entries, &allow(&["a", "c"]), read).unwrap();
         let names: Vec<_> = servers.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names, ["gitlab"]);
-        let none = McpAccess {
-            profile_id: None,
-            excluded_ids: vec![],
-            claude_ai: true,
-            yab_space: None,
-        };
-        assert!(granted_servers(&entries, &none, read).unwrap().is_empty());
+        assert_eq!(names, ["gitlab", "notes"]);
+        // The old profile tag grants nothing.
+        assert!(granted_servers(&entries, &allow(&[]), read).unwrap().is_empty());
     }
 
     #[test]
     fn missing_keychain_config_fails_closed() {
-        let entries = vec![entry("a", "gitlab", Some("im"))];
-        let access = McpAccess {
-            profile_id: Some("im".into()),
-            excluded_ids: vec![],
-            claude_ai: false,
-            yab_space: None,
-        };
-        assert!(granted_servers(&entries, &access, |_| Ok(None)).is_err());
+        let entries = vec![entry("a", "gitlab", None)];
+        assert!(granted_servers(&entries, &allow(&["a"]), |_| Ok(None)).is_err());
     }
 
     #[test]

@@ -87,6 +87,8 @@ import {
 } from "../../features/projects/ui/groupProviderMenu";
 import { clearGroupProviderAccountSelections } from "../../features/providers/model/providerAccounts";
 import { clearGroupDefaultHarness } from "../../features/sessions/model/projectProviders";
+import { removeGroupFromSpaces } from "../../features/spaces/model/spaces";
+import { clearGroupGrant } from "../../features/spaces/model/mcpPolicy";
 
 const REVEAL_LABEL = IS_MAC
   ? "Reveal in Finder"
@@ -561,6 +563,9 @@ export function useProjectMenu({
           if (action === "delete-project-group") {
             clearGroupProviderAccountSelections(group.id);
             clearGroupDefaultHarness(group.id);
+            // doi fork: the group also leaves its space and MCP access.
+            removeGroupFromSpaces(group.id);
+            clearGroupGrant(group.id);
             return deleteProjectGroup(group.id);
           }
           return undefined;

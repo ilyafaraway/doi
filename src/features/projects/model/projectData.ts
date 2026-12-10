@@ -21,7 +21,8 @@ import {
   clearProviderAccountSelections,
   rebaseProviderAccountSelections,
 } from "../../providers/model/providerAccounts";
-import { clearProjectProfile, rebaseProjectProfile } from "../../profiles/model/profiles";
+import { clearRepoGrant, rebaseRepoGrant } from "../../spaces/model/mcpPolicy";
+import { rebaseMonoProject } from "../../monos/model/mono";
 import {
   clearProjectSidebarTab,
   rebaseProjectSidebarTab,
@@ -49,7 +50,7 @@ export async function removeProjectData(path: string): Promise<void> {
   removeProjectGroupAssignment(normalized);
   clearProjectProviders(key);
   clearProviderAccountSelections(key);
-  clearProjectProfile(key);
+  clearRepoGrant(key);
   clearProjectSidebarTab(normalized);
 }
 
@@ -63,6 +64,7 @@ export function rebaseProjectData(from: string, to: string): void {
   rebaseSessionFolderSettings(from, to);
   rebaseProjectProviders(oldKey, newKey);
   rebaseProviderAccountSelections(oldKey, newKey);
-  rebaseProjectProfile(oldKey, newKey);
+  rebaseRepoGrant(oldKey, newKey);
+  rebaseMonoProject(from, to);
   rebaseProjectSidebarTab(from, to);
 }

@@ -34,6 +34,7 @@ import {
   updateHabits,
   type Habit,
 } from "../../features/monos/model/monoHabits";
+import { spaceMonoAccountFix } from "../../features/spaces/model/spaceProviders";
 
 const TICK_MS = 60_000;
 
@@ -176,6 +177,13 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
       const record = findMono(monoId);
       if (!habit || stopped || !record) return;
       const look = monoLook(record);
+      // doi fork: a scheduled run uses the Mono's own account, or the one its
+      // space would start the chat on.
+      const account =
+        mono.providerAccountId ??
+        (mono.harness === "claude" || mono.harness === "codex"
+          ? spaceMonoAccountFix(mono.id, mono.harness, undefined)
+          : undefined);
       const run: Session = {
         // Nobody is watching a habit's run, so it cannot stop to ask before
         // each step. Anything the harness still asks goes to the user below.
@@ -188,6 +196,7 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
         ),
         title: `${look.name} · ${habit.name}`,
         ephemeral: true,
+        ...(account ? { providerAccountId: account } : {}),
       };
       markHabitRun(run.id, monoId);
       setHabitRunning(habit.id, now);

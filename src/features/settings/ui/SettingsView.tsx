@@ -67,7 +67,7 @@ import { Popover } from "../../../shared/ui/Popover";
 import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
 import { JiraSettings } from "./JiraSettings";
 import { GradientBlurBackground } from "./GradientBlurBackground";
-import { ProfilesSettings } from "./ProfilesSettings";
+import { McpRegistrySettings } from "./McpRegistrySettings";
 import { InboxProviderMark } from "../../inbox/ui/InboxProviderMark";
 import { RemoveProjectDialog } from "../../projects/ui/RemoveProjectDialog";
 import { WindowControls } from "../../../app/shell/WindowControls";
@@ -460,6 +460,7 @@ import {
   type RemoveWorktree,
 } from "../../source-control/model/worktrees";
 import type { Session } from "../../sessions/model/session";
+import { spaceForProject } from "../../spaces/model/spaces";
 
 /**
  * The `data-setting-id` Settings should reveal when it opens: one of the ids in
@@ -586,12 +587,12 @@ export function SettingsView({
   const inTitleBar = headerHost !== undefined;
   // doi fork: Mono layout — a space's own settings name the space.
   const settingsSpaceId = useSettingsSpace();
-  const monoLayoutOn = useMonoLayout();
   const { spaces: allSpaces } = useSpaces();
-  const settingsSpace = monoLayoutOn
-    ? allSpaces.find((space) => space.id === settingsSpaceId)
-    : undefined;
-  // doi fork: Mono layout — a space's own Providers and MCP pages.
+  // doi fork: a space's rules apply in every layout, so its pages do too.
+  const settingsSpace = allSpaces.find(
+    (space) => space.id === settingsSpaceId,
+  );
+  // doi fork: a space's own Providers and MCP pages.
   const spacePage =
     settingsSpace && (section === "providers" || section === "mcp")
       ? settingsSpace
@@ -726,8 +727,8 @@ export function SettingsView({
                 <SpaceProvidersSettings space={spacePage} />
               ) : null}
               {!spacePage && section === "mcp" ? (
-                // doi fork: profiles replace the per-CLI MCP list.
-                <ProfilesSettings cwd={cwd} recents={recents} />
+                // doi fork: one list of connections; spaces tick from it.
+                <McpRegistrySettings cwd={cwd} />
               ) : null}
               {!spacePage && section === "providers" ? (
                 <ProvidersPage cwd={cwd} recents={recents} />
@@ -3772,9 +3773,13 @@ function FolderAccountSelect({
     : "not chosen";
   // doi fork: no global default. An ungrouped project offers "Not chosen"
   // only while nothing is picked, so a pick cannot be undone into nothing.
-  const inheritOptionLabel = groupName
-    ? `Inherit from group "${groupName}" (${inheritedLabel})`
-    : "Not chosen";
+  // doi fork: inside a space the space decides before the group.
+  const spaceName = project ? spaceForProject(project)?.name : undefined;
+  const inheritOptionLabel = spaceName
+    ? `Inherit from space "${spaceName}" (${inheritedLabel})`
+    : groupName
+      ? `Inherit from group "${groupName}" (${inheritedLabel})`
+      : "Not chosen";
   const offerInherit = Boolean(groupName) || explicit == null;
   const value = project
     ? (explicit ?? FOLDER_ACCOUNT_INHERIT)

@@ -23,11 +23,18 @@ import { setHomeDir } from "./shared/lib/paths";
 import { installNativeContextMenuGuard } from "./shared/lib/nativeContextMenu";
 import { consumeInstalledUpdate } from "./app/model/updateNotice";
 import { initializeProviderBinaryPaths } from "./features/providers/model/providerBinaryPaths";
+// doi fork: profiles became space settings.
+import {
+  ensureMcpPolicy,
+  migrateProfileAccounts,
+} from "./features/spaces/model/policyMigration";
 // Lets file commands reach a connected machine for `remote://` paths.
 import "./features/connections/model/remoteCommands";
 import "./styles/index.css";
 
 performance.mark("doi:bootstrap");
+migrateProfileAccounts();
+void ensureMcpPolicy();
 // Let local boot IPC overlap loading/evaluating the workspace UI.
 const appLoaded = import("./app/App");
 

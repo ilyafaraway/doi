@@ -69,9 +69,11 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
   const monoLayout = useMonoLayout();
   const { spaces } = useSpaces();
   const openSpaceId = useSettingsSpace();
-  const openSpace = monoLayout
-    ? spaces.find((space) => space.id === openSpaceId)
-    : undefined;
+  const openSpace = spaces.find((space) => space.id === openSpaceId);
+  // A space's look exists only in the Mono layout; its rules everywhere.
+  const spaceSections = SPACE_SECTIONS.filter(
+    (item) => monoLayout || item.id !== "appearance",
+  );
 
   if (openSpace) {
     return (
@@ -90,7 +92,7 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
             <div className="px-2 pb-1 text-xs font-semibold text-content/35">
               {openSpace.name}
             </div>
-            {SPACE_SECTIONS.map((item) => (
+            {spaceSections.map((item) => (
               <NavRow
                 key={item.id}
                 label={item.label}
@@ -136,7 +138,7 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
             ))}
           </div>
         ))}
-        {monoLayout && spaces.length ? (
+        {spaces.length ? (
           <div className="flex flex-col gap-px">
             <div className="px-2 pb-1 text-xs font-semibold text-content/35">
               Spaces
@@ -157,7 +159,7 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
                   // Its look is the one on screen while its settings are open.
                   saveActiveSpaceId(space.id);
                   openSettingsSpace(space.id);
-                  onSelect(SPACE_SECTIONS[0].id);
+                  onSelect(spaceSections[0].id);
                 }}
               />
             ))}

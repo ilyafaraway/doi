@@ -1,6 +1,7 @@
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
 import { looksLikeProject } from "../../projects/model/recents";
 import {
+  defaultSessionChoice,
   mergeModelSettings,
   modelEffortSetting,
   modelsFor,
@@ -43,6 +44,16 @@ import type { SplitDir } from "../../workspace/model/layout";
 import { consumeOperatorCommand } from "../../sessions/model/operatorCommand";
 import { sessionConversationPage, type SessionReadOptions } from "./sessionConversation";
 import { withMonoResultContract } from "../../monos/model/monoSessionCompletion"; // doi fork: Mono layout
+import {
+  providerAccountMissing,
+  selectedProviderAccountId,
+  supportsAccountProfiles,
+} from "../../providers/model/providerAccounts";
+import {
+  spaceForRun,
+  spaceProviderBlock,
+} from "../../spaces/model/spaceProviders";
+import { spaceAllowsProvider } from "../../spaces/model/spaces";
 import {
   CARD_FIELDS,
   parseCard,
@@ -396,6 +407,12 @@ function fileInMonoFolder(
   );
 }
 
+/** doi fork: whether a space Mono may start sessions on this agent. */
+function allowedForMono(source: Session, harness: HarnessId): boolean {
+  const { space, mono } = spaceForRun(source.cwd, source.id);
+  return !mono || !space || spaceAllowsProvider(space, harness);
+}
+
 function startLaunch(
   source: Session,
   input: Record<string, unknown>,
@@ -405,20 +422,57 @@ function startLaunch(
   const prompt = agentPrompt(input.prompt);
   const draft = input.draft ?? false;
   if (typeof draft !== "boolean") throw new Error("draft must be a boolean");
-  const harness = input.harness ?? source.harness;
+  const requestedModel = optionalString(input.model, "model");
+  // doi fork: a space Mono's sessions use the project's own defaults, not the
+  // Mono's agent (usually its Hermes bot). Others inherit as before, unless
+  // the project's space forbids that agent.
+  const inherits =
+    !spaceForRun(cwd, source.id).mono &&
+    !spaceProviderBlock(cwd, source.harness, undefined);
+  const fallback =
+    input.harness !== undefined
+      ? undefined
+      : requestedModel
+        ? HARNESSES.find((id) =>
+            modelsFor(id).some((entry) => entry.id === requestedModel),
+          )
+        : undefined;
+  const projectChoice =
+    input.harness === undefined && !fallback && !inherits
+      ? defaultSessionChoice(cwd)
+      : undefined;
+  const harness =
+    input.harness ?? fallback ?? projectChoice?.harness ?? source.harness;
   if (!HARNESSES.includes(harness as HarnessId))
     throw new Error("Unknown harness; run models.list for available providers");
   const chosenHarness = harness as HarnessId;
   if (!isHarnessAvailable(chosenHarness))
     throw new Error(`${chosenHarness} is not available in doi`);
-  const requestedModel = optionalString(input.model, "model");
+  // doi fork: refuse here, with the reason, rather than leave a dead session.
+  const accountProvider = supportsAccountProfiles(chosenHarness)
+    ? chosenHarness
+    : undefined;
+  const refusal =
+    spaceProviderBlock(cwd, chosenHarness, undefined) ??
+    (accountProvider && providerAccountMissing(accountProvider, cwd)
+      ? `No ${chosenHarness} account is chosen for this project. The user sets one in the project's space or in Settings → Providers.`
+      : accountProvider
+        ? spaceProviderBlock(
+            cwd,
+            chosenHarness,
+            selectedProviderAccountId(accountProvider, cwd),
+          )
+        : null);
+  if (refusal) throw new Error(refusal);
   const model = requestedModel
     ? modelsFor(chosenHarness).find((entry) => entry.id === requestedModel)
     : resolveModel(
         chosenHarness,
-        chosenHarness === source.harness
-          ? source.model
-          : preferredModelId(chosenHarness),
+        projectChoice
+          ? projectChoice.model
+          : chosenHarness === source.harness
+            ? source.model
+            : preferredModelId(chosenHarness),
       );
   if (!model || model.harness !== chosenHarness)
     throw new Error("Unknown model; run models.list for exact model IDs");
@@ -984,7 +1038,9 @@ export async function handleAgentApp(
         })),
         harnesses: HARNESSES.map((harness) => ({
           id: harness,
-          available: isHarnessAvailable(harness),
+          // doi fork: a space Mono sees only what its space allows.
+          available:
+            isHarnessAvailable(harness) && allowedForMono(source, harness),
           models: modelsFor(harness).map((model) => ({
             id: model.id,
             name: model.name,

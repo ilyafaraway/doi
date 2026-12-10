@@ -3,6 +3,7 @@ import {
   loadProjectGroupAssignments,
   projectGroupIdForPath,
 } from "../../projects/model/projectGroups";
+import { spaceForProject } from "../../spaces/model/spaces";
 import type { HarnessId } from "./session";
 
 /**
@@ -45,13 +46,16 @@ export function loadProjectProviderSettings(
 
 /**
  * doi fork: the agent new chats start with in `project` — its own pick, else
- * its project group's. There is no global default on purpose.
+ * its space's, else its project group's. There is no global default on
+ * purpose.
  */
 export function effectiveProjectDefaultHarness(
   project: string | undefined,
 ): HarnessId | undefined {
   const own = loadProjectProviderSettings(project).defaultHarness;
   if (own || !project) return own;
+  const fromSpace = spaceForProject(project)?.defaultAgent;
+  if (fromSpace) return fromSpace;
   const groupId = projectGroupIdForPath(project, loadProjectGroupAssignments());
   return groupId ? loadGroupDefaultHarness(groupId) : undefined;
 }
@@ -147,6 +151,19 @@ export function setProjectProviderHidden(  project: string,
     else next.delete(harness);
     const list = [...next];
     return { ...current, hidden: list.length > 0 ? list : undefined };
+  });
+}
+
+/**
+ * doi fork: drops a project's hidden agents and per-agent models. Nothing
+ * shows or edits them any more, so the space page offers to clear them.
+ */
+export function clearProjectProviderExtras(project: string): void {
+  update(project, (current) => {
+    const next = { ...current };
+    delete next.hidden;
+    delete next.models;
+    return next;
   });
 }
 

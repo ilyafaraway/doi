@@ -22,6 +22,7 @@ import {
 } from "../features/settings/model/appearance";
 import {
   ensureSpaceMono,
+  syncSpaceMonoProjects,
   loadActiveSpaceId,
   loadSpaceLastSession,
   newThreadCwd,
@@ -527,6 +528,7 @@ import {
   rememberProject,
   replaceProjectPath,
   sameProjectPath,
+  subscribeProjectPathsChanged,
 } from "../features/projects/model/recents";
 import {
   applyDetachPaneToTab,
@@ -559,6 +561,7 @@ import {
 } from "../features/providers/model/providerAccounts";
 // doi fork: Mono layout — agents and accounts a space allows.
 import {
+  monoOfRun,
   spaceMonoAccountFix,
   spaceProviderBlock,
 } from "../features/spaces/model/spaceProviders";
@@ -2230,6 +2233,13 @@ function Workspace({
   // doi fork: Mono layout — the sidebar lists every thread of the active
   // space, across all the projects of its groups.
   const { spaces: monoSpaces, activeId: monoActiveSpaceId } = useSpaces();
+  // doi fork: a space Mono works on its space's projects, kept current.
+  useEffect(() => {
+    const sync = () =>
+      syncSpaceMonoProjects(recents.map((project) => project.path));
+    sync();
+    return subscribeProjectPathsChanged(sync);
+  }, [monoSpaces, recents]);
   const monoSpace = monoSpaces.find((item) => item.id === monoActiveSpaceId);
   const monoSpaceCwds = useMemo(() => {
     if (!insetLayout || !monoLayoutActive) return undefined;
@@ -7673,51 +7683,57 @@ function Workspace({
       const accountProvider = supportsProviderAccounts(current.harness)
         ? current.harness
         : undefined;
+      // doi fork: a Mono and its scheduled runs follow the Mono's space.
+      const monoRun = !!monoOfRun(sessionId);
       const providerAccountId = accountProvider
         ? (current.providerAccountId ??
-          selectedProviderAccountId(accountProvider, current.cwd))
+          // A conversation older than stored account ids ran on the default.
+          (current.providerSessionId &&
+          providerAccountExists(accountProvider, DEFAULT_PROVIDER_ACCOUNT_ID)
+            ? DEFAULT_PROVIDER_ACCOUNT_ID
+            : selectedProviderAccountId(accountProvider, current.cwd)))
         : undefined;
-      // doi fork: no global default account. A project whose folder and
-      // group never chose one must not quietly run on some subscription.
+      const refuse = (message: string) => {
+        enqueueHarnessEvent(sessionId, { type: "session.error", message });
+        flushHarnessEvents();
+        return false;
+      };
+      // doi fork: a space allows only what is ticked in its settings.
+      const agentBlock = spaceProviderBlock(
+        current.cwd,
+        current.harness,
+        undefined,
+        sessionId,
+      );
+      if (agentBlock) return refuse(agentBlock);
+      // doi fork: no global default account. A project nobody chose an
+      // account for must not quietly run on some subscription.
       if (
         accountProvider &&
         current.providerAccountId == null &&
-        !isMonoSession(sessionId) &&
+        !monoRun &&
         providerAccountMissing(accountProvider, current.cwd)
       ) {
-        enqueueHarnessEvent(sessionId, {
-          type: "session.error",
-          message: `No ${HARNESS_TITLE[accountProvider]} account is chosen for this project. Right-click its group (or the project) in the sidebar and pick one.`,
-        });
-        flushHarnessEvents();
-        return false;
+        return refuse(
+          `No ${HARNESS_TITLE[accountProvider]} account is chosen for this project. Set a default in its space, or pick one in Settings → Providers → Project accounts.`,
+        );
       }
       if (
         accountProvider &&
         providerAccountId &&
         !providerAccountExists(accountProvider, providerAccountId)
       ) {
-        enqueueHarnessEvent(sessionId, {
-          type: "session.error",
-          message:
-            "This conversation uses a removed provider account. Switch accounts from the usage control to start a new conversation.",
-        });
-        flushHarnessEvents();
-        return false;
+        return refuse(
+          "This conversation uses a removed provider account. Switch accounts from the usage control to start a new conversation.",
+        );
       }
-      // doi fork: Mono layout — a space allows only the agents and accounts
-      // ticked in its settings; none ticked means nothing starts there.
-      const spaceBlock = isMonoSession(sessionId)
-        ? null
-        : spaceProviderBlock(current.cwd, current.harness, providerAccountId);
-      if (spaceBlock) {
-        enqueueHarnessEvent(sessionId, {
-          type: "session.error",
-          message: spaceBlock,
-        });
-        flushHarnessEvents();
-        return false;
-      }
+      const accountBlock = spaceProviderBlock(
+        current.cwd,
+        current.harness,
+        providerAccountId,
+        sessionId,
+      );
+      if (accountBlock) return refuse(accountBlock);
       const submittedText = intent === "build" ? "Build approved plan" : text;
       const operatorCommand = consumeOperatorCommand(submittedText);
       if (
@@ -8480,10 +8496,17 @@ function Workspace({
 
           const branchMessage =
             harnessText || attachments.map((file) => file.name).join(", ");
-          void generateHarnessBranchName(
-            pickTextHarness(current.harness),
-            workCwd,
-            branchMessage,
+          // doi fork: on the thread's own account and within its space.
+          const namer = pickTextHarness(current.harness, current.cwd);
+          void (
+            spaceProviderBlock(current.cwd, namer, undefined)
+              ? Promise.resolve(null)
+              : generateHarnessBranchName(
+                  namer,
+                  workCwd,
+                  branchMessage,
+                  namer === current.harness ? providerAccountId : undefined,
+                )
           )
             .then(async (fragment) => {
               const branch = fragment ? namedWorktreeBranch(fragment) : null;
@@ -8530,7 +8553,14 @@ function Workspace({
           let agentText = "";
           if (
             shouldAskOutgoingAgent(current) &&
-            isLiveHarness(pendingSwitch.from)
+            isLiveHarness(pendingSwitch.from) &&
+            // doi fork: an agent no longer allowed here gets no more turns.
+            !spaceProviderBlock(
+              current.cwd,
+              pendingSwitch.from,
+              pendingSwitch.fromProviderAccountId,
+              sessionId,
+            )
           ) {
             try {
               agentText = await requestOutgoingHandoff({
@@ -10218,6 +10248,12 @@ function Workspace({
         !supportsProviderAccounts(session.harness) ||
         !providerAccountExists(session.harness, accountId) ||
         sameProviderAccountId(session.providerAccountId, accountId) ||
+        spaceProviderBlock(
+          session.cwd,
+          session.harness,
+          accountId,
+          sessionId,
+        ) != null ||
         usageLimitSwitching.current.has(sessionId)
       )
         return;
@@ -10306,6 +10342,8 @@ function Workspace({
         current.busy ||
         isPreparingHandoff(current) ||
         !providerAccountExists(provider, accountId) ||
+        spaceProviderBlock(current.cwd, provider, accountId, sessionId) !=
+          null ||
         switchingChatAccount.current.has(sessionId)
       )
         return;
@@ -10536,6 +10574,9 @@ function Workspace({
       });
       const session = {
         ...newSession(harness, source.cwd, model, source.runtimeMode),
+        ...(harness === source.harness
+          ? { providerAccountId: source.providerAccountId }
+          : {}),
         worktreeCwd: source.worktreeCwd,
         branch: source.branch,
         modelSettings: mergeModelSettings(
@@ -10640,6 +10681,31 @@ function Workspace({
       const model = nativeModelId(
         input.thread.model ?? input.source.model,
       ).trim();
+      // doi fork: the side question follows the same space rules.
+      const sameAgent = harness === input.source.harness;
+      const blocked = spaceProviderBlock(
+        input.source.cwd,
+        harness,
+        sameAgent ? input.source.providerAccountId : undefined,
+        input.sessionId,
+      );
+      if (blocked) {
+        updateBtwThread(
+          input.sessionId,
+          input.userBlockId,
+          input.thread.id,
+          (thread) =>
+            thread
+              ? {
+                  ...thread,
+                  status: "error",
+                  updatedAt: Date.now(),
+                  error: blocked,
+                }
+              : undefined,
+        );
+        return;
+      }
       if (!cwd || cwd === "~") {
         updateBtwThread(
           input.sessionId,
@@ -10720,7 +10786,9 @@ function Workspace({
       void runHarnessTextPrompt({
         harness,
         cwd,
-        providerAccountId: input.source.providerAccountId,
+        providerAccountId: sameAgent
+          ? input.source.providerAccountId
+          : undefined,
         model: model || undefined,
         modelSettings: input.thread.modelSettings ?? input.source.modelSettings,
         ephemeral: false,
@@ -11155,6 +11223,9 @@ function Workspace({
       const display = sessionDisplayTitle(source.title, source.harness);
       const session = {
         ...newSession(harness, source.cwd, model, source.runtimeMode),
+        ...(harness === source.harness
+          ? { providerAccountId: source.providerAccountId }
+          : {}),
         worktreeCwd: source.worktreeCwd,
         branch: source.branch,
         modelSettings: mergeModelSettings(
@@ -11226,6 +11297,22 @@ function Workspace({
         sessionsRef.current = unsupported;
         syncDockBadge(unsupported);
         setSessions(unsupported);
+        return true;
+      }
+
+      // doi fork: compaction is a request too, within the space rules.
+      const blocked = spaceProviderBlock(
+        current.cwd,
+        current.harness,
+        current.providerAccountId,
+        sessionId,
+      );
+      if (blocked) {
+        enqueueHarnessEvent(sessionId, {
+          type: "session.error",
+          message: blocked,
+        });
+        flushHarnessEvents();
         return true;
       }
 

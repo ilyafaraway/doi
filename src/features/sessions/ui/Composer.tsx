@@ -301,6 +301,8 @@ type Props = {
   onUsageLimitDismiss?: () => void;
   /** Continue this session under another account of its provider. */
   onUsageLimitAccountChange?: (accountId: string) => void;
+  /** doi fork: only accounts the chat's space allows are offered. */
+  usageLimitAccountAllowed?: (accountId: string) => boolean;
   providerAccountId?: string;
   onOpenFile?: (path: string) => void;
   onDraftChange?: (text: string) => void;
@@ -418,6 +420,7 @@ export function Composer({
   onUsageLimitResumeAtReset,
   onUsageLimitDismiss,
   onUsageLimitAccountChange,
+  usageLimitAccountAllowed,
   providerAccountId,
   onOpenFile,
   onDraftChange,
@@ -1884,6 +1887,7 @@ export function Composer({
                 harness={harness}
                 accountId={providerAccountId}
                 onSelect={onUsageLimitAccountChange}
+                allowed={usageLimitAccountAllowed}
                 variant="composer"
               />
             ) : undefined

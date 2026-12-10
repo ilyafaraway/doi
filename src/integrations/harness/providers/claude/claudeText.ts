@@ -30,6 +30,7 @@ import {
 import type { TurnIntent } from "../../../../features/sessions/model/session";
 import type { HarnessEvent } from "../../core/types";
 import { mergeStream } from "../../core/streamText";
+import { helperAccountId } from "../../../../features/spaces/model/spaceProviders";
 
 const TEXT_CHILD_ID = "doi-claude-text";
 const INIT_TIMEOUT_MS = 8_000;
@@ -117,7 +118,8 @@ export function warmupClaudeText(cwd: string): Promise<void> {
   const run = turns
     .catch(() => undefined)
     .then(async () => {
-      await ensureLive(cwd);
+      // doi fork: the folder's account, never just the default one.
+      await ensureLive(cwd, helperAccountId("claude", cwd));
     });
   turns = run.then(
     () => undefined,
@@ -137,7 +139,14 @@ export async function runClaudeTextPrompt(input: {
   signal?: AbortSignal;
   onEvent?: (event: HarnessEvent) => void;
 }): Promise<string> {
-  const run = turns.catch(() => undefined).then(() => promptOnLive(input));
+  const run = turns.catch(() => undefined).then(() =>
+    // doi fork: the folder's account, never just the default one.
+    promptOnLive({
+      ...input,
+      providerAccountId:
+        input.providerAccountId ?? helperAccountId("claude", input.cwd),
+    }),
+  );
   turns = run.then(
     () => undefined,
     () => undefined,

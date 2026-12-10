@@ -1,8 +1,8 @@
 // doi fork: Mono layout — a space's own Providers & Accounts and MCP pages in Settings.
+import { ask } from "@tauri-apps/plugin-dialog";
 import {
   useEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -23,40 +23,51 @@ import {
 // doi fork: the same rows, switches and dropdowns as the rest of Settings.
 import { Group, Row, Select, Toggle } from "../../settings/ui/SettingsView";
 import {
-  groupProfileId,
-  loadProfiles,
-  subscribeProfiles,
-} from "../../profiles/model/profiles";
-import {
   listMcpVault,
   listYabSpaces,
   type McpVaultEntry,
 } from "../../settings/model/mcpAccess";
 import { loadProjectGroups } from "../../projects/model/projectGroups";
 import { subscribeProjectPathsChanged } from "../../projects/model/recents";
+import {
+  clearProjectProviderExtras,
+  loadProjectProviderSettings,
+  subscribeProjectProviders,
+} from "../../sessions/model/projectProviders";
 import { localOnly } from "../../../shared/localOnly";
-import { HARNESSES, HARNESS_TITLE } from "../../sessions/model/session";
+import { pathKey, projectName } from "../../../shared/lib/paths";
+import { loadProjectGroupAssignments } from "../../projects/model/projectGroups";
+import {
+  HARNESSES,
+  HARNESS_TITLE,
+  type HarnessId,
+} from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import {
+  activeRepoGrants,
+  clearRepoGrant,
+  setSpaceClaudeAi,
+  setSpaceMcpConnection,
+  spaceMcpGrant,
+  spacesUsingConnection,
+  subscribeMcpPolicy,
+} from "../model/mcpPolicy";
+import { ensureMcpPolicy } from "../model/policyMigration";
+import {
+  loadSpaces,
   setSpaceAccount,
+  setSpaceDefaultAgent,
   setSpaceHermesBot,
+  setSpaceHermesProfile,
   setSpaceProvidersAllowed,
   setSpaceYab,
   spaceAllowsAccount,
   spaceAllowsProvider,
   spaceBotName,
+  spaceProjects,
   spaceProviderKey,
   type Space,
 } from "../model/spaces";
-import {
-  setSpaceConnection,
-  setSpaceProfile,
-  spaceConnectionState,
-  spaceProfile,
-  spaceProfileIds,
-  spaceProjectKeys,
-  type SpaceConnectionState,
-} from "../model/spaceMcp";
 
 const SELECT =
   "rounded border border-stroke bg-background-base px-1.5 py-1 text-xs text-content";
@@ -67,9 +78,10 @@ function useVersion(): number {
   useEffect(() => {
     const bump = () => setVersion((value) => value + 1);
     const offs = [
-      subscribeProfiles(bump),
+      subscribeMcpPolicy(bump),
       subscribeProjectPathsChanged(bump),
       subscribeProviderAccounts(bump),
+      subscribeProjectProviders(bump),
     ];
     return () => offs.forEach((off) => off());
   }, []);
@@ -82,6 +94,12 @@ function NoGroups({ space }: { space: Space }) {
       {space.name} has no project groups yet, so this changes nothing for now.
     </p>
   );
+}
+
+/** The space's project folders (keys as stored for project groups). */
+function spaceProjectKeys(space: Pick<Space, "groupIds">): string[] {
+  const assignments = loadProjectGroupAssignments();
+  return spaceProjects(space, Object.keys(assignments), assignments);
 }
 
 /** Agents and accounts from Settings → Providers that this space may use. */
@@ -116,12 +134,29 @@ export function SpaceProvidersSettings({ space }: { space: Space }) {
         : [spaceProviderKey(harness)];
       return [{ harness, accounts, keys }];
     });
+    const extras = projects.flatMap((project) => {
+      const own = loadProjectProviderSettings(project);
+      const hidden = own.hidden ?? [];
+      const models = Object.values(own.models ?? {});
+      return hidden.length || models.length
+        ? [{ project, hidden, models }]
+        : [];
+    });
     return {
       projects,
       rows,
+      extras,
       everything: rows.flatMap((row) => row.keys),
     };
   }, [space, version]);
+
+  const sharedWith = botName
+    ? loadSpaces()
+        .filter(
+          (other) => other.id !== space.id && spaceBotName(other) === botName,
+        )
+        .map((other) => other.name)
+    : [];
 
   const allow = (keys: string[], on: boolean) =>
     setSpaceProvidersAllowed(space.id, keys, on, view.everything);
@@ -132,7 +167,7 @@ export function SpaceProvidersSettings({ space }: { space: Space }) {
       <Group
         id="space-providers"
         title="Agents and accounts"
-        description={`Which of your connected agents and accounts (Settings → Providers) chats in ${space.name} may use. Anything off is hidden from the model picker here and cannot start a chat. With everything off, nothing runs in ${space.name}.`}
+        description={`Which of your connected agents and accounts (Settings → Providers) chats in ${space.name} may use. Anything off is hidden from the model picker here and cannot start a chat. With everything off, nothing runs in ${space.name} except the Hermes Mono, which has its own switch below.`}
       >
         {view.rows.map(({ harness, accounts, keys }) => {
           const on = spaceAllowsProvider(space, harness);
@@ -235,6 +270,63 @@ export function SpaceProvidersSettings({ space }: { space: Space }) {
           {space.name} has no project groups yet, so this changes nothing for now.
         </p>
       )}
+      <Group
+        id="space-default-agent"
+        title="Defaults"
+        description={`What new chats in ${space.name} start on. A project's own agent still wins.`}
+      >
+        <Row label="Agent">
+          <Select
+            label={`Default agent in ${space.name}`}
+            value={space.defaultAgent ?? ""}
+            onChange={(next) =>
+              setSpaceDefaultAgent(
+                space.id,
+                (next || undefined) as HarnessId | undefined,
+              )
+            }
+            options={[
+              { value: "", label: "Not chosen" },
+              ...view.rows
+                .filter((row) => spaceAllowsProvider(space, row.harness))
+                .map((row) => ({
+                  value: row.harness,
+                  label: HARNESS_TITLE[row.harness],
+                })),
+            ]}
+          />
+        </Row>
+      </Group>
+      {view.extras.length ? (
+        <Group
+          id="space-project-leftovers"
+          title="Old project overrides"
+          description="Agents hidden or models fixed for one project earlier. They still apply but are edited nowhere else."
+        >
+          {view.extras.map(({ project, hidden, models }) => (
+            <Row
+              key={project}
+              label={projectName(project)}
+              description={[
+                hidden.length
+                  ? `hidden: ${hidden.map((id) => HARNESS_TITLE[id]).join(", ")}`
+                  : "",
+                models.length ? `own model: ${models.join(", ")}` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+              <button
+                type="button"
+                className={RESET}
+                onClick={() => clearProjectProviderExtras(project)}
+              >
+                Reset
+              </button>
+            </Row>
+          ))}
+        </Group>
+      ) : null}
       <Group id="space-mono-hermes" title="Mono">
         <Row
           label={`Use Hermes for Mono${botName ? ` (${botName})` : ""}`}
@@ -246,41 +338,37 @@ export function SpaceProvidersSettings({ space }: { space: Space }) {
             onChange={(next) => setSpaceHermesBot(space.id, next)}
           />
         </Row>
+        {space.hermesBot !== false ? (
+          <Row
+            label="Hermes bot"
+            description={
+              !botName
+                ? "This name has no Latin letters, so Hermes runs its shared profile. Type the bot's name."
+                : sharedWith.length
+                  ? `Shared with ${sharedWith.join(", ")}: they would share one memory.`
+                  : "The Hermes profile this Mono runs as. Renaming the space keeps it."
+            }
+          >
+            <input
+              key={botName ?? ""}
+              aria-label={`Hermes bot of ${space.name}`}
+              className={SELECT}
+              defaultValue={botName ?? ""}
+              onBlur={(event) => {
+                if (event.target.value !== (botName ?? ""))
+                  setSpaceHermesProfile(space.id, event.target.value);
+              }}
+            />
+          </Row>
+        ) : null}
       </Group>
     </>
   );
 }
 
-function StateCheckbox({
-  state,
-  label,
-  disabled,
-  onChange,
-}: {
-  state: SpaceConnectionState;
-  label: string;
-  disabled?: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.indeterminate = state === "partial";
-  }, [state]);
-  return (
-    <input
-      ref={ref}
-      type="checkbox"
-      aria-label={label}
-      checked={state === "on"}
-      disabled={disabled}
-      // Partial or off: one click turns it on everywhere it can go.
-      onChange={() => onChange(state !== "on")}
-      className="size-4 accent-current"
-    />
-  );
-}
+const RESET =
+  "rounded-md border border-stroke px-2.5 py-1 text-xs hover:bg-content/5";
 
-/** The space's MCP: its groups' profile and each connection on or off. */
 /**
  * doi fork: the Yab browser for the space. Claude Code and Codex in its
  * projects browse only in the picked Yab space (`yab_mcp.rs` locks it).
@@ -334,13 +422,15 @@ function SpaceYabSettings({ space }: { space: Space }) {
   );
 }
 
+/** The connections added to doi, ticked for this space. */
 export function SpaceMcpSettings({ space }: { space: Space }) {
   const version = useVersion();
   const [entries, setEntries] = useState<McpVaultEntry[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
-    listMcpVault()
+    ensureMcpPolicy()
+      .then(listMcpVault)
       .then((list) => live && setEntries(Array.isArray(list) ? list : []))
       .catch((cause) => live && setError(String(cause)));
     return () => {
@@ -350,99 +440,131 @@ export function SpaceMcpSettings({ space }: { space: Space }) {
 
   const view = useMemo(() => {
     void version;
-    const profiles = loadProfiles();
-    const used = new Set(spaceProfileIds(space));
-    const groups = loadProjectGroups().filter((group) =>
-      space.groupIds.includes(group.id),
-    );
+    const grant = spaceMcpGrant(space.id);
+    const others = (id: string) =>
+      spacesUsingConnection(id)
+        .filter((spaceId) => spaceId !== space.id)
+        .map(
+          (spaceId) =>
+            loadSpaces().find((item) => item.id === spaceId)?.name ?? spaceId,
+        );
     return {
-      profiles,
-      groups,
-      current: spaceProfile(space),
-      connections: entries
-        .filter((entry) => entry.profileId && used.has(entry.profileId))
-        .map((entry) => ({ entry, state: spaceConnectionState(space, entry) })),
+      grant,
+      groups: loadProjectGroups().filter((group) =>
+        space.groupIds.includes(group.id),
+      ),
+      exceptions: activeRepoGrants().filter(
+        ([, own]) => own.scope === `space:${space.id}`,
+      ),
+      rows: entries.map((entry) => ({
+        entry,
+        on: grant.connections.includes(entry.id),
+        elsewhere: others(entry.id),
+      })),
     };
   }, [space, entries, version]);
-  const profileName = (id?: string) =>
-    view.profiles.find((profile) => profile.id === id)?.name ?? id ?? "";
+  const nameOf = (id: string) =>
+    entries.find((entry) => entry.id === id)?.name ?? "a removed connection";
+
+  async function toggle(
+    entry: McpVaultEntry,
+    on: boolean,
+    elsewhere: string[],
+  ) {
+    // Sharing a connection between jobs is possible, but never by accident.
+    if (on && elsewhere.length) {
+      const yes = await ask(
+        `${entry.name} is already allowed in ${elsewhere.join(", ")}. Give it to ${space.name} too?`,
+        { title: "Share connection between spaces" },
+      );
+      if (!yes) return;
+    }
+    setSpaceMcpConnection(space.id, entry.id, on);
+  }
 
   return (
     <section data-setting-id="space-mcp" className="space-y-4">
       <p className="max-w-xl text-xs text-content/55">
-        MCP connections belong to profiles (Settings → Profiles). Pick the
-        profile for all groups of {space.name}, then switch single connections
-        off for the whole space. The profile also brings its Claude and Codex
-        accounts.
+        Tick what chats in {space.name} may use. Connections are added in
+        Settings → MCP. This is enforced for Claude Code and Codex; other
+        agents read their own settings, so turn them off in Providers &
+        Accounts if that matters here.
       </p>
       <NoGroups space={space} />
       {error ? <p className="text-xs text-red-400">{error}</p> : null}
 
-      <SpaceYabSettings space={space} />
-
-      <div className={`${CARD} space-y-3 p-4`}>
-        <label className="flex flex-wrap items-center gap-2 text-[13px]">
-          Profile for all groups
-          <select
-            aria-label={`Profile for ${space.name}`}
-            className={SELECT}
-            value={view.current}
-            disabled={!space.groupIds.length}
-            onChange={(event) =>
-              event.target.value !== "mixed" &&
-              setSpaceProfile(space, event.target.value || undefined)
-            }
-          >
-            {view.current === "mixed" ? (
-              <option value="mixed">Mixed</option>
-            ) : null}
-            <option value="">None (no MCP)</option>
-            {view.profiles.map((profile) => (
-              <option key={profile.id} value={profile.id}>
-                {profile.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {view.current === "mixed" ? (
-          <p className="text-[11px] text-content/45">
-            {view.groups
-              .map(
-                (group) =>
-                  `${group.name}: ${profileName(groupProfileId(group.id)) || "none"}`,
-              )
-              .join(" · ")}
-          </p>
-        ) : null}
-      </div>
-
       <div className="overflow-hidden rounded-lg border border-content/8">
-        {view.connections.length === 0 ? (
+        {view.rows.length === 0 ? (
           <div className="px-3 py-2 text-xs text-content/45">
-            No connections reach this space. Add them to its profile in
-            Settings → Profiles.
+            No connections yet. Add them in Settings → MCP.
           </div>
         ) : null}
-        {view.connections.map(({ entry, state }) => (
+        {view.rows.map(({ entry, on, elsewhere }) => (
           <label
             key={entry.id}
             className="flex items-center gap-3 border-b border-content/5 px-3 py-2 last:border-b-0"
           >
-            <StateCheckbox
-              state={state}
-              label={`${entry.name} in ${space.name}`}
-              onChange={(on) => setSpaceConnection(space, entry, on)}
+            <input
+              type="checkbox"
+              aria-label={`${entry.name} in ${space.name}`}
+              checked={on}
+              onChange={(event) =>
+                void toggle(entry, event.target.checked, elsewhere)
+              }
+              className="size-4 accent-current"
             />
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-medium">{entry.name}</div>
               <div className="text-[11px] text-content/45">
-                {entry.transport} · profile {profileName(entry.profileId)}
-                {state === "partial" ? " · only some projects" : ""}
+                {entry.transport}
+                {entry.source ? ` · ${entry.source}` : ""}
+                {elsewhere.length ? ` · also in ${elsewhere.join(", ")}` : ""}
               </div>
             </div>
           </label>
         ))}
+        <label className="flex items-center gap-3 border-t border-content/5 px-3 py-2">
+          <input
+            type="checkbox"
+            aria-label={`claude.ai connectors in ${space.name}`}
+            checked={view.grant.claudeAi === true}
+            onChange={(event) =>
+              setSpaceClaudeAi(space.id, event.target.checked)
+            }
+            className="size-4 accent-current"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-medium">claude.ai connectors</div>
+            <div className="text-[11px] text-content/45">
+              Only in Claude · the ones added on claude.ai for the account the
+              chat runs on
+            </div>
+          </div>
+        </label>
       </div>
+
+      {view.exceptions.length ? (
+        <div className={`${CARD} space-y-2 p-4`}>
+          <h3 className="text-[13px] font-medium">Projects that differ</h3>
+          {view.exceptions.map(([path, own]) => (
+            <div key={pathKey(path)} className="flex items-center gap-3 text-xs">
+              <span className="min-w-0 flex-1" title={path}>
+                {projectName(path)}:{" "}
+                {own.connections.map(nameOf).join(", ") || "no connections"}
+              </span>
+              <button
+                type="button"
+                className={RESET}
+                onClick={() => clearRepoGrant(path)}
+              >
+                Same as space
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      <SpaceYabSettings space={space} />
     </section>
   );
 }

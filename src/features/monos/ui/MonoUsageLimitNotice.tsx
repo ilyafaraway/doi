@@ -6,6 +6,7 @@ import {
 import { UsageLimitNotice } from "../../sessions/ui/UsageLimitNotice";
 import { ModelPicker } from "../../sessions/ui/ModelPicker";
 import { UsageLimitAccountPicker } from "../../sessions/ui/UsageLimitAccountPicker";
+import { spaceProviderBlock } from "../../spaces/model/spaceProviders";
 
 export function MonoUsageLimitNotice({
   session,
@@ -45,6 +46,14 @@ export function MonoUsageLimitNotice({
               harness={session.harness}
               accountId={session.providerAccountId}
               onSelect={onAccountChange}
+              allowed={(accountId) =>
+                !spaceProviderBlock(
+                  session.cwd,
+                  session.harness,
+                  accountId,
+                  session.id,
+                )
+              }
             />
           ) : null}
         </>

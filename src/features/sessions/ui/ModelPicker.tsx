@@ -359,11 +359,11 @@ export function ModelPicker({
   );
   const { spaces, activeId } = useSpaces();
   const monoLayout = useMonoLayout();
-  const space = monoLayout
-    ? followActiveSpace
+  // doi fork: a space's rules apply in every layout.
+  const space =
+    monoLayout && followActiveSpace
       ? spaces.find((item) => item.id === activeId)
-      : spaceForProject(project, spaces)
-    : undefined;
+      : spaceForProject(project, spaces);
   const hiddenBySpace = useMemo(
     () =>
       space

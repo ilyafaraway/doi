@@ -1,4 +1,3 @@
-import { loadMonoLayout } from "../../settings/model/monoLayout";
 import { spaceAllowsProvider, spaceForProject } from "../../spaces/model/spaces";
 import { localOnly } from "../../../shared/localOnly";
 import type { HarnessId } from "./session";
@@ -850,7 +849,7 @@ export function firstEnabledHarness(
   preferred: HarnessId,
 ): HarnessId {
   const hidden = new Set(loadProjectProviderSettings(cwd).hidden ?? []);
-  const space = cwd && loadMonoLayout() ? spaceForProject(cwd) : undefined;
+  const space = cwd ? spaceForProject(cwd) : undefined;
   const enabled = (id: HarnessId) =>
     (!space || spaceAllowsProvider(space, id)) &&
     !hidden.has(id) &&
@@ -869,7 +868,9 @@ export function defaultSessionChoice(cwd?: string): LastModelChoice {
   const last = loadLastModelChoice();
   const harness = firstEnabledHarness(
     cwd,
-    effectiveProjectDefaultHarness(cwd) ?? last?.harness ?? "cursor",
+    effectiveProjectDefaultHarness(cwd) ??
+      last?.harness ??
+      (cwd && spaceForProject(cwd) ? "claude" : "cursor"),
   );
   const model =
     project.models?.[harness] ??

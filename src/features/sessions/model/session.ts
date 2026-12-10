@@ -714,9 +714,14 @@ export function newSessionLike(
 export function newSubThreadSession(
   parent: Pick<Session, "id" | "harness" | "cwd" | "model" | "runtimeMode"> & {
     modelSettings?: Record<string, string>;
+    providerAccountId?: string;
   },
 ): Session {
   return {
+    // doi fork: an account picked by hand carries over to the sub-thread.
+    ...(parent.providerAccountId
+      ? { providerAccountId: parent.providerAccountId }
+      : {}),
     ...newSession(
       parent.harness,
       parent.cwd,

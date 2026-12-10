@@ -4,7 +4,7 @@ import {
   clearProviderAccountSelection,
   explicitProviderAccountId,
   groupIdForProject,
-  explicitGroupProviderAccountId,
+  inheritedProviderAccountId,
   multiAccountProviders,
   providerAccountChoiceLabel,
   providerAccountLabel,
@@ -30,6 +30,7 @@ import {
   type HarnessId,
 } from "../../sessions/model/session";
 import type { TabGroupMenuExtraItem } from "../../workspace/ui/TabGroupMenu";
+import { spaceForProject } from "../../spaces/model/spaces";
 
 const AGENT_PREFIX = "folder-agent:";
 const ACCOUNT_PREFIX = "folder-account:";
@@ -99,9 +100,12 @@ export function folderProviderMenuItems(
 
   for (const provider of multiAccountProviders()) {
     const explicit = explicitProviderAccountId(provider, project);
-    const fromGroup = groupId
-      ? explicitGroupProviderAccountId(provider, groupId)
+    // doi fork: what the project gets without a pick of its own, which a
+    // space may decide rather than the group.
+    const inherited = groupId
+      ? inheritedProviderAccountId(provider, project)
       : undefined;
+    const from = spaceForProject(project) ? "space" : "group";
     const accounts = providerAccounts(provider);
     const labelFor = (accountId: string) => {
       const account = accounts.find((item) => item.id === accountId);
@@ -115,8 +119,8 @@ export function folderProviderMenuItems(
       description:
         explicit != null
           ? labelFor(explicit)
-          : fromGroup != null
-            ? `From group · ${labelFor(fromGroup)}`
+          : inherited != null
+            ? `From ${from} · ${labelFor(inherited)}`
             : "Not chosen",
       icon: CircleDot,
       submenu: [
@@ -125,9 +129,9 @@ export function folderProviderMenuItems(
               {
                 kind: "item" as const,
                 id: `${ACCOUNT_PREFIX}${provider}:${FOLDER_ACCOUNT_INHERIT}`,
-                label: fromGroup
-                  ? `From group (${labelFor(fromGroup)})`
-                  : "From group (not chosen)",
+                label: inherited
+                  ? `From ${from} (${labelFor(inherited)})`
+                  : `From ${from} (not chosen)`,
                 checked: explicit == null,
               },
             ]

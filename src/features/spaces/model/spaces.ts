@@ -5,6 +5,8 @@ import {
   loadProjectGroups,
   projectGroupIdForPath,
 } from "../../projects/model/projectGroups";
+import { projectForCwd } from "../../projects/model/projectForCwd";
+import { habitRunMono } from "../../monos/model/monoHabits";
 import { TAB_GROUP_COLORS } from "../../workspace/model/tabGroupColors";
 import {
   createMono,
@@ -30,6 +32,8 @@ export type Space = {
   groupIds: string[];
   /** The space's Mono; created the first time the space is opened. */
   monoId?: string;
+  /** The agent new chats in the space start on, unless a project says else. */
+  defaultAgent?: HarnessId;
   /**
    * Default Claude/Codex account for the space's project folders that chose
    * none themselves (see `inheritedProviderAccountId`).
@@ -54,6 +58,11 @@ export type Space = {
    * its own chat (Claude, Codex, ...).
    */
   hermesBot?: boolean;
+  /**
+   * The Hermes profile (bot) of the space's Mono. Pinned on first use so
+   * renaming the space does not swap the bot and its memory.
+   */
+  hermesProfile?: string;
   /**
    * doi fork: the Yab browser space this space's agents browse in. Claude
    * Code and Codex sessions in its projects get a `yab` MCP locked to it
@@ -94,11 +103,34 @@ function normalizeSpace(value: unknown): Space | null {
         ),
       ]
     : [];
+  const {
+    monoId: _monoId,
+    accounts: _accounts,
+    hiddenProviders: _hidden,
+    providers: _providers,
+    hermesBot: _hermesBot,
+    hermesProfile: _hermesProfile,
+    defaultAgent: _defaultAgent,
+    yabSpace: _yabSpace,
+    // Anything else a later build stored is kept as it is.
+    ...unknown
+  } = candidate;
   return {
+    ...unknown,
     id: candidate.id,
     name: candidate.name.trim(),
     colorIndex,
     groupIds: [...new Set(groupIds)],
+    ...(typeof candidate.defaultAgent === "string" && candidate.defaultAgent
+      ? { defaultAgent: candidate.defaultAgent }
+      : {}),
+    ...(typeof candidate.hermesProfile === "string" &&
+    botSlug(candidate.hermesProfile)
+      ? { hermesProfile: botSlug(candidate.hermesProfile) }
+      : {}),
+    ...(typeof candidate.yabSpace === "string" && candidate.yabSpace
+      ? { yabSpace: candidate.yabSpace }
+      : {}),
     ...(typeof candidate.monoId === "string" && candidate.monoId
       ? { monoId: candidate.monoId }
       : {}),
@@ -221,14 +253,45 @@ export function setSpaceYab(
   });
 }
 
-/** The space that owns the project folder's group, if any. */
+/** The space that owns the project folder's group (a worktree counts). */
 export function spaceForProject(
   project: string | undefined,
   spaces = loadSpaces(),
 ): Space | undefined {
   if (!project) return undefined;
-  const groupId = projectGroupIdForPath(project, loadProjectGroupAssignments());
+  const groupId = projectGroupIdForPath(
+    projectForCwd(project),
+    loadProjectGroupAssignments(),
+  );
   return groupId ? spaceForGroup(groupId, spaces) : undefined;
+}
+
+/** Sets (or clears) the agent new chats in the space start on. */
+export function setSpaceDefaultAgent(
+  spaceId: string,
+  agent: HarnessId | undefined,
+): void {
+  updateSpace(spaceId, (space) => ({ ...space, defaultAgent: agent }));
+}
+
+/** Names the space's Hermes bot; empty goes back to the space's name. */
+export function setSpaceHermesProfile(spaceId: string, profile: string): void {
+  updateSpace(spaceId, (space) => ({
+    ...space,
+    hermesProfile: botSlug(profile) || undefined,
+  }));
+}
+
+/** A deleted project group leaves every space. */
+export function removeGroupFromSpaces(groupId: string): void {
+  const spaces = loadSpaces();
+  if (!spaces.some((space) => space.groupIds.includes(groupId))) return;
+  saveSpaces(
+    spaces.map((space) => ({
+      ...space,
+      groupIds: space.groupIds.filter((id) => id !== groupId),
+    })),
+  );
 }
 
 /**
@@ -245,7 +308,12 @@ export function spaceAccountForGroup(
   const space = spaceForGroup(groupId, spaces);
   if (!space) return undefined;
   const picked = space.accounts?.[provider];
-  if (picked && spaceAllowsAccount(space, provider, picked)) return picked;
+  if (
+    picked &&
+    accountIds.includes(picked) &&
+    spaceAllowsAccount(space, provider, picked)
+  )
+    return picked;
   if (!space.providers) return undefined;
   const allowed = accountIds.filter((id) =>
     spaceAllowsAccount(space, provider, id),
@@ -348,13 +416,19 @@ export function deleteSpace(id: string): void {
   if (loadActiveSpaceId() === id) saveActiveSpaceId(undefined);
 }
 
+function botSlug(name: string): string {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
 /**
- * The Hermes bot (Hermes profile) a space's Mono runs as: the space's name in
- * lowercase letters and digits, as Hermes profile names must be.
+ * The Hermes bot (Hermes profile) a space's Mono runs as: the one pinned to
+ * the space, else the space's name in lowercase letters and digits, as Hermes
+ * profile names must be. Undefined runs Hermes's own shared profile.
  */
-export function spaceBotName(space: Pick<Space, "name">): string | undefined {
-  const name = space.name.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-  return name || undefined;
+export function spaceBotName(
+  space: Pick<Space, "name" | "hermesProfile">,
+): string | undefined {
+  return space.hermesProfile || botSlug(space.name) || undefined;
 }
 
 /**
@@ -362,15 +436,19 @@ export function spaceBotName(space: Pick<Space, "name">): string | undefined {
  * the space's own name once that's switched off.
  */
 export function spaceMonoName(
-  space: Pick<Space, "name" | "hermesBot">,
+  space: Pick<Space, "name" | "hermesBot" | "hermesProfile">,
 ): string {
   if (space.hermesBot === false) return space.name;
   return spaceBotName(space) ?? space.name;
 }
 
-/** The Hermes bot for a Mono chat that belongs to a space, if any. */
+/**
+ * The Hermes bot for a Mono chat, or a scheduled run of that Mono, that
+ * belongs to a space.
+ */
 export function hermesProfileForSession(sessionId: string): string | undefined {
-  const mono = monoForSession(sessionId);
+  const runOf = habitRunMono(sessionId);
+  const mono = runOf ? findMono(runOf) : monoForSession(sessionId);
   if (mono?.harness !== "hermes") return undefined;
   const space = loadSpaces().find((item) => item.monoId === mono.id);
   return space ? spaceBotName(space) : undefined;
@@ -389,6 +467,10 @@ export function ensureSpaceMono(
   const projects = spaceProjects(space, projectPaths);
   const onHermes = space.hermesBot !== false;
   const bot = spaceMonoName(space);
+  const slug = spaceBotName(space);
+  // A placeholder name is about to be changed: do not pin its bot.
+  if (onHermes && !space.hermesProfile && slug && !/^space\d+$/.test(slug))
+    updateSpace(space.id, (current) => ({ ...current, hermesProfile: slug }));
   const existing =
     space.monoId && findMono(space.monoId) ? space.monoId : undefined;
   if (existing) {
@@ -412,6 +494,25 @@ export function ensureSpaceMono(
   }));
   updateSpace(space.id, (current) => ({ ...current, monoId: id }));
   return id;
+}
+
+/**
+ * Keeps every space Mono's projects equal to its space's, so a repository
+ * moved out of a space leaves its Mono at once.
+ */
+export function syncSpaceMonoProjects(projectPaths: readonly string[]): void {
+  if (!projectPaths.length) return;
+  for (const space of loadSpaces()) {
+    const mono = space.monoId ? findMono(space.monoId) : undefined;
+    if (!mono) continue;
+    const projects = spaceProjects(space, projectPaths);
+    if (
+      projects.length === mono.projects.length &&
+      projects.every((path, index) => path === mono.projects[index])
+    )
+      continue;
+    updateMono(mono.id, (current) => ({ ...current, projects }));
+  }
 }
 
 const LAST_SESSION_KEY = "doi.spaceLastSession";

@@ -21,6 +21,7 @@ import { prepareCodexMonoContext } from "./codexStore";
 import type { TextPromptInput } from "../../core/registry";
 
 import { mergeStream, streamTextDelta } from "../../core/streamText";
+import { helperAccountId } from "../../../../features/spaces/model/spaceProviders";
 
 const TEXT_CHILD_ID = "doi-codex-text";
 const INIT_TIMEOUT_MS = 60_000;
@@ -98,7 +99,11 @@ export function warmupCodexText(cwd: string): Promise<void> {
   const run = turns
     .catch(() => undefined)
     .then(async () => {
-      await ensureLive({ cwd });
+      // doi fork: the folder's account, never just the default one.
+      await ensureLive({
+        cwd,
+        providerAccountId: helperAccountId("codex", cwd),
+      });
     });
   turns = run.then(
     () => undefined,
@@ -114,7 +119,14 @@ export async function runCodexTextPrompt(
   if (input.model !== undefined && !input.model.trim()) {
     throw new Error("The selected Codex model is unavailable.");
   }
-  const run = turns.catch(() => undefined).then(() => promptOnLive(input));
+  const run = turns.catch(() => undefined).then(() =>
+    // doi fork: the folder's account, never just the default one.
+    promptOnLive({
+      ...input,
+      providerAccountId:
+        input.providerAccountId ?? helperAccountId("codex", input.cwd),
+    }),
+  );
   turns = run.then(
     () => undefined,
     () => undefined,

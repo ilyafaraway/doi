@@ -344,6 +344,20 @@ export function removeMonoProject(monoId: string, path: string): void {
 }
 
 /** Whether the Mono has been given this project. */
+/** doi fork: Monos follow a renamed project folder. */
+export function rebaseMonoProject(from: string, to: string): void {
+  const key = projectKey(from);
+  for (const mono of listMonos()) {
+    if (!mono.projects.some((path) => projectKey(path) === key)) continue;
+    updateMono(mono.id, (current) => ({
+      ...current,
+      projects: current.projects.map((path) =>
+        projectKey(path) === key ? to : path,
+      ),
+    }));
+  }
+}
+
 export function monoWorksOn(mono: Pick<Mono, "projects">, path: string) {
   const key = projectKey(path);
   return mono.projects.some((project) => projectKey(project) === key);

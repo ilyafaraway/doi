@@ -126,6 +126,7 @@ import { markLinkedSessionUpdateSeen } from "../../inbox/model/linkedSessionSeen
 import { RemoteSession } from "../../connections/ui/RemoteSession";
 import { isRemoteProjectPath } from "../../projects/model/recents";
 import type { HostSession } from "../../connections/model/protocol";
+import { spaceProviderBlock } from "../../spaces/model/spaceProviders";
 
 export type SessionPaneProps = {
   session: Session;
@@ -795,6 +796,14 @@ const LocalSessionPane = memo(function LocalSessionPane({
       }
       onUsageLimitDismiss={() => onUsageLimitDismiss(session.id)}
       providerAccountId={session.providerAccountId}
+      usageLimitAccountAllowed={(accountId) =>
+        !spaceProviderBlock(
+          session.cwd,
+          session.harness,
+          accountId,
+          session.id,
+        )
+      }
       onUsageLimitAccountChange={
         onUsageLimitAccountChange
           ? (accountId) => onUsageLimitAccountChange(session.id, accountId)

@@ -20,6 +20,7 @@ import type {
   SendTurnInput,
   SteerTurnInput,
 } from "./types";
+import { mcpAccessChanged } from "./mcpSpawned";
 
 export type TitleInput = {
   sessionId: string;
@@ -104,7 +105,11 @@ export type HarnessAdapter = {
     cwd: string,
   ): Promise<(PrContent & { base: string; head: string }) | null>;
   /** Optional LLM branch name from a user message. */
-  generateBranchName?(cwd: string, message: string): Promise<string | null>;
+  generateBranchName?(
+    cwd: string,
+    message: string,
+    providerAccountId?: string,
+  ): Promise<string | null>;
   /** Optional warmup for text-generation backends. */
   warmupText?(cwd: string): Promise<void>;
   /** Run an isolated, read-only prompt without mutating the main session. */
@@ -277,6 +282,10 @@ export function sendHarnessTurn(input: SendTurnInput & { harness: HarnessId }) {
       throw new Error(`${input.harness} is not connected yet`);
     }
     cancelIdlePark(input.sessionId);
+    // doi fork: MCP is fixed when a process starts. After a change in what
+    // the space allows, restart it; the conversation resumes.
+    if (mcpAccessChanged(input.sessionId))
+      await adapter.stopSession(input.sessionId);
     const controlled = typeof isTauri === "function" && isTauri();
     if (controlled)
       await invoke("control_authorize_turn", {
@@ -542,10 +551,13 @@ export async function generateHarnessBranchName(
   harness: HarnessId,
   cwd: string,
   message: string,
+  providerAccountId?: string,
 ): Promise<string | null> {
   const adapter = getHarness(harness);
   if (!adapter?.generateBranchName) return null;
-  return adapter.generateBranchName(cwd, message);
+  return providerAccountId
+    ? adapter.generateBranchName(cwd, message, providerAccountId)
+    : adapter.generateBranchName(cwd, message);
 }
 
 export async function warmupHarnessText(

@@ -105,11 +105,11 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
     id: "mcp",
     group: "agents",
-    label: "Profiles",
+    label: "MCP",
     description:
-      "Jobs with their own accounts and MCP connections. Groups and projects pick a profile.",
+      "Connections added to doi once. Each space ticks the ones it may use.",
     keywords:
-      "profiles mcp tools servers connections claude codex cursor accounts work personal",
+      "mcp tools servers connections claude codex cursor spaces work personal",
   },
   {
     id: "skills",
@@ -198,11 +198,11 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "ssh remote connect host server environment",
   },
   {
-    id: "profiles",
+    id: "mcp",
     section: "mcp",
-    label: "Profiles",
+    label: "MCP connections",
     keywords:
-      "mcp connections servers tools group project account claude codex claude.ai keychain import isolate work personal",
+      "mcp connections servers tools space claude codex keychain import isolate work personal",
   },
   {
     id: "monos-enabled",

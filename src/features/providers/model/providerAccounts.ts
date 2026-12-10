@@ -4,10 +4,14 @@ import {
   projectGroupIdForPath,
 } from "../../projects/model/projectGroups";
 import type { HarnessId } from "../../sessions/model/session";
-import { profileAccountId } from "../../profiles/model/profiles";
-// doi fork: Mono layout — a space's default account.
-import { spaceAccountForGroup } from "../../spaces/model/spaces";
-import { loadMonoLayout } from "../../settings/model/monoLayout";
+// doi fork: a space says which accounts its folders may use.
+import {
+  spaceAccountForGroup,
+  spaceAllowsAccount,
+  spaceForGroup,
+  spaceForProject,
+} from "../../spaces/model/spaces";
+import { prettyCwd } from "../../../shared/lib/paths";
 
 const ACCOUNTS_KEY = "doi.providerAccounts.v1";
 const SELECTIONS_KEY = "doi.providerAccountSelections.v1";
@@ -363,37 +367,69 @@ export function explicitGroupProviderAccountId(
     : undefined;
 }
 
+/** doi fork: true when the folder's space lets it run on this account. */
+export function projectMayUseAccount(
+  provider: ProviderAccountProvider,
+  project: string | undefined,
+  accountId: string,
+): boolean {
+  if (!supportsAccountProfiles(provider)) return true;
+  const space = spaceForProject(project);
+  return !space || spaceAllowsAccount(space, provider, accountId);
+}
+
+function usableAccountId(
+  provider: ProviderAccountProvider,
+  project: string | undefined,
+  accountId: string | undefined,
+): string | undefined {
+  return accountId &&
+    providerAccountExists(provider, accountId) &&
+    projectMayUseAccount(provider, project, accountId)
+    ? accountId
+    : undefined;
+}
+
 /**
  * doi fork: what a project with no override of its own would use — its
- * group's pick. Projects never fall back to the global account: a folder
- * nobody chose an account for is "missing", so it cannot quietly run on the
- * wrong subscription. Only the home folder (`~`, monos) still uses it.
+ * space's default, else its group's pick, else the only account its space
+ * allows. An account the space forbids is skipped, never chosen. Projects
+ * never fall back to the global account: a folder nobody chose an account for
+ * is "missing", so it cannot quietly run on the wrong subscription. Only the
+ * home folder (`~`, monos) still uses it.
  */
 export function inheritedProviderAccountId(
   provider: ProviderAccountProvider,
   project: string | undefined,
 ): string | undefined {
-  // doi fork: the project's profile (its own pick or its group's) decides
-  // the account first; a group's separate account choice is the fallback.
-  if (provider === "claude" || provider === "codex") {
-    const fromProfile = profileAccountId(provider, project);
-    if (fromProfile && providerAccountExists(provider, fromProfile)) {
-      return fromProfile;
-    }
-  }
   const groupId = groupIdForProject(project);
+  const space =
+    groupId && supportsAccountProfiles(provider)
+      ? spaceForGroup(groupId)
+      : undefined;
+  if (space && supportsAccountProfiles(provider)) {
+    const preferred = usableAccountId(
+      provider,
+      project,
+      space.accounts?.[provider],
+    );
+    if (preferred) return preferred;
+  }
   const fromGroup = groupId
-    ? explicitGroupProviderAccountId(provider, groupId)
+    ? usableAccountId(
+        provider,
+        project,
+        explicitGroupProviderAccountId(provider, groupId),
+      )
     : undefined;
   if (fromGroup) return fromGroup;
-  // doi fork: Mono layout — then the default account of the group's space.
-  if (groupId && (provider === "claude" || provider === "codex") && loadMonoLayout()) {
-    const fromSpace = spaceAccountForGroup(
+  if (groupId && supportsAccountProfiles(provider)) {
+    const only = spaceAccountForGroup(
       provider,
       groupId,
       providerAccounts(provider).map((account) => account.id),
     );
-    if (fromSpace && providerAccountExists(provider, fromSpace)) return fromSpace;
+    if (only) return only;
   }
   return isHomeScope(project)
     ? selectedProviderAccountId(provider, GLOBAL_PROVIDER_ACCOUNT_SCOPE)
@@ -402,7 +438,7 @@ export function inheritedProviderAccountId(
 
 /**
  * doi fork: true when a project folder must not start a chat yet — the
- * provider has 2+ accounts and neither the folder nor its group chose one.
+ * provider has 2+ accounts and nothing allowed was chosen for the folder.
  */
 export function providerAccountMissing(
   provider: HarnessId,
@@ -413,18 +449,22 @@ export function providerAccountMissing(
   if (selectionKey(project) === GLOBAL_PROVIDER_ACCOUNT_SCOPE) return false;
   if (isHomeScope(project)) return false;
   return (
-    explicitProviderAccountId(provider, project) == null &&
-    inheritedProviderAccountId(provider, project) == null
+    usableAccountId(
+      provider,
+      project,
+      explicitProviderAccountId(provider, project),
+    ) == null && inheritedProviderAccountId(provider, project) == null
   );
 }
 
+/** The home folder, written `~` or expanded (`/Users/me`). */
 function isHomeScope(project: string | undefined): boolean {
-  return selectionKey(project) === selectionKey("~");
+  return prettyCwd(selectionKey(project)) === "~";
 }
 
 /**
- * Account new chats in `project` should start with. A folder override wins,
- * then its group's account, then (home folder only) the global account, then
+ * Account new chats in `project` should start with: a folder override, then
+ * what the folder inherits, then (home folder only) the global account, then
  * the provider CLI's own login.
  */
 export function selectedProviderAccountId(
@@ -432,11 +472,11 @@ export function selectedProviderAccountId(
   project: string | undefined,
 ): string {
   const explicit = explicitProviderAccountId(provider, project);
-  if (explicit) return explicit;
   if (selectionKey(project) === GLOBAL_PROVIDER_ACCOUNT_SCOPE) {
-    return fallbackProviderAccountId(provider);
+    return explicit ?? fallbackProviderAccountId(provider);
   }
   return (
+    usableAccountId(provider, project, explicit) ??
     inheritedProviderAccountId(provider, project) ??
     fallbackProviderAccountId(provider)
   );
