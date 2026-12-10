@@ -1,15 +1,39 @@
-// doi fork: Excel and OpenDocument tables open read-only as a grid.
+// doi fork: Excel and OpenDocument tables open read-only as a grid. `.xlsx`
+// keeps the file's own look; other kinds show plain values.
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import { readBinaryFile } from "../../../platform/tauri/fs";
 import { watchFile } from "../model/fileWatch";
 import { spreadsheetColumnName } from "../model/filePreview";
+import { parseXlsx, type XlsxWorkbook } from "../model/xlsx";
+import { XlsxSheetGrid } from "./XlsxSheetGrid";
 
 type Sheet = { name: string; rows: string[][]; truncated: boolean };
 
 type State =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; sheets: Sheet[] };
+  | { status: "ready"; sheets: Sheet[]; styled?: XlsxWorkbook };
+
+async function readWorkbook(path: string): Promise<State> {
+  if (/\.(xlsx|xlsm|xltx|xltm)$/i.test(path)) {
+    try {
+      const bytes = await readBinaryFile(path);
+      const styled = await parseXlsx(bytes.buffer as ArrayBuffer);
+      const sheets = styled.sheets.map(({ name, truncated }) => ({
+        name,
+        truncated,
+        rows: [],
+      }));
+      return { status: "ready", sheets, styled };
+    } catch (error) {
+      // Show at least the values below.
+      console.warn("Styled table preview failed", error);
+    }
+  }
+  const sheets = await invoke<Sheet[]>("read_spreadsheet", { path });
+  return { status: "ready", sheets };
+}
 
 /** Reads the workbook, and again whenever the file changes on disk. */
 function useWorkbook(path: string): State {
@@ -30,9 +54,9 @@ function useWorkbook(path: string): State {
 
   useEffect(() => {
     let cancelled = false;
-    invoke<Sheet[]>("read_spreadsheet", { path })
-      .then((sheets) => {
-        if (!cancelled) setState({ status: "ready", sheets });
+    readWorkbook(path)
+      .then((next) => {
+        if (!cancelled) setState(next);
       })
       .catch((error: unknown) => {
         if (!cancelled) setState({ status: "error", message: String(error) });
@@ -64,6 +88,7 @@ export function SpreadsheetFileView({ path }: { path: string }) {
 
   const sheets = state.sheets;
   const sheet = sheets[Math.min(active, sheets.length - 1)];
+  const styled = state.styled?.sheets[Math.min(active, sheets.length - 1)];
   const width = sheet
     ? sheet.rows.reduce((max, row) => Math.max(max, row.length), 0)
     : 0;
@@ -71,7 +96,9 @@ export function SpreadsheetFileView({ path }: { path: string }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
-        {!sheet || sheet.rows.length === 0 ? (
+        {styled && styled.rows.length > 0 ? (
+          <XlsxSheetGrid sheet={styled} styles={state.styled!.styles} />
+        ) : !sheet || sheet.rows.length === 0 ? (
           <div className="grid h-full place-items-center text-[12px] text-content/45">
             This sheet is empty.
           </div>
