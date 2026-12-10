@@ -316,6 +316,14 @@ describe("monoResultBlock", () => {
     expect(monoResultBlock("RESULT\nRisk: none")).toBeUndefined();
   });
 
+  it("keeps listed and wrapped values, and drops closing remarks", () => {
+    expect(
+      monoResultBlock(
+        "RESULT\nDone: prepared\nNeeds you:\n- choose A\n- or B\nRisk: none\n\nThanks!",
+      ),
+    ).toBe("RESULT\nDone: prepared\nNeeds you: choose A or B\nRisk: none");
+  });
+
   it("caps each line", () => {
     const block = monoResultBlock(`RESULT\nDone: ${"y".repeat(2_000)}`)!;
     expect(block.length).toBeLessThan(450);

@@ -30,8 +30,10 @@ function withoutMonoResultContract(prompt: string): string {
 
 const RESULT_FIELDS = ["Done", "Needs you", "Risk", "Links"] as const;
 
-/** The last RESULT block in a thread's reply, normalized; undefined if absent. */
-export function monoResultBlock(text: string): string | undefined {
+/** The last RESULT block, and whether any of its lines had to be cut. */
+function readResultBlock(
+  text: string,
+): { block: string; cut: boolean } | undefined {
   // Tolerate markdown decoration: **RESULT**, ## RESULT, "- Done:", fences.
   const clean = (line: string) =>
     line
@@ -43,30 +45,52 @@ export function monoResultBlock(text: string): string | undefined {
   for (let index = lines.length - 1; index >= 0; index--) {
     if (!/^RESULT:?$/i.test(clean(lines[index]))) continue;
     const fields = new Map<string, string>();
+    let last: string | undefined;
+    let blank = false;
     for (const raw of lines.slice(index + 1)) {
       const line = clean(raw);
-      if (!line) continue;
+      if (!line) {
+        if (raw.trim().startsWith("```") && fields.size) break;
+        blank = true;
+        continue;
+      }
       const field = RESULT_FIELDS.find((name) =>
         line.toLowerCase().startsWith(`${name.toLowerCase()}:`),
       );
-      if (!field || fields.has(field)) break;
-      fields.set(
-        field,
-        line
-          .slice(field.length + 1)
-          .trim()
-          .slice(0, RESULT_LINE_MAX_CHARS),
-      );
+      if (field) {
+        if (fields.has(field)) break;
+        fields.set(field, line.slice(field.length + 1).trim());
+        last = field;
+      } else {
+        // A wrapped or listed value; after a blank line only an empty field
+        // still takes it, so closing remarks stay out.
+        const value = last ? fields.get(last)! : "";
+        if (!last || (blank && value)) break;
+        fields.set(last, value ? `${value} ${line}` : line);
+      }
+      blank = false;
     }
     if (!fields.has("Done")) continue;
-    return [
-      "RESULT",
-      ...RESULT_FIELDS.filter((name) => fields.has(name)).map(
-        (name) => `${name}: ${fields.get(name)}`,
+    const kept = RESULT_FIELDS.filter((name) => fields.has(name));
+    return {
+      block: [
+        "RESULT",
+        ...kept.map(
+          (name) =>
+            `${name}: ${fields.get(name)!.slice(0, RESULT_LINE_MAX_CHARS)}`,
+        ),
+      ].join("\n"),
+      cut: kept.some(
+        (name) => fields.get(name)!.length > RESULT_LINE_MAX_CHARS,
       ),
-    ].join("\n");
+    };
   }
   return undefined;
+}
+
+/** The last RESULT block in a thread's reply, normalized; undefined if absent. */
+export function monoResultBlock(text: string): string | undefined {
+  return readResultBlock(text)?.block;
 }
 
 /** A RESULT block keeps its start; a plain excerpt keeps the reply's end. */
@@ -120,7 +144,7 @@ export function monoSessionCompletionResult(
   }
   const full = reply || outcome.text;
   // doi fork: Mono layout — hand back only the RESULT block when present.
-  const block = monoResultBlock(full);
+  const found = readResultBlock(full);
   const brief = withoutMonoResultContract(prompt);
   return {
     sessionId,
@@ -128,10 +152,10 @@ export function monoSessionCompletionResult(
     title,
     status: outcome.status,
     originalPrompt: brief.slice(0, PROMPT_MAX_CHARS),
-    result: block ?? fit(full, RESULT_MAX_CHARS),
+    result: found?.block ?? fit(full, RESULT_MAX_CHARS),
     truncated:
       brief.length > PROMPT_MAX_CHARS ||
-      (!block && full.length > RESULT_MAX_CHARS),
+      (found ? found.cut : full.length > RESULT_MAX_CHARS),
     ...(outcome.error ? { error: outcome.error } : {}),
   };
 }

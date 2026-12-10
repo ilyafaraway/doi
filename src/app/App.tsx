@@ -13,6 +13,7 @@ import {
 import {
   APP_LOOK,
   captureLook,
+  markLiveLook,
   savedBackgrounds,
   switchLook,
 } from "../features/spaces/model/spaceAppearance";
@@ -29,6 +30,7 @@ import {
   saveSpaceLastSession,
   spaceProjects,
   stepActiveSpace,
+  syncSpaceMonoProjects,
   useSpaces,
 } from "../features/spaces/model/spaces";
 import {
@@ -518,6 +520,7 @@ import {
   forgetProject,
   lastProjectPath,
   loadRecents,
+  subscribeProjectPathsChanged,
   loadPinnedProjects,
   isLocalProject,
   isRemoteProjectPath,
@@ -695,6 +698,7 @@ import {
 import { preparePrompt } from "../features/sessions/model/promptPreparation";
 import {
   consumeOperatorCommand,
+  sameSubmittedPrompt,
   operatorEnabledInThread,
 } from "../features/sessions/model/operatorCommand";
 import {
@@ -2263,6 +2267,14 @@ function Workspace({
     if (monoSpaceCwds.some((path) => sameProjectPath(path, sidebarCwd)))
       saveSpaceLastProject(monoActiveSpaceId, sidebarCwd);
   }, [monoActiveSpaceId, monoSpaceCwds, sidebarCwd]);
+  // doi fork: Mono layout — a space's Mono reaches only its space's projects.
+  useEffect(() => {
+    if (!monoLayoutActive) return;
+    const sync = () =>
+      syncSpaceMonoProjects(loadRecents().map((project) => project.path));
+    sync();
+    return subscribeProjectPathsChanged(sync);
+  }, [monoLayoutActive, monoSpaces, recents]);
   // doi fork: Mono layout — each space has its own look; outside the layout
   // the app's own look comes back (see spaceAppearance.ts).
   const lookOwner =
@@ -2276,6 +2288,7 @@ function Workspace({
     lookOwnerRef.current = lookOwner;
     if (previous === undefined) {
       captureLook(lookOwner);
+      markLiveLook(lookOwner);
       // Every space's background gets ready once per run, in the background.
       const backgrounds = savedBackgrounds();
       backgrounds.forEach(({ path, effect }, at) =>
@@ -5549,7 +5562,19 @@ function Workspace({
       return;
     }
     if (last && last !== monoChat) {
-      void onSelectHistorySession(last, spaceId);
+      const request = monoViewRequest.current;
+      void ensureOpenSession(last).then((session) => {
+        if (
+          request !== monoViewRequest.current ||
+          loadActiveSpaceId() !== spaceId
+        )
+          return;
+        // A deleted thread must not leave the other space's chat on screen.
+        if (session && !session.inboxAsk)
+          void onSelectHistorySession(last, spaceId);
+        else if (monoId) void onOpenMono(monoId);
+        else closeMonoView();
+      });
       return;
     }
     if (monoId) void onOpenMono(monoId);
@@ -12026,7 +12051,7 @@ function Workspace({
               );
               if (previous) {
                 if (
-                  previous.text !== launch.prompt ||
+                  !sameSubmittedPrompt(previous, launch.prompt) ||
                   (!launch.draft && !!previous.draft)
                 )
                   throw new Error(

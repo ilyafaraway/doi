@@ -16,7 +16,7 @@ vi.mock("../integrations/harness", async (importOriginal) => ({
   refreshHarnessCatalogs: async () => {},
 }));
 
-it.each(["thread", "mono", "empty"] as const)(
+it.each(["thread", "mono", "empty", "deleted"] as const)(
   "switches title tabs to a Space that restores %s and back",
   async (restore) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -70,7 +70,8 @@ it.each(["thread", "mono", "empty"] as const)(
         "doi.insetLayout": "1",
         "doi.sessionSidebarOpen": "1",
         "doi.monoLayout": "1",
-        "doi.monosEnabled": restore === "mono" ? "1" : "0",
+        "doi.monosEnabled":
+          restore === "mono" || restore === "deleted" ? "1" : "0",
         "doi.activeSpace": "A",
         "doi.spaces": JSON.stringify([
           groups[0],
@@ -91,7 +92,9 @@ it.each(["thread", "mono", "empty"] as const)(
               ? b.id
               : restore === "mono"
                 ? chat.id
-                : undefined,
+                : restore === "deleted"
+                  ? "gone"
+                  : undefined,
         }),
         "doi:mono-roster": JSON.stringify([
           { id: "mono-b", sessionId: chat.id, projects: [b.cwd], name: "B" },
@@ -156,7 +159,7 @@ it.each(["thread", "mono", "empty"] as const)(
       const destination =
         restore === "thread"
           ? secondTab.id
-          : restore === "mono"
+          : restore === "mono" || restore === "deleted"
             ? monoTabId("mono-b")
             : undefined;
       expect(readTabs()).toEqual({

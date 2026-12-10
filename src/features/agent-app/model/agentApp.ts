@@ -1,6 +1,7 @@
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
 import { looksLikeProject } from "../../projects/model/recents";
 import {
+  firstEnabledHarness,
   mergeModelSettings,
   modelEffortSetting,
   modelsFor,
@@ -42,6 +43,7 @@ import { pathKey, projectName } from "../../../shared/lib/paths";
 import type { SplitDir } from "../../workspace/model/layout";
 import { consumeOperatorCommand } from "../../sessions/model/operatorCommand";
 import { sessionConversationPage, type SessionReadOptions } from "./sessionConversation";
+import { spaceProviderBlock } from "../../spaces/model/spaceProviders"; // doi fork
 import { withMonoResultContract } from "../../monos/model/monoSessionCompletion"; // doi fork: Mono layout
 import {
   CARD_FIELDS,
@@ -405,12 +407,23 @@ function startLaunch(
   const prompt = agentPrompt(input.prompt);
   const draft = input.draft ?? false;
   if (typeof draft !== "boolean") throw new Error("draft must be a boolean");
-  const harness = input.harness ?? source.harness;
+  // doi fork: Mono layout — an inherited agent the space does not allow gives
+  // way to one it does.
+  const harness =
+    input.harness ??
+    (spaceProviderBlock(cwd, source.harness, undefined)
+      ? firstEnabledHarness(cwd, source.harness)
+      : source.harness);
   if (!HARNESSES.includes(harness as HarnessId))
     throw new Error("Unknown harness; run models.list for available providers");
   const chosenHarness = harness as HarnessId;
   if (!isHarnessAvailable(chosenHarness))
     throw new Error(`${chosenHarness} is not available in doi`);
+  // doi fork: Mono layout — say why now, not after leaving an empty thread.
+  const blocked = draft
+    ? null
+    : spaceProviderBlock(cwd, chosenHarness, undefined);
+  if (blocked) throw new Error(blocked);
   const requestedModel = optionalString(input.model, "model");
   const model = requestedModel
     ? modelsFor(chosenHarness).find((entry) => entry.id === requestedModel)

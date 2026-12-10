@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { findMono, saveMonoSessionId } from "../../monos/model/mono";
 import { pathKey } from "../../../shared/lib/paths";
 import {
+  saveProjectGroupAssignments,
+  saveProjectGroups,
+} from "../../projects/model/projectGroups";
+import {
   createSpace,
   deleteSpace,
   ensureSpaceMono,
@@ -15,6 +19,8 @@ import {
   setSpaceAccount,
   setSpaceHermesBot,
   setSpaceProvidersAllowed,
+  setSpaceYab,
+  syncSpaceMonoProjects,
   spaceAccountForGroup,
   spaceAllowsAccount,
   spaceAllowsProvider,
@@ -155,6 +161,45 @@ describe("spaces", () => {
     expect(current.providers).toEqual([]);
     expect(spaceAllowsProvider(current, "claude")).toBe(false);
     expect(spaceAccountForGroup("claude", "g1", ["default", "work"])).toBeUndefined();
+  });
+
+  it("keeps the Yab space across a save", () => {
+    const space = createSpace("Work");
+    setSpaceYab(space.id, "work");
+    expect(loadSpaces()[0].yabSpace).toBe("work");
+    setSpaceYab(space.id, undefined);
+    expect(loadSpaces()[0].yabSpace).toBeUndefined();
+  });
+
+  it("never starts a bot for a nameless space or shares one", () => {
+    const first = createSpace("Mo AI");
+    const second = createSpace("mo-ai");
+    const russian = createSpace("Работа");
+    saveMonoSessionId(ensureSpaceMono(first, []), "first-chat");
+    saveMonoSessionId(ensureSpaceMono(second, []), "second-chat");
+    saveMonoSessionId(ensureSpaceMono(russian, []), "russian-chat");
+    expect(hermesProfileForSession("first-chat")).toBe("moai");
+    expect(() => hermesProfileForSession("second-chat")).toThrow("share");
+    expect(() => hermesProfileForSession("russian-chat")).toThrow("Latin");
+  });
+
+  it("takes a moved or deleted space's projects away from its Mono", () => {
+    saveProjectGroups([{ id: "g", name: "g" }] as never);
+    saveProjectGroupAssignments({ [pathKey("/p/repo")]: "g" });
+    const a = createSpace("a");
+    const b = createSpace("b");
+    updateSpace(a.id, (space) => ({ ...space, groupIds: ["g"] }));
+    const monoId = ensureSpaceMono(loadSpaces()[0], ["/p/repo"]);
+    expect(findMono(monoId)?.projects).toEqual(["/p/repo"]);
+    updateSpace(b.id, (space) => ({ ...space, groupIds: ["g"] }));
+    syncSpaceMonoProjects(["/p/repo"]);
+    expect(findMono(monoId)?.projects).toEqual([]);
+
+    updateSpace(a.id, (space) => ({ ...space, groupIds: ["g"] }));
+    syncSpaceMonoProjects(["/p/repo"]);
+    deleteSpace(a.id);
+    expect(findMono(monoId)?.projects).toEqual([]);
+    expect(findMono(monoId)?.harness).toBeUndefined();
   });
 
   it("names a space's Hermes bot in lowercase letters and digits", () => {

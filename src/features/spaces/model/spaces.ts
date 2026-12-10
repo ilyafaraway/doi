@@ -116,6 +116,9 @@ function normalizeSpace(value: unknown): Space | null {
         }
       : {}),
     ...(candidate.hermesBot === false ? { hermesBot: false as const } : {}),
+    ...(typeof candidate.yabSpace === "string" && candidate.yabSpace
+      ? { yabSpace: candidate.yabSpace }
+      : {}),
   };
 }
 
@@ -343,6 +346,15 @@ export function updateSpace(
 }
 
 export function deleteSpace(id: string): void {
+  // Its Mono loses the space's projects and bot; the old chat stays in history.
+  const monoId = loadSpaces().find((space) => space.id === id)?.monoId;
+  if (monoId)
+    updateMono(monoId, (mono) => {
+      const next = { ...mono, projects: [] };
+      delete next.harness;
+      delete next.sessionId;
+      return next;
+    });
   saveSpaces(loadSpaces().filter((space) => space.id !== id));
   forgetLook(id);
   if (loadActiveSpaceId() === id) saveActiveSpaceId(undefined);
@@ -368,12 +380,46 @@ export function spaceMonoName(
   return spaceBotName(space) ?? space.name;
 }
 
-/** The Hermes bot for a Mono chat that belongs to a space, if any. */
+/**
+ * The Hermes bot for a Mono chat that belongs to a space, if any. Throws when
+ * the space's name gives no bot of its own: starting Hermes without a profile,
+ * or with another space's, would mix their memories.
+ */
 export function hermesProfileForSession(sessionId: string): string | undefined {
   const mono = monoForSession(sessionId);
   if (mono?.harness !== "hermes") return undefined;
-  const space = loadSpaces().find((item) => item.monoId === mono.id);
-  return space ? spaceBotName(space) : undefined;
+  const spaces = loadSpaces();
+  const space = spaces.find((item) => item.monoId === mono.id);
+  if (!space) return undefined;
+  const bot = spaceBotName(space);
+  if (!bot)
+    throw new Error(
+      `The space “${space.name}” has no Hermes bot: bot names use Latin letters and digits. Rename the space, or turn off Hermes in its settings.`,
+    );
+  const owner = spaces.find(
+    (item) => item.hermesBot !== false && spaceBotName(item) === bot,
+  );
+  if (owner && owner.id !== space.id)
+    throw new Error(
+      `The spaces “${owner.name}” and “${space.name}” would share the Hermes bot “${bot}”. Rename one of them.`,
+    );
+  return bot;
+}
+
+/**
+ * Keeps every space's Mono on exactly its space's projects, so a project that
+ * moved to another space is out of reach at once, not at the next visit.
+ */
+export function syncSpaceMonoProjects(projectPaths: readonly string[]): void {
+  for (const space of loadSpaces()) {
+    const mono = space.monoId ? findMono(space.monoId) : undefined;
+    if (!mono) continue;
+    const projects = spaceProjects(space, projectPaths);
+    const same =
+      projects.length === mono.projects.length &&
+      projects.every((path, at) => pathKey(path) === pathKey(mono.projects[at]));
+    if (!same) updateMono(mono.id, (current) => ({ ...current, projects }));
+  }
 }
 
 /**

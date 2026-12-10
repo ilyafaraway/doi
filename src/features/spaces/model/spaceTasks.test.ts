@@ -7,6 +7,7 @@ import {
   parseTaskResult,
   resultNeedsYou,
   spaceTaskState,
+  threadFailed,
   taskMention,
 } from "./spaceTasks";
 
@@ -121,5 +122,17 @@ describe("lastReplyText and taskMention", () => {
     expect(taskMention({ id: "app-m-1", title: 'Fix "login"' })).toBe(
       `@task "Fix 'login'" (session app-m-1)`,
     );
+  });
+});
+
+describe("a failed task", () => {
+  it("asks for the owner instead of counting as done", () => {
+    const blocks = [
+      { id: "u", role: "user", text: "go" },
+      { id: "e", role: "system", notice: "error", text: "boom" },
+    ] as never;
+    expect(threadFailed(blocks)).toBe(true);
+    expect(spaceTaskState([undefined], undefined, true)).toBe("needs");
+    expect(spaceTaskState(["working"], undefined, true)).toBe("working");
   });
 });

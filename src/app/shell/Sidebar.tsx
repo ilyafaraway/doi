@@ -842,15 +842,18 @@ function SidebarComponent({
       .filter((session) => !session.sidebarHidden)
       .map((session) => session.id),
   );
+  // doi fork: Mono layout — the list spans several projects and shows the
+  // threads the space's Mono started too: they are the ones that need you.
+  const monoList = monoLayoutOn && inset;
   const listedSessions = listableSessions.filter(
     (session) =>
+      monoList ||
       !session.sidebarHidden ||
       !!startedSessionCaller(session.id, shownSessionIds),
   );
   // doi fork: Mono layout — the list sorts itself into Needs you / Working /
   // Done / Archive, so status, time and provider filters give way to a
   // filter by repository, and archived threads fill the Archive section.
-  const monoList = monoLayoutOn && inset;
   const [monoHiddenRepos, setMonoHiddenRepos] = useState(loadMonoHiddenRepos);
   const monoHiddenRepoSet = new Set(monoHiddenRepos);
   const visibleSessions = monoList

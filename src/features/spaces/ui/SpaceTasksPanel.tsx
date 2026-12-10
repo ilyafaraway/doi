@@ -32,6 +32,7 @@ import {
   saveSpaceTasksOpen,
   spaceTaskState,
   taskMention,
+  threadFailed,
   type SpaceTaskState,
   useSpaceTasksOpen,
   type TaskResult,
@@ -53,7 +54,10 @@ type TaskView = {
 };
 
 /** Last replies of closed threads, read once per change. */
-const replyCache = new Map<string, { updatedAt: number; text?: string }>();
+const replyCache = new Map<
+  string,
+  { updatedAt: number; text?: string; failed?: boolean }
+>();
 /** How many closed tasks' last replies are looked up. */
 const LOOKUP_LIMIT = 30;
 
@@ -144,6 +148,7 @@ function TasksPanelBody({
           replyCache.set(id, {
             updatedAt,
             text: session ? lastReplyText(session.blocks) : undefined,
+            failed: session ? threadFailed(session.blocks) : false,
           });
           changed = true;
         } catch {
@@ -174,6 +179,9 @@ function TasksPanelBody({
         state: spaceTaskState(
           members.map((member) => liveThreadState(live.get(member.id))),
           result,
+          rootLive
+            ? !rootLive.busy && threadFailed(rootLive.blocks)
+            : replyCache.get(tree.root.id)?.failed,
         ),
         updatedAt: Math.max(...members.map((member) => member.updatedAt || 0)),
         result,

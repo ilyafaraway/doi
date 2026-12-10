@@ -243,6 +243,8 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   if (resume && resume.cwd !== input.cwd)
     resumeByThread.delete(input.sessionId);
 
+  // doi fork: Mono layout — asked first, as it refuses a space without a bot.
+  const profile = hermesProfileForSession(input.sessionId);
   const { path } = await resolveHermesBinary();
   const handlers: AcpHandlers = {};
   const acp = new AcpClient(input.sessionId, handlers);
@@ -297,7 +299,6 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     },
   );
 
-  const profile = hermesProfileForSession(input.sessionId);
   await spawnChild(
     input.sessionId,
     path,
@@ -354,7 +355,14 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
         acpSessionId = hermesSessionId(setup) ?? loadId;
         didLoad = true;
         isBotChat = loadingBotChat;
-      } catch {
+      } catch (error) {
+        // doi fork: a new chat here would silently leave the bot's history.
+        if (loadingBotChat) {
+          const detail = error instanceof Error ? error.message : String(error);
+          throw new Error(
+            `Could not open the bot's “Bot Chat” in Hermes. Send the message again. ${detail}`,
+          );
+        }
         setup = undefined;
         acpSessionId = undefined;
       } finally {
