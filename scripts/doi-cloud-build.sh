@@ -92,7 +92,18 @@ if [[ "$INSTALL" == 1 ]]; then
   DATA="$HOME/Library/Application Support/com.doi.desktop"
   rm -rf "$DATA/ui-override"
   mkdir -p "$DATA" && echo "$REMOTE" > "$DATA/app-build-commit"
-  echo "Готово: /Applications/doi.app обновлён. Перезапусти doi."
+  echo "Готово: /Applications/doi.app обновлён."
+  # Работающий doi не подхватывает новый файл сам: без полного перезапуска
+  # остаётся старый код (так 2026-12-10 бот отвечал из прошлой сборки).
+  RUNNING=0
+  "$(dirname "$0")/doi-running-check.sh" >/dev/null 2>&1 || RUNNING=$?
+  if [[ "$RUNNING" == 0 ]]; then
+    echo "doi уже работает на новой сборке."
+  elif [[ "$RUNNING" == 2 ]]; then
+    echo "ВАЖНО: открытый doi всё ещё работает на старой версии. Закрой doi полностью (Cmd+Q) и открой снова, потом проверь: scripts/doi-running-check.sh"
+  else
+    echo "doi не запущен: открой его, будет новая версия."
+  fi
 else
   echo "Готово, не ставил: $TMP/doi.app"
 fi
