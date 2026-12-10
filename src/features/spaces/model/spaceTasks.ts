@@ -190,6 +190,18 @@ export function lastReplyText(blocks: readonly Block[]): string | undefined {
   return undefined;
 }
 
+/** True when a thread's last turn ended in an error. */
+export function threadFailed(blocks: readonly Block[]): boolean {
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    const block = blocks[index];
+    if (block.role === "system" && block.notice === "error") return true;
+    if (block.role === "user") return false;
+    if (block.role === "assistant" && !block.tool && block.text?.trim())
+      return false;
+  }
+  return false;
+}
+
 /** What a live thread is doing; a closed one is done. */
 export function liveThreadState(
   session: Pick<Session, "busy" | "blocks" | "pendingQuestion" | "worktreeRemoved"> | undefined,
@@ -202,15 +214,17 @@ export function liveThreadState(
 
 /**
  * A task's state: a thread waiting on the owner wins, then one still
- * working, then a finished root whose RESULT asks for the owner.
+ * working, then a finished root that failed or whose RESULT asks for the
+ * owner.
  */
 export function spaceTaskState(
   threadStates: readonly ("needs" | "working" | undefined)[],
   result: TaskResult | undefined,
+  failed = false,
 ): SpaceTaskState {
   if (threadStates.includes("needs")) return "needs";
   if (threadStates.includes("working")) return "working";
-  return resultNeedsYou(result) ? "needs" : "done";
+  return failed || resultNeedsYou(result) ? "needs" : "done";
 }
 
 /** Tasks by state, the latest first in each. */

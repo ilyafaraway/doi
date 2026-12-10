@@ -22,6 +22,19 @@ export function consumeOperatorCommand(text: string): {
   return { text: text.slice(match[0].length), matched: true };
 }
 
+/**
+ * Whether a saved turn is this very prompt, for retried launches: a submitted
+ * `/operator …` turn is saved without the command and marked `doi`.
+ */
+export function sameSubmittedPrompt(
+  block: Pick<Block, "text" | "doi">,
+  prompt: string,
+): boolean {
+  if (block.text === prompt) return true;
+  const command = consumeOperatorCommand(prompt);
+  return !!block.doi && command.matched && block.text === command.text.trim();
+}
+
 const LEGACY_COMMAND = /^\s*\/(?:mono|doi)(?=\s|$)\s*/i;
 
 /** A submitted /operator turn keeps CLI access available in later turns. */

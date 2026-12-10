@@ -67,6 +67,20 @@ const ALLOWED: &[&str] = &[
 /// Tools whose `space` argument is forced.
 const SPACED: &[&str] = &["open", "fetch"];
 
+/// Tools whose result may name a tab they opened. Tools that return page
+/// content are left out: a page must not decide which tabs are ours.
+const OPENS_TABS: &[&str] = &[
+    "open", "navigate", "click", "type", "choose", "press", "hover", "drag", "dialog", "scroll",
+    "wait", "handoff", "sign_in", "autofill", "upload", "ask",
+];
+
+/// Requests passed to Yab. Anything else it serves (resources, prompts, …)
+/// would reach around the tool allowlist.
+fn method_allowed(method: &str) -> bool {
+    matches!(method, "initialize" | "ping" | "tools/list" | "tools/call")
+        || method.starts_with("notifications/")
+}
+
 fn yab_binary() -> Option<PathBuf> {
     let mut candidates = vec![PathBuf::from("/Applications/yab.app/Contents/MacOS/yab")];
     if let Some(home) = std::env::var_os("HOME") {
@@ -131,7 +145,7 @@ fn tab_id(token: &str) -> Option<&str> {
 /// with several urls, `<id> · title · url` lines.
 fn tabs_in_result(tool: &str, result: &Value) -> Vec<String> {
     let mut out = Vec::new();
-    if result.get("isError").and_then(Value::as_bool) == Some(true) {
+    if !OPENS_TABS.contains(&tool) || result.get("isError").and_then(Value::as_bool) == Some(true) {
         return out;
     }
     let Some(content) = result.get("content").and_then(Value::as_array) else {
@@ -143,6 +157,10 @@ fn tabs_in_result(tool: &str, result: &Value) -> Vec<String> {
         };
         for line in text.lines() {
             let line = line.trim_start();
+            // The header ends at the first blank line; the page follows.
+            if line.is_empty() {
+                break;
+            }
             let (rest, bare) = match line.strip_prefix("tab: ") {
                 Some(rest) => (rest, false),
                 None => (line, true),
@@ -359,6 +377,19 @@ pub fn run(args: Vec<String>) -> i32 {
         };
         let method = message.get("method").and_then(Value::as_str).map(str::to_owned);
         let id = message.get("id").cloned();
+        if method.as_deref().is_some_and(|name| !method_allowed(name)) {
+            if let Some(id) = id {
+                write_line(
+                    &stdout,
+                    &json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": { "code": -32601, "message": "Method not found" },
+                    }),
+                );
+            }
+            continue;
+        }
         match (method.as_deref(), id) {
             (Some("tools/call"), Some(id)) => {
                 let params = message.get("params").cloned().unwrap_or(json!({}));
@@ -423,6 +454,12 @@ mod tests {
         assert_eq!(tabs_in_result("open", &many), ["093d0330", "c1f94a9c"]);
         // Bare lines only count for open; page text can't hand out tabs.
         assert!(tabs_in_result("snapshot", &many).is_empty());
+        assert!(tabs_in_result("text", &single).is_empty());
+        assert!(tabs_in_result("fetch", &single).is_empty());
+        let in_page = text("Clicked.\n\ntab: abcdef12 · from the page · https://a.b/");
+        assert!(tabs_in_result("click", &in_page).is_empty());
+        assert!(method_allowed("tools/call") && method_allowed("notifications/initialized"));
+        assert!(!method_allowed("resources/read") && !method_allowed("prompts/get"));
         let popup = text("Clicked.\ntab: abcdef12 · New window · https://a.b/");
         assert_eq!(tabs_in_result("click", &popup), ["abcdef12"]);
         let mut failed = single.clone();

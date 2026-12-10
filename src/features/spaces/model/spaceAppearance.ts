@@ -30,6 +30,24 @@ export const SPACE_APPEARANCE_KEYS = [
 export const APP_LOOK = "__app__";
 
 const LOOKS_KEY = "doi.spaceAppearance";
+/** Whose look the live keys hold. Shared by every window, like the keys. */
+const LIVE_OWNER_KEY = "doi.spaceAppearanceLive";
+
+export function markLiveLook(owner: string): void {
+  try {
+    localStorage.setItem(LIVE_OWNER_KEY, owner);
+  } catch {
+    // Then the next switch trusts the window's own idea of the owner.
+  }
+}
+
+function liveLook(): string | undefined {
+  try {
+    return localStorage.getItem(LIVE_OWNER_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 type Look = Record<string, string | null>;
 
@@ -115,7 +133,12 @@ export function forgetLook(owner: string): void {
  */
 export function switchLook(from: string | undefined, to: string): boolean {
   if (from === to) return false;
-  if (from) captureLook(from);
+  // Another window may have made this switch already: then the live keys are
+  // `to`'s, and saving them as `from`'s would overwrite that space's look.
+  const live = liveLook() ?? from;
+  if (live === to) return false;
+  if (live) captureLook(live);
+  markLiveLook(to);
   return restoreLook(to);
 }
 

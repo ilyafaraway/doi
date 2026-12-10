@@ -343,9 +343,9 @@ export function SpaceProvidersSettings({ space }: { space: Space }) {
             label="Hermes bot"
             description={
               !botName
-                ? "This name has no Latin letters, so Hermes runs its shared profile. Type the bot's name."
+                ? "This name has no Latin letters, so the Mono cannot start on Hermes. Type the bot's name."
                 : sharedWith.length
-                  ? `Shared with ${sharedWith.join(", ")}: they would share one memory.`
+                  ? `Also used by ${sharedWith.join(", ")}: Hermes will not start until each has its own.`
                   : "The Hermes profile this Mono runs as. Renaming the space keeps it."
             }
           >

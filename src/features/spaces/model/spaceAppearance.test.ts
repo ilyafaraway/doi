@@ -29,6 +29,16 @@ describe("space looks", () => {
     expect(localStorage.getItem("doi.diffPalette")).toBe("github");
   });
 
+  it("survives a second window making the same switch", () => {
+    localStorage.setItem("doi.accentColor", "blue");
+    captureLook("b");
+    localStorage.setItem("doi.accentColor", "red");
+    switchLook("a", "b");
+    switchLook("a", "b");
+    switchLook("b", "a");
+    expect(localStorage.getItem("doi.accentColor")).toBe("red");
+  });
+
   it("forgets a deleted space's look", () => {
     captureLook("a");
     forgetLook("a");

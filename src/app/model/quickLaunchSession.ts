@@ -5,6 +5,7 @@ import {
 import type { QuickLaunch } from "../../features/quick-composer/model/quickComposer";
 import { applyQuickWorkspace } from "../../features/quick-composer/model/quickWorkspace";
 import { prepareAttachments } from "../../features/sessions/model/attachments";
+import { sameSubmittedPrompt } from "../../features/sessions/model/operatorCommand";
 import {
   mergeModelSettings,
   resolveModel,
@@ -63,7 +64,10 @@ export async function acceptQuickLaunch(
     (block) => block.appRequestId === deliveryId,
   );
   if (previous) {
-    if (previous.text !== launch.prompt || (!launch.draft && !!previous.draft))
+    if (
+      !sameSubmittedPrompt(previous, launch.prompt) ||
+      (!launch.draft && !!previous.draft)
+    )
       throw new Error("Request ID was already used for another session launch");
     return;
   }

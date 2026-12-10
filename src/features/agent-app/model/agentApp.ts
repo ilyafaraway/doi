@@ -1,7 +1,7 @@
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
 import { looksLikeProject } from "../../projects/model/recents";
 import {
-  defaultSessionChoice,
+  firstEnabledHarness,
   mergeModelSettings,
   modelEffortSetting,
   modelsFor,
@@ -422,57 +422,43 @@ function startLaunch(
   const prompt = agentPrompt(input.prompt);
   const draft = input.draft ?? false;
   if (typeof draft !== "boolean") throw new Error("draft must be a boolean");
-  const requestedModel = optionalString(input.model, "model");
-  // doi fork: a space Mono's sessions use the project's own defaults, not the
-  // Mono's agent (usually its Hermes bot). Others inherit as before, unless
-  // the project's space forbids that agent.
-  const inherits =
-    !spaceForRun(cwd, source.id).mono &&
-    !spaceProviderBlock(cwd, source.harness, undefined);
-  const fallback =
-    input.harness !== undefined
-      ? undefined
-      : requestedModel
-        ? HARNESSES.find((id) =>
-            modelsFor(id).some((entry) => entry.id === requestedModel),
-          )
-        : undefined;
-  const projectChoice =
-    input.harness === undefined && !fallback && !inherits
-      ? defaultSessionChoice(cwd)
-      : undefined;
+  // doi fork: Mono layout — an inherited agent the space does not allow gives
+  // way to one it does.
   const harness =
-    input.harness ?? fallback ?? projectChoice?.harness ?? source.harness;
+    input.harness ??
+    (spaceProviderBlock(cwd, source.harness, undefined)
+      ? firstEnabledHarness(cwd, source.harness)
+      : source.harness);
   if (!HARNESSES.includes(harness as HarnessId))
     throw new Error("Unknown harness; run models.list for available providers");
   const chosenHarness = harness as HarnessId;
   if (!isHarnessAvailable(chosenHarness))
     throw new Error(`${chosenHarness} is not available in doi`);
-  // doi fork: refuse here, with the reason, rather than leave a dead session.
+  // doi fork: say why now, not after leaving an empty thread.
   const accountProvider = supportsAccountProfiles(chosenHarness)
     ? chosenHarness
     : undefined;
-  const refusal =
-    spaceProviderBlock(cwd, chosenHarness, undefined) ??
-    (accountProvider && providerAccountMissing(accountProvider, cwd)
-      ? `No ${chosenHarness} account is chosen for this project. The user sets one in the project's space or in Settings → Providers.`
-      : accountProvider
-        ? spaceProviderBlock(
-            cwd,
-            chosenHarness,
-            selectedProviderAccountId(accountProvider, cwd),
-          )
-        : null);
-  if (refusal) throw new Error(refusal);
+  const blocked = draft
+    ? null
+    : (spaceProviderBlock(cwd, chosenHarness, undefined) ??
+      (!accountProvider
+        ? null
+        : providerAccountMissing(accountProvider, cwd)
+          ? `No ${chosenHarness} account is chosen for this project. The user sets one in the project's space or in Settings → Providers.`
+          : spaceProviderBlock(
+              cwd,
+              chosenHarness,
+              selectedProviderAccountId(accountProvider, cwd),
+            )));
+  if (blocked) throw new Error(blocked);
+  const requestedModel = optionalString(input.model, "model");
   const model = requestedModel
     ? modelsFor(chosenHarness).find((entry) => entry.id === requestedModel)
     : resolveModel(
         chosenHarness,
-        projectChoice
-          ? projectChoice.model
-          : chosenHarness === source.harness
-            ? source.model
-            : preferredModelId(chosenHarness),
+        chosenHarness === source.harness
+          ? source.model
+          : preferredModelId(chosenHarness),
       );
   if (!model || model.harness !== chosenHarness)
     throw new Error("Unknown model; run models.list for exact model IDs");

@@ -411,6 +411,15 @@ export function updateSpace(
 }
 
 export function deleteSpace(id: string): void {
+  // Its Mono loses the space's projects and bot; the old chat stays in history.
+  const monoId = loadSpaces().find((space) => space.id === id)?.monoId;
+  if (monoId)
+    updateMono(monoId, (mono) => {
+      const next = { ...mono, projects: [] };
+      delete next.harness;
+      delete next.sessionId;
+      return next;
+    });
   saveSpaces(loadSpaces().filter((space) => space.id !== id));
   forgetLook(id);
   if (loadActiveSpaceId() === id) saveActiveSpaceId(undefined);
@@ -444,14 +453,45 @@ export function spaceMonoName(
 
 /**
  * The Hermes bot for a Mono chat, or a scheduled run of that Mono, that
- * belongs to a space.
+ * belongs to a space. Throws when the space has no bot of its own: starting
+ * Hermes without a profile, or with another space's, would mix their memories.
  */
 export function hermesProfileForSession(sessionId: string): string | undefined {
   const runOf = habitRunMono(sessionId);
   const mono = runOf ? findMono(runOf) : monoForSession(sessionId);
   if (mono?.harness !== "hermes") return undefined;
-  const space = loadSpaces().find((item) => item.monoId === mono.id);
-  return space ? spaceBotName(space) : undefined;
+  const spaces = loadSpaces();
+  const space = spaces.find((item) => item.monoId === mono.id);
+  if (!space) return undefined;
+  const bot = spaceBotName(space);
+  if (!bot)
+    throw new Error(
+      `The space “${space.name}” has no Hermes bot: bot names use Latin letters and digits. Name its bot in the space's settings, or turn off Hermes there.`,
+    );
+  const owner = spaces.find(
+    (item) => item.hermesBot !== false && spaceBotName(item) === bot,
+  );
+  if (owner && owner.id !== space.id)
+    throw new Error(
+      `The spaces “${owner.name}” and “${space.name}” would share the Hermes bot “${bot}”. Give each its own bot in the space's settings.`,
+    );
+  return bot;
+}
+
+/**
+ * Keeps every space's Mono on exactly its space's projects, so a project that
+ * moved to another space is out of reach at once, not at the next visit.
+ */
+export function syncSpaceMonoProjects(projectPaths: readonly string[]): void {
+  for (const space of loadSpaces()) {
+    const mono = space.monoId ? findMono(space.monoId) : undefined;
+    if (!mono) continue;
+    const projects = spaceProjects(space, projectPaths);
+    const same =
+      projects.length === mono.projects.length &&
+      projects.every((path, at) => pathKey(path) === pathKey(mono.projects[at]));
+    if (!same) updateMono(mono.id, (current) => ({ ...current, projects }));
+  }
 }
 
 /**
@@ -494,25 +534,6 @@ export function ensureSpaceMono(
   }));
   updateSpace(space.id, (current) => ({ ...current, monoId: id }));
   return id;
-}
-
-/**
- * Keeps every space Mono's projects equal to its space's, so a repository
- * moved out of a space leaves its Mono at once.
- */
-export function syncSpaceMonoProjects(projectPaths: readonly string[]): void {
-  if (!projectPaths.length) return;
-  for (const space of loadSpaces()) {
-    const mono = space.monoId ? findMono(space.monoId) : undefined;
-    if (!mono) continue;
-    const projects = spaceProjects(space, projectPaths);
-    if (
-      projects.length === mono.projects.length &&
-      projects.every((path, index) => path === mono.projects[index])
-    )
-      continue;
-    updateMono(mono.id, (current) => ({ ...current, projects }));
-  }
 }
 
 const LAST_SESSION_KEY = "doi.spaceLastSession";
