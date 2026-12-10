@@ -318,7 +318,7 @@ export function MenuBar({
             kind: "item",
             id: "toggle_sidebar",
             label: "Toggle Sidebar",
-            shortcut: shortcut("App: Toggle Sidebar", `${MOD}B`),
+            shortcut: shortcut("App: Toggle Sidebar", `${MOD}S`),
           },
           {
             kind: "item",

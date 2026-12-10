@@ -279,7 +279,12 @@ import {
   zoomOutUiScale,
 } from "../features/settings/model/uiScale";
 import { resolveZoomKeybinding } from "../features/settings/model/zoomKeybinding";
-import { resolveAppShortcut } from "../features/settings/model/appShortcuts";
+import {
+  editorSaveJustPressed,
+  isEditorSaveChord,
+  noteEditorSave,
+  resolveAppShortcut,
+} from "../features/settings/model/appShortcuts";
 import { runUpdateFlow } from "./model/updater";
 import {
   displayAttachments,
@@ -882,7 +887,7 @@ import {
   loadDiffViewer,
   loadFollowUpBehavior,
   loadIdleAgentLimit,
-  loadKeybindingOverrides,
+  nativeMenuKeybindingOverrides,
   loadSettingsSection,
   keybindingPressed,
   matchCustomKeybinding,
@@ -13980,7 +13985,7 @@ function Workspace({
       console.error,
     );
     void invoke("keybindings_set_overrides", {
-      overrides: loadKeybindingOverrides(),
+      overrides: nativeMenuKeybindingOverrides(),
     }).catch(console.error);
   }, []);
 
@@ -14194,6 +14199,12 @@ function Workspace({
         ) {
           return;
         }
+        // doi fork: ⌘S toggles the sidebar, but in the file editor it saves
+        // the file as it always has: the editor's own keymap takes it.
+        if (isEditorSaveChord(shortcut, e)) {
+          noteEditorSave();
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         const a = actions.current;
@@ -14273,9 +14284,11 @@ function Workspace({
       listen("focus_down", () =>
         run("focus-down", () => actions.current.onFocusDir("down")),
       ),
-      listen("toggle_sidebar", () =>
-        run("toggle_sidebar", actions.current.onToggleSidebar),
-      ),
+      listen("toggle_sidebar", () => {
+        // doi fork: the menu's ⌘S right after the editor saved with it.
+        if (editorSaveJustPressed()) return;
+        run("toggle_sidebar", actions.current.onToggleSidebar);
+      }),
       listen("toggle_session_sidebar", () =>
         run("toggle_session_sidebar", actions.current.onToggleSessionSidebar),
       ),
