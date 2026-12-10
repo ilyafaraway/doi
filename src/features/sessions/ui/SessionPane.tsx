@@ -51,6 +51,7 @@ import {
 import { sessionHasBtwThreads, supportsBtwHarness } from "../model/btw";
 import { BtwSheet, useBtwConversation } from "./BtwSheet";
 import { AgentTranscript } from "./AgentTranscript";
+import { chatFileOpener } from "../../search/model/search";
 import { PooledTranscript, type TranscriptPool } from "./TranscriptPool";
 import { TranscriptFind } from "./TranscriptFind";
 import {
@@ -649,6 +650,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
     return () => window.removeEventListener(ADD_TO_CHAT_EVENT, onAdd);
   }, [addSelectionToChat, addToChatTarget]);
   const workCwd = sessionWorkCwd(session);
+  // doi fork: a /btw thread's file opens beside the chat the thread is on.
+  const openBtwFile = useMemo(
+    () => chatFileOpener(onOpenFile, { sessionId: session.id, cwd: workCwd }),
+    [onOpenFile, session.id, workCwd],
+  );
   const reviewHidden =
     remote ||
     !!session.inboxAsk ||
@@ -1311,7 +1317,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
               ) ?? null
             }
             onSaveNote={notesEnabled ? saveNote : undefined}
-            onOpenFile={onOpenFile}
+            onOpenFile={openBtwFile}
             onOpenDiff={onOpenDiff}
           />
         </div>

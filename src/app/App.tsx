@@ -338,6 +338,7 @@ import {
   pinEditorFile,
   openWorkspaceFile,
   isFilesOnlyTab,
+  editorTabKey,
   previewWorkspaceFile,
   openTerminalTab,
   removePane,
@@ -499,6 +500,12 @@ import {
   type OpenFileFn,
 } from "../features/search/model/search";
 import { chatFileHome } from "../features/workspace/model/chatFileHome";
+import {
+  chatFileSplit,
+  closeFileBesideChat,
+  findChatTab,
+  openFileBesideChat,
+} from "../features/workspace/model/chatFileSplit";
 import { peekHomeDir } from "../shared/lib/paths";
 import {
   mergeModelSettings,
@@ -1167,6 +1174,22 @@ function confirmDiscardUnsaved(message: string): Promise<boolean> {
   return ask(message, { title: "doi", kind: "warning" });
 }
 
+// doi fork: the chat-and-file sections of a title tab.
+function chatFileSplitsEqual(
+  a: TitleTab["split"],
+  b: TitleTab["split"],
+): boolean {
+  if (!a || !b) return a === b;
+  return (
+    a.chatId === b.chatId &&
+    a.paneId === b.paneId &&
+    a.file === b.file &&
+    a.fileId === b.fileId &&
+    a.preview === b.preview &&
+    a.dirty === b.dirty
+  );
+}
+
 function titleTabsEqual(a: TitleTab[], b: TitleTab[]): boolean {
   if (a.length !== b.length) return false;
   return a.every((tab, index) => {
@@ -1193,6 +1216,7 @@ function titleTabsEqual(a: TitleTab[], b: TitleTab[]): boolean {
       tab.blank === other.blank &&
       tab.terminal === other.terminal &&
       tab.previewFileId === other.previewFileId &&
+      chatFileSplitsEqual(tab.split, other.split) && // doi fork
       tab.groupId === other.groupId &&
       tab.pinned === other.pinned // doi fork: Mono layout
     );
@@ -4964,6 +4988,44 @@ function Workspace({
     [activateTab],
   );
 
+  // doi fork: the file section of a chat-and-file top tab. Split off: the
+  // file gets a top tab of its own right after the chat's.
+  const onDetachChatFile = useCallback(
+    (tabId: string, paneId: string) => onDetachPane(paneId, tabId, "after"),
+    [onDetachPane],
+  );
+
+  // doi fork: close the file beside a chat; the chat takes the full width.
+  const onCloseChatFile = useCallback((tabId: string, paneId: string) => {
+    const tab = tabsRef.current.find((entry) => entry.id === tabId);
+    const pane = tab?.editorPanes.find((entry) => entry.id === paneId);
+    if (!tab || !pane) return;
+    const unsaved = pane.files.some(
+      (file) => isFilesystemTab(file) && dirtyFilesRef.current.has(file.id),
+    );
+    void (async () => {
+      if (
+        unsaved &&
+        !(await confirmDiscardUnsaved("Close the file with unsaved changes?"))
+      )
+        return;
+      setTabs((prev) =>
+        prev.map((entry) =>
+          entry.id === tabId
+            ? (closeFileBesideChat(entry, paneId) ?? entry)
+            : entry,
+        ),
+      );
+      setDirtyFiles((prev) => {
+        if (!pane.files.some((file) => prev.has(file.id))) return prev;
+        const next = new Set(prev);
+        for (const file of pane.files) next.delete(file.id);
+        return next;
+      });
+      if (tabId === activeTabIdRef.current) setComposerFocused(true);
+    })();
+  }, []);
+
   const focusOpenSession = useCallback((sessionId: string) => {
     const tab = findOpenSessionTab(
       tabsRef.current,
@@ -7336,6 +7398,60 @@ function Workspace({
           undefined,
           fileProjectCwd,
         );
+        // doi fork: a file opened from a chat that sits in a top tab opens
+        // beside that chat, in the same tab, unless the file already has a
+        // tab of its own (it was split off earlier): then that tab shows.
+        const chatTab =
+          source?.sessionId && !monoForSession(source.sessionId)
+            ? findChatTab(tabsRef.current, source.sessionId)
+            : undefined;
+        const ownTab =
+          chatTab &&
+          tabsRef.current.find(
+            (entry) =>
+              isFilesOnlyTab(entry) &&
+              entry.editorPanes.some((pane) =>
+                pane.files.some(
+                  (open) =>
+                    editorTabKey(open) === editorTabKey(file) &&
+                    sameProjectPath(
+                      open.projectCwd ?? open.cwd,
+                      fileProjectCwd,
+                    ),
+                ),
+              ),
+          );
+        if (chatTab && source?.sessionId && !ownTab) {
+          const chatId = source.sessionId;
+          let paneId: string | undefined;
+          flushSync(() => {
+            setTabs((prev) =>
+              prev.map((entry) => {
+                if (entry.id !== chatTab.id) return entry;
+                const next = openFileBesideChat(
+                  entry,
+                  chatId,
+                  file,
+                  !!options?.pin,
+                );
+                paneId = next.focusedId;
+                return next;
+              }),
+            );
+          });
+          activateTab(chatTab.id, paneId);
+          setProjectTerminalFocused(false);
+          setComposerFocused(false);
+          if (navigation) {
+            editorNavigationToken.current += 1;
+            setEditorNavigation({
+              path: resolved,
+              ...navigation,
+              token: editorNavigationToken.current,
+            });
+          }
+          return;
+        }
         // doi fork: chats ask for a top tab of the file's own (`topTab`).
         const topTab = chatOpen;
         const pin = !!options?.pin || topTab;
@@ -13777,7 +13893,7 @@ function Workspace({
   }, []);
 
   const onSelectTitleTab = useCallback(
-    (id: string) => {
+    (id: string, paneId?: string) => {
       const monoId = monoForTab(id);
       if (monoId) {
         void onOpenMono(monoId);
@@ -13799,7 +13915,13 @@ function Workspace({
       setInboxViewOpen(false);
       setNotesViewOpen(false);
       setAutomationsViewOpen(false);
-      activateTab(id);
+      activateTab(id, paneId);
+      // doi fork: a chat-and-file tab's section moves focus into its pane.
+      if (paneId) {
+        const chat = sessionsRef.current.some((entry) => entry.id === paneId);
+        setProjectTerminalFocused(false);
+        setComposerFocused(chat);
+      }
     },
     [
       activateTab,
@@ -15199,6 +15321,8 @@ function Workspace({
       onReorder={onReorderDisplayedTabs}
       onPlaceOnPane={onPlaceTabOnPane}
       onPinFile={onPinFile}
+      onDetachFile={onDetachChatFile}
+      onCloseFilePane={onCloseChatFile}
       recents={recents}
       onSelectProject={onSelectProject}
     />
@@ -16219,9 +16343,29 @@ function toTitleTab(
     pane.files.some(isTerminalTab),
   );
   const focusedFile = focusedFileTab(tab);
+  // doi fork: one chat and one file: the strip draws two sections.
+  const chatFile = chatFileSplit(tab);
+  const split =
+    chatFile && tabSessions.some((session) => session.id === chatFile.chatId)
+      ? {
+          chatId: chatFile.chatId,
+          paneId: chatFile.paneId,
+          file: chatFile.file.plan?.title?.trim() || basename(chatFile.file.path),
+          fileId: chatFile.file.id,
+          preview: chatFile.file.preview,
+          dirty: tab.editorPanes.some(
+            (pane) =>
+              pane.id === chatFile.paneId &&
+              pane.files.some(
+                (file) => isFilesystemTab(file) && dirtyFiles.has(file.id),
+              ),
+          ),
+        }
+      : undefined;
 
   return {
     id: tab.id,
+    split,
     project: focused
       ? projectName(focused.cwd)
       : focusedFile

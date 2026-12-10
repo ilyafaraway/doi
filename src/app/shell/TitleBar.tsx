@@ -7,6 +7,7 @@ import {
   Inbox,
   PanelLeft,
   GitBranch,
+  Maximize2,
   Plus,
   Search,
   Settings,
@@ -116,6 +117,21 @@ export type Tab = {
   terminal?: boolean;
   /** File id when the whole tab is one preview file; double-click pins it. */
   previewFileId?: string;
+  /**
+   * doi fork: one chat with one file beside it. The tab is drawn as two
+   * sections, chat and file, each focusing its own pane.
+   */
+  split?: {
+    /** The chat pane (a session id). */
+    chatId: string;
+    /** The editor pane beside the chat. */
+    paneId: string;
+    /** The pane's active file, as shown. */
+    file: string;
+    fileId: string;
+    preview?: boolean;
+    dirty?: boolean;
+  };
 };
 
 /** How far below the tab bar a dragged tab must go before it targets a pane. */
@@ -163,7 +179,8 @@ type Props = {
   onGoForward?: () => void;
   onToggleSidebar: () => void;
   onToggleSessionSidebar?: () => void;
-  onSelect: (id: string) => void;
+  /** `paneId` focuses that pane of the tab (a chat-and-file tab's section). */
+  onSelect: (id: string, paneId?: string) => void;
   onNewTerminal?: () => void;
   /** Inset layout: a new session, from the end of the tabs. */
   onNewSession?: () => void;
@@ -179,6 +196,10 @@ type Props = {
   onReorder: (ids: string[], movedId?: string) => void;
   onPlaceOnPane?: (tabId: string, targetId: string, edge: PaneEdge) => void;
   onPinFile?: (fileId: string) => void;
+  /** doi fork: a chat-and-file tab's file becomes a top tab of its own. */
+  onDetachFile?: (tabId: string, paneId: string) => void;
+  /** doi fork: a chat-and-file tab's file closes; the chat fills the tab. */
+  onCloseFilePane?: (tabId: string, paneId: string) => void;
   recents?: RecentProject[];
   onSelectProject?: (path: string) => void;
 };
@@ -353,18 +374,44 @@ function TitleTabItem({
   onPinFile,
   onContextMenu,
   itemRef,
+  onDetachFile,
+  onCloseFilePane,
 }: {
   tab: Tab;
   active: boolean;
   closable: boolean;
   canDrag: boolean;
   sortable: SortableApi;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, paneId?: string) => void;
   onClose: (id: string) => void;
   onPinFile?: (fileId: string) => void;
-  onContextMenu: (id: string, event: ReactMouseEvent<HTMLDivElement>) => void;
+  onContextMenu: (
+    id: string,
+    event: ReactMouseEvent<HTMLElement>,
+    section?: "file",
+  ) => void;
   itemRef?: (el: HTMLDivElement | null) => void;
+  onDetachFile?: (tabId: string, paneId: string) => void;
+  onCloseFilePane?: (tabId: string, paneId: string) => void;
 }) {
+  if (tab.split)
+    return (
+      <ChatFileTabItem
+        tab={tab}
+        split={tab.split}
+        active={active}
+        closable={closable}
+        canDrag={canDrag}
+        sortable={sortable}
+        onSelect={onSelect}
+        onClose={onClose}
+        onPinFile={onPinFile}
+        onContextMenu={onContextMenu}
+        itemRef={itemRef}
+        onDetachFile={onDetachFile}
+        onCloseFilePane={onCloseFilePane}
+      />
+    );
   const { headline, meta, tooltip } = tabCopy(tab);
   const fileIcon = tab.files[0];
   const AppViewIcon = tab.appView ? APP_VIEW_ICONS[tab.appView] : null;
@@ -497,6 +544,209 @@ function TitleTabItem({
           <X className="size-3" strokeWidth={1.75} />
         </button>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * doi fork: a chat with a file beside it, as one tab of two sections:
+ * `[ chat │ file ]`. Each section focuses its pane; both stay on screen.
+ * The file section's × closes the file, its menu splits it off.
+ */
+function ChatFileTabItem({
+  tab,
+  split,
+  active,
+  closable,
+  canDrag,
+  sortable,
+  onSelect,
+  onClose,
+  onPinFile,
+  onContextMenu,
+  itemRef,
+  onDetachFile,
+  onCloseFilePane,
+}: {
+  tab: Tab;
+  split: NonNullable<Tab["split"]>;
+  active: boolean;
+  closable: boolean;
+  canDrag: boolean;
+  sortable: SortableApi;
+  onSelect: (id: string, paneId?: string) => void;
+  onClose: (id: string) => void;
+  onPinFile?: (fileId: string) => void;
+  onContextMenu: (
+    id: string,
+    event: ReactMouseEvent<HTMLElement>,
+    section?: "file",
+  ) => void;
+  itemRef?: (el: HTMLDivElement | null) => void;
+  onDetachFile?: (tabId: string, paneId: string) => void;
+  onCloseFilePane?: (tabId: string, paneId: string) => void;
+}) {
+  const chatTitle = tab.title.trim() || "New session";
+  const fileFocused = !!tab.fileFocused;
+  const done = (tab.doneHarnesses?.length ?? 0) > 0;
+  const section = (focused: boolean) =>
+    `relative flex h-full min-w-0 cursor-default items-center gap-1.5 rounded-[5px] px-1.5 text-left ${
+      active && focused
+        ? "bg-content/8 text-content"
+        : active
+          ? "text-content/60 hover:bg-content/5 hover:text-content"
+          : "text-content/50 hover:text-content"
+    }`;
+  const select = (paneId: string) => {
+    if (sortable.consumeClick()) return;
+    onSelect(tab.id, paneId);
+  };
+
+  return (
+    <div
+      ref={(el) => {
+        sortable.setItemRef(tab.id, el);
+        itemRef?.(el);
+      }}
+      className="reorder-item tab-motion group @container relative flex h-full cursor-default touch-none items-center self-stretch min-w-0 w-full"
+      data-tauri-drag-region="false"
+      data-chat-file-tab
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onContextMenu(tab.id, event);
+      }}
+      onMouseDownCapture={(event) => {
+        if (event.button === 1) event.preventDefault();
+      }}
+      onAuxClick={(event) => {
+        if (event.button !== 1 || !closable) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose(tab.id);
+      }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        if ((event.target as HTMLElement | null)?.closest("[data-no-drag]")) {
+          return;
+        }
+        if (canDrag) sortable.onItemPointerDown(tab.id, event);
+      }}
+    >
+      <div
+        data-title-tab
+        data-title-tab-active={active || undefined}
+        className={`flex h-7.5 min-w-0 flex-1 items-center self-center rounded-md p-0.5 ${
+          active ? "bg-selection" : "hover:bg-content/5"
+        }`}
+      >
+        <button
+          type="button"
+          title={done ? `${chatTitle} · Response complete` : chatTitle}
+          aria-label={`Chat: ${chatTitle}`}
+          aria-pressed={active && !fileFocused}
+          data-tauri-drag-region="false"
+          data-chat-file-section="chat"
+          onClick={() => select(split.chatId)}
+          className={`${section(!fileFocused)} max-w-[55%] shrink`}
+        >
+          {tab.harnesses.length > 0 ? (
+            <TabHarnesses
+              harnesses={tab.harnesses}
+              busyHarnesses={tab.busyHarnesses}
+              doneHarnesses={tab.doneHarnesses ?? []}
+              dimmed={!active || fileFocused}
+            />
+          ) : null}
+          <TabLabel className="text-[12.5px] leading-tight">
+            {chatTitle}
+          </TabLabel>
+        </button>
+        <span
+          aria-hidden
+          className="mx-0.5 h-3.5 w-px shrink-0 bg-content/15"
+        />
+        <div
+          className={`${section(fileFocused)} group/file flex-1 pr-0.5`}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onContextMenu(tab.id, event, "file");
+          }}
+          onAuxClick={(event) => {
+            if (event.button !== 1) return;
+            event.preventDefault();
+            event.stopPropagation();
+            onCloseFilePane?.(tab.id, split.paneId);
+          }}
+        >
+          <button
+            type="button"
+            title={split.file}
+            aria-label={`File: ${split.file}`}
+            aria-pressed={active && fileFocused}
+            data-tauri-drag-region="false"
+            data-chat-file-section="file"
+            onClick={() => select(split.paneId)}
+            onDoubleClick={() => {
+              if (split.preview) onPinFile?.(split.fileId);
+            }}
+            className="flex h-full min-w-0 flex-1 cursor-default items-center gap-1.5 text-left"
+          >
+            <span className={!active ? "opacity-55" : undefined}>
+              <FileTypeIcon name={split.file} isDir={false} size={14} />
+            </span>
+            <TabLabel
+              className={`text-[12.5px] leading-tight ${split.preview ? "italic" : ""}`}
+            >
+              {split.file}
+            </TabLabel>
+            {split.dirty ? (
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-content/70"
+                title="Unsaved changes"
+                aria-label="Unsaved changes"
+              />
+            ) : null}
+          </button>
+          {onDetachFile ? (
+            <button
+              type="button"
+              title="Detach Tab"
+              aria-label={`Detach ${split.file} to its own tab`}
+              data-no-drag
+              data-tauri-drag-region="false"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                onDetachFile(tab.id, split.paneId);
+              }}
+              className="grid size-5 shrink-0 place-items-center rounded text-content/50 opacity-0 hover:bg-content/10 hover:text-content group-hover/file:opacity-100"
+            >
+              <Maximize2 className="size-3" strokeWidth={1.75} />
+            </button>
+          ) : null}
+          {onCloseFilePane ? (
+            <button
+              type="button"
+              title="Close File"
+              aria-label={`Close ${split.file}`}
+              data-no-drag
+              data-tauri-drag-region="false"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                onCloseFilePane(tab.id, split.paneId);
+              }}
+              className={`grid size-5 shrink-0 place-items-center rounded text-content/50 hover:bg-content/10 hover:text-content ${
+                active ? "" : "opacity-0 group-hover:opacity-100"
+              }`}
+            >
+              <X className="size-3" strokeWidth={1.75} />
+            </button>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }
@@ -789,6 +1039,8 @@ function TitleBarComponent({
   onReorder,
   onPlaceOnPane,
   onPinFile,
+  onDetachFile,
+  onCloseFilePane,
   recents = [],
   onSelectProject,
 }: Props) {
@@ -871,6 +1123,8 @@ function TitleBarComponent({
     tabId: string;
     x: number;
     y: number;
+    /** doi fork: opened on a chat-and-file tab's file section. */
+    section?: "file";
   } | null>(null);
   const syncTabOverflow = useCallback(() => {
     const el = tabStripRef.current;
@@ -956,7 +1210,29 @@ function TitleBarComponent({
         left: titleTabContextCloseIds(tabs, contextTab.id, "left"),
       }
     : null;
-  const contextMenuItems: ExplorerMenuItem[] = contextTab
+  // doi fork: the file section of a chat-and-file tab has its own menu.
+  const fileMenuItems: ExplorerMenuItem[] | null =
+    tabMenu?.section === "file" && contextTab?.split
+      ? [
+          ...(onDetachFile
+            ? [{ kind: "item" as const, id: "detach-file", label: "Detach Tab" }]
+            : []),
+          ...(onCloseFilePane
+            ? [{ kind: "item" as const, id: "close-file", label: "Close File" }]
+            : []),
+          { kind: "sep" },
+          {
+            kind: "item",
+            id: "close",
+            label: "Close Tab",
+            shortcut: `${MOD}W`,
+            disabled: !titleTabClosable(contextTab, tabs.length),
+          },
+        ]
+      : null;
+  const contextMenuItems: ExplorerMenuItem[] = fileMenuItems
+    ? fileMenuItems
+    : contextTab
     ? [
         {
           kind: "item",
@@ -1033,6 +1309,14 @@ function TitleBarComponent({
   const onPickTabMenu = (id: string) => {
     if (!contextTab || !contextCloseIds) return;
     setTabMenu(null);
+    if (id === "detach-file" && contextTab.split) {
+      onDetachFile?.(contextTab.id, contextTab.split.paneId);
+      return;
+    }
+    if (id === "close-file" && contextTab.split) {
+      onCloseFilePane?.(contextTab.id, contextTab.split.paneId);
+      return;
+    }
     if (id === "close") {
       onClose(contextTab.id);
       return;
@@ -1317,8 +1601,15 @@ function TitleBarComponent({
                   onSelect={onSelect}
                   onClose={onClose}
                   onPinFile={onPinFile}
-                  onContextMenu={(tabId, event) =>
-                    setTabMenu({ tabId, x: event.clientX, y: event.clientY })
+                  onDetachFile={onDetachFile}
+                  onCloseFilePane={onCloseFilePane}
+                  onContextMenu={(tabId, event, section) =>
+                    setTabMenu({
+                      tabId,
+                      x: event.clientX,
+                      y: event.clientY,
+                      section,
+                    })
                   }
                   itemRef={
                     pinnedTab.id === activeId
@@ -1352,7 +1643,9 @@ function TitleBarComponent({
                     className={
                       entry.closing || entry.opening
                         ? "relative flex h-full w-full min-w-0 overflow-hidden items-center"
-                        : "relative flex h-full w-56 min-w-28 shrink cursor-default items-center"
+                        : `relative flex h-full ${
+                            tab.split ? "w-80 min-w-40" : "w-56 min-w-28"
+                          } shrink cursor-default items-center`
                     }
                     data-title-tab-id={entry.closing ? undefined : tab.id}
                     data-tab-slot-id={entry.closing ? undefined : tab.id}
@@ -1379,11 +1672,14 @@ function TitleBarComponent({
                       onSelect={onSelect}
                       onClose={onClose}
                       onPinFile={onPinFile}
-                      onContextMenu={(tabId, event) =>
+                      onDetachFile={onDetachFile}
+                      onCloseFilePane={onCloseFilePane}
+                      onContextMenu={(tabId, event, section) =>
                         setTabMenu({
                           tabId,
                           x: event.clientX,
                           y: event.clientY,
+                          section,
                         })
                       }
                       itemRef={
