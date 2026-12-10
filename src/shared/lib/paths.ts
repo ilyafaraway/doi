@@ -158,6 +158,11 @@ export function setHomeDir(path: string | undefined): void {
   cachedHomeDir = path ? trimSlash(slash(path)) : undefined;
 }
 
+/** doi fork: the primed home directory, if it is known yet. */
+export function peekHomeDir(): string | undefined {
+  return cachedHomeDir;
+}
+
 /**
  * Home directory, recognised the same way `prettyCwd` finds one inside a
  * project path. This module has no direct OS access, so a `~/` reference can

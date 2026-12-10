@@ -1823,10 +1823,13 @@ function TranscriptContent({
 export const AgentTranscript = memo(
   function VisibleTranscript(props: Props) {
     // doi fork: every file opened from a chat gets its own top tab.
-    const { onOpenFile } = props;
+    const { onOpenFile, sessionId, cwd } = props;
     const openFromChat = useMemo(
-      () => (onOpenFile ? chatFileOpener(onOpenFile) : undefined),
-      [onOpenFile],
+      () =>
+        onOpenFile
+          ? chatFileOpener(onOpenFile, { sessionId, cwd })
+          : undefined,
+      [onOpenFile, sessionId, cwd],
     );
     return (
       <TranscriptVisibility.Provider value={props.visible ?? true}>

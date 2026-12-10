@@ -228,7 +228,7 @@ describe("tool diff popovers", () => {
         expect(onOpenFile).toHaveBeenCalledWith(
           "/Users/me/Documents/notes.md",
           undefined,
-          { topTab: true },
+          expect.objectContaining({ topTab: true }),
         );
       if (onOpenDiff) expect(onOpenFile).not.toHaveBeenCalled();
       expect(dialog()).toBeNull();

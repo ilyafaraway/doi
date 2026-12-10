@@ -283,7 +283,8 @@ export function openWorkspaceFile(
   pin = false,
   /**
    * doi fork: only reuse a top tab that holds files and nothing else, so a
-   * copy split beside a chat does not count as the file's own tab.
+   * copy split beside a chat does not count as the file's own tab. It must
+   * also be this project's: another project's tab is not on screen here.
    */
   filesOnly = false,
 ): { tabs: WorkspaceTab[]; tabId: string; paneId?: string } {
@@ -292,7 +293,13 @@ export function openWorkspaceFile(
   const existing = tabs
     .filter((tab) => !filesOnly || isFilesOnlyTab(tab))
     .flatMap((tab) => tab.editorPanes.map((pane) => ({ tab, pane })))
-    .find(({ pane }) => pane.files.some((open) => editorTabKey(open) === key));
+    .find(({ pane }) =>
+      pane.files.some(
+        (open) =>
+          editorTabKey(open) === key &&
+          (!filesOnly || pathKey(open.projectCwd ?? open.cwd) === project),
+      ),
+    );
   const hit =
     existing?.tab ??
     (pin

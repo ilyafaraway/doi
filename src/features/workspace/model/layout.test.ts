@@ -810,3 +810,26 @@ describe("placePane", () => {
     expect(placePane(tree, "a", "a", "right")).toBe(tree);
   });
 });
+
+describe("doi fork: chat file tabs stay in their own project", () => {
+  it("does not jump to another project's tab of the same file", () => {
+    const path = "/w/fanta/table.xlsx";
+    const foreign = newEditorWorkspaceTab(
+      newFileTab(path, "/w/doi", false, undefined, "/w/doi"),
+    );
+    const append = (tabs: WorkspaceTab[], tab: WorkspaceTab) => [...tabs, tab];
+    const open = (tabs: WorkspaceTab[]) => {
+      const file = newFileTab(path, "/w/fanta");
+      const created = newEditorWorkspaceTab(file);
+      return {
+        created,
+        ...openWorkspaceFile(tabs, file, created, append, true, true),
+      };
+    };
+    const first = open([foreign]);
+    expect(first.tabId).toBe(first.created.id);
+    const again = open(first.tabs);
+    expect(again.tabId).toBe(first.created.id);
+    expect(again.tabs).toHaveLength(2);
+  });
+});

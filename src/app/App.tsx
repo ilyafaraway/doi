@@ -337,6 +337,7 @@ import {
   openSessionChangesTab,
   pinEditorFile,
   openWorkspaceFile,
+  isFilesOnlyTab,
   previewWorkspaceFile,
   openTerminalTab,
   removePane,
@@ -492,9 +493,13 @@ import {
   nudgeWatchedFiles,
 } from "../features/files/model/fileWatch";
 import {
+  chatFileOpener,
+  type ChatFileSource,
   type EditorNavigationTarget,
   type OpenFileFn,
 } from "../features/search/model/search";
+import { chatFileHome } from "../features/workspace/model/chatFileHome";
+import { peekHomeDir } from "../shared/lib/paths";
 import {
   mergeModelSettings,
   nativeModelId,
@@ -4506,6 +4511,13 @@ function Workspace({
           (tab) =>
             belongsToSpace(tab) && leafIds(tab.layout).includes(spaceLastSession),
         )
+      : undefined) ??
+    // doi fork: after a reload the space's Mono shows with nothing remembered;
+    // its open file tabs still belong in the top bar.
+    (monoSpaceCwds
+      ? [...tabs]
+          .reverse()
+          .find((tab) => isFilesOnlyTab(tab) && belongsToSpace(tab))
       : undefined);
   const deckActiveTabId = monoSpaceCwds ? (spaceDeckTab?.id ?? "") : activeTabId;
   const deckCwd = monoSpaceCwds
@@ -7229,13 +7241,60 @@ function Workspace({
     });
   }, []);
 
+  // doi fork: the folders of the chat a file was opened from. A Mono has none.
+  const chatFolders = useCallback((source: ChatFileSource) => {
+    const session = source.sessionId
+      ? sessionsRef.current.find((entry) => entry.id === source.sessionId)
+      : undefined;
+    if (session)
+      return monoForSession(session.id)
+        ? undefined
+        : { cwd: sessionWorkCwd(session), projectCwd: session.cwd };
+    const cwd = source.cwd;
+    if (!cwd) return undefined;
+    // A transcript without a session id may still run in a worktree.
+    const owner = sessionsRef.current.find(
+      (entry) =>
+        entry.worktreeCwd && sameProjectPath(entry.worktreeCwd, cwd),
+    );
+    return { cwd, projectCwd: owner?.cwd ?? cwd };
+  }, []);
+
   const onOpenFile = useCallback<OpenFileFn>(
     (path, navigation, options) => {
+      // doi fork: a file opened from a chat, or over a Mono, belongs to that
+      // chat and its space, not to the workspace tab lying underneath.
+      const monoId = monoViewIdRef.current;
+      const source =
+        options?.chat ?? (monoId ? { sessionId: monoId } : undefined);
+      const chatOpen = !!options?.topTab || !!source;
+      const chat = source ? chatFolders(source) : undefined;
+      const spaceCwds = monoSpaceCwdsRef.current;
+      const fallback = newThreadCwd(
+        sidebarCwdRef.current,
+        spaceCwds,
+        monoActiveSpaceIdRef.current,
+      );
+      const homeFor = (filePath: string) =>
+        chatOpen
+          ? chatFileHome({
+              path: filePath,
+              chat,
+              home: peekHomeDir(),
+              spaceCwds,
+              projects: loadRecents().map((project) => project.path),
+              fallback,
+            })
+          : undefined;
+      const initialHome = homeFor(path);
+      const openCwd = initialHome?.cwd ?? gitCwdRef.current;
+      const openProjectCwd = initialHome?.projectCwd ?? sidebarCwdRef.current;
       closeMonoView();
       void (async () => {
-        const fileCwd = gitCwdRef.current;
-        const fileProjectCwd = sidebarCwdRef.current;
-        const resolved = await resolveFileOpenRequest(fileCwd, path, options);
+        const resolved = await resolveFileOpenRequest(openCwd, path, options);
+        const home = homeFor(resolved);
+        const fileCwd = home?.cwd ?? openCwd;
+        const fileProjectCwd = home?.projectCwd ?? openProjectCwd;
         rememberOpenedFile(fileCwd, resolved);
         const tab = tabsRef.current.find(
           (entry) => entry.id === activeTabIdRef.current,
@@ -7249,7 +7308,7 @@ function Workspace({
           fileProjectCwd,
         );
         // doi fork: chats ask for a top tab of the file's own (`topTab`).
-        const topTab = !!options?.topTab;
+        const topTab = chatOpen;
         const pin = !!options?.pin || topTab;
         if (topTab || loadFileTabMode() === "workspace") {
           // Built once: the updater may run twice in StrictMode.
@@ -7311,7 +7370,7 @@ function Workspace({
         setComposerFocused(false);
       })();
     },
-    [activateTab, insertBesideActive, closeMonoView],
+    [activateTab, insertBesideActive, closeMonoView, chatFolders],
   );
 
   const onOpenPlan = useCallback(
@@ -14565,7 +14624,8 @@ function Workspace({
       const sessionId = findMono(monoId)?.sessionId;
       if (sessionId) onOpenMonoArtifact(sessionId, id);
     },
-    openFile: onOpenFile,
+    // doi fork: the floating Mono chat opens files like any other chat.
+    openFile: chatFileOpener(onOpenFile, {}),
     resume: onUsageLimitResume,
     create: () => createMono().id,
   });
