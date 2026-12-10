@@ -98,6 +98,10 @@ type Props = {
   onOpenDocument: (id: string) => void;
   onClose: () => void;
   windowControls?: ReactNode;
+  /** doi fork: Mono layout — the sidebar lists the threads, so the overview
+   * drops its Sessions and Activity tabs and keeps what belongs to the open
+   * chat: Documents, Habits, Changes. */
+  workOnly?: boolean;
 };
 
 /**
@@ -116,7 +120,7 @@ export function MonoOverview({
   documents,
   changes,
   activity,
-  tab,
+  tab: requestedTab,
   onTabChange,
   onOpenSession,
   shownSession,
@@ -128,7 +132,13 @@ export function MonoOverview({
   onOpenDocument,
   onClose,
   windowControls,
+  workOnly = false,
 }: Props) {
+  const tab: MonoOverviewTab =
+    workOnly && (requestedTab === "sessions" || requestedTab === "activity")
+      ? "documents"
+      : requestedTab;
+  const tabs = workOnly ? TABS.filter((item) => item.id !== "sessions") : TABS;
   const lock = useLockOverscroll<HTMLDivElement>();
   const habits = useHabits(monoId, state.status);
   const actions = habitActions(monoId);
@@ -242,7 +252,12 @@ export function MonoOverview({
         <MonoSidebarHeader
           title="Overview"
           heading={
-            <OverviewTabs tab={tab} counts={counts} onChange={onTabChange} />
+            <OverviewTabs
+              tabs={tabs}
+              tab={tab}
+              counts={counts}
+              onChange={onTabChange}
+            />
           }
           onClose={onClose}
           actions={
@@ -260,18 +275,22 @@ export function MonoOverview({
                   <Plus className="size-3.5" strokeWidth={1.75} />
                 </IconButton>
               ) : null}
-              <TabButton
-                label="Activity"
-                icon={ListBullet}
-                selected={tab === "activity"}
-                aria-label={
-                  tab === "activity" ? "Hide activity" : "Show activity"
-                }
-                aria-pressed={tab === "activity"}
-                onClick={() =>
-                  onTabChange(tab === "activity" ? lastTab.current : "activity")
-                }
-              />
+              {workOnly ? null : (
+                <TabButton
+                  label="Activity"
+                  icon={ListBullet}
+                  selected={tab === "activity"}
+                  aria-label={
+                    tab === "activity" ? "Hide activity" : "Show activity"
+                  }
+                  aria-pressed={tab === "activity"}
+                  onClick={() =>
+                    onTabChange(
+                      tab === "activity" ? lastTab.current : "activity",
+                    )
+                  }
+                />
+              )}
             </>
           }
         />
@@ -454,10 +473,12 @@ function SessionSearchBar({
  * others are just their icons.
  */
 function OverviewTabs({
+  tabs,
   tab,
   counts,
   onChange,
 }: {
+  tabs: typeof TABS;
   tab: MonoOverviewTab;
   counts: Record<(typeof TABS)[number]["id"], number | undefined>;
   onChange: (tab: MonoOverviewTab) => void;
@@ -468,7 +489,7 @@ function OverviewTabs({
       aria-label="Overview"
       className="-ml-2 flex items-center gap-0.5"
     >
-      {TABS.map(({ id, label, icon }) => {
+      {tabs.map(({ id, label, icon }) => {
         const selected = id === tab;
         return (
           <TabButton

@@ -14391,6 +14391,8 @@ function Workspace({
     monoViewMono && monoViewSession ? (
       <MonoOverview
         key={monoViewMono.id}
+        // doi fork: Mono layout — threads live in the sidebar only.
+        workOnly={monoLayoutActive}
         open={monoOverviewOpen}
         monoId={monoViewMono.id}
         cwd={monoViewSession.cwd}
