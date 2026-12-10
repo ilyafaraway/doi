@@ -37,10 +37,9 @@ const PHOTO_FAILED: &str = "Не получилось получить фото 
 const MAX_DOCUMENT_BYTES: u64 = crate::fs::MAX_ATTACHMENT_EMBED_BYTES;
 const DOCUMENT_TIMEOUT: Duration = Duration::from_secs(60);
 const DOCUMENT_FAILED: &str = "Не получилось получить файл из Telegram. Пришлите его ещё раз.";
-const DOCUMENT_UNSUPPORTED: &str =
-    "Такой файл не принимаю. Можно PDF, Word, Excel, PowerPoint, текст, код, ZIP-архивы и картинки PNG, JPEG, GIF, WebP.";
-const DOCUMENT_TOO_BIG: &str =
-    "Файл слишком большой: принимаю до 20 МБ, а картинки файлом до 3,5 МБ.";
+const DOCUMENT_TOO_BIG: &str = "Файл слишком большой: принимаю до 20 МБ.";
+/// Any other document: kept as an opaque file, never opened, unpacked or run.
+const OPAQUE_MIME: &str = "application/octet-stream";
 /// Said for media doi cannot take in (voice, video, stickers and the like), so
 /// it is never dropped silently. Its caption still reaches the Mono.
 const MEDIA_UNSUPPORTED: &str =
@@ -50,8 +49,6 @@ const OTHER_MEDIA: [&str; 11] = [
     "voice", "audio", "video", "video_note", "sticker", "animation", "location", "venue",
     "contact", "poll", "dice",
 ];
-const DOCUMENT_MISMATCH: &str =
-    "Файл не принят: содержимое не похоже на то, что обещает расширение.";
 
 #[derive(Clone, Serialize, Deserialize, Default)]
 struct BotConfig {
@@ -504,6 +501,8 @@ enum Content {
     Ole,
     Rtf,
     Text,
+    /// Anything at all, kept as an opaque file.
+    Any,
 }
 
 impl Content {
@@ -521,6 +520,7 @@ impl Content {
             Content::Ole => bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
             Content::Rtf => bytes.starts_with(b"{\\rtf"),
             // A zero byte means a binary, unless the file says it is UTF-16.
+            Content::Any => !bytes.is_empty(),
             Content::Text => {
                 !bytes.is_empty()
                     && (bytes.starts_with(&[0xff, 0xfe])
@@ -645,22 +645,22 @@ fn document_name(raw: &str) -> Option<(String, String)> {
 }
 
 fn wanted_document(document: &Value) -> Result<Wanted, &'static str> {
-    let (name, extension) = document["file_name"]
-        .as_str()
-        .and_then(document_name)
-        .ok_or(DOCUMENT_UNSUPPORTED)?;
-    let (mime, content) = document_type(&extension).ok_or(DOCUMENT_UNSUPPORTED)?;
-    if !telegram_mime_fits(&extension, document["mime_type"].as_str()) {
-        return Err(DOCUMENT_UNSUPPORTED);
-    }
-    let limit = if content.is_image() {
-        MAX_PHOTO_BYTES
-    } else {
-        MAX_DOCUMENT_BYTES
-    };
-    if document["file_size"].as_u64().unwrap_or(0) > limit {
+    let (name, extension) = incoming_name(document["file_name"].as_str().unwrap_or(""));
+    let size = document["file_size"].as_u64().unwrap_or(0);
+    if size > MAX_DOCUMENT_BYTES {
         return Err(DOCUMENT_TOO_BIG);
     }
+    // A known type whose Telegram type fits is checked by its signature, and
+    // a small enough picture reaches the model inline. Everything else is an
+    // opaque file the Mono reads from disk.
+    let typed = document_type(&extension)
+        .filter(|_| telegram_mime_fits(&extension, document["mime_type"].as_str()))
+        .filter(|(_, content)| !content.is_image() || size <= MAX_PHOTO_BYTES);
+    let (mime, content, limit) = match typed {
+        Some((mime, content)) if content.is_image() => (mime, content, MAX_PHOTO_BYTES),
+        Some((mime, content)) => (mime, content, MAX_DOCUMENT_BYTES),
+        None => (OPAQUE_MIME, Content::Any, MAX_DOCUMENT_BYTES),
+    };
     Ok(Wanted {
         file_id: document["file_id"]
             .as_str()
@@ -672,6 +672,37 @@ fn wanted_document(document: &Value) -> Result<Wanted, &'static str> {
         limit,
         photo: false,
     })
+}
+
+/// The sender's name for an incoming document, made harmless: with an
+/// extension as `document_name` gives it, or else the whole cleaned leaf
+/// (`README`, `Makefile`), or `document` when nothing is left.
+fn incoming_name(raw: &str) -> (String, String) {
+    if let Some((name, extension)) = document_name(raw) {
+        if !extension.is_empty()
+            && extension.len() <= 16
+            && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        {
+            return (name, extension);
+        }
+    }
+    let leaf = raw.rsplit(['/', '\\']).next().unwrap_or("");
+    let clean: String = leaf
+        .chars()
+        .filter(|ch| {
+            !ch.is_control()
+                && !matches!(ch, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+        .collect();
+    let name: String = clean
+        .trim()
+        .trim_start_matches(['.', ' '])
+        .trim_end_matches(['.', ' '])
+        .chars()
+        .take(80)
+        .collect();
+    let name = name.trim().to_string();
+    (if name.is_empty() { "document".into() } else { name }, String::new())
 }
 
 /// Telegram re-encodes every photo as JPEG, so nothing else is accepted.
@@ -822,11 +853,20 @@ fn fetch_file(token: &str, wanted: &Wanted) -> Result<Value, &'static str> {
     };
     let bytes = download_wanted(token, wanted).map_err(|_| failed)?;
     if !wanted.content.matches(&bytes) {
-        return Err(if wanted.photo {
-            failed
-        } else {
-            DOCUMENT_MISMATCH
-        });
+        if wanted.photo || bytes.is_empty() {
+            return Err(failed);
+        }
+        // Not what its extension says: still the sender's file, kept opaque
+        // and never inline.
+        let opaque = Wanted {
+            file_id: String::new(),
+            name: wanted.name.clone(),
+            mime: OPAQUE_MIME,
+            content: Content::Any,
+            limit: wanted.limit,
+            photo: false,
+        };
+        return store_file(&opaque, &bytes).map_err(|_| failed);
     }
     store_file(wanted, &bytes).map_err(|_| failed)
 }
@@ -1368,28 +1408,30 @@ mod tests {
         assert_eq!(docx.name, "Договор.docx");
         assert_eq!(docx.content, Content::Zip);
 
-        for name in [
-            "setup.exe",
-            "run.command",
-            "voice.ogg",
-            "README",
-            "",
+        // Anything else is an opaque file now, not a refusal.
+        for (raw, name) in [
+            ("setup.exe", "setup.exe"),
+            ("run.command", "run.command"),
+            ("voice.ogg", "voice.ogg"),
+            ("README", "README"),
+            ("", "document"),
         ] {
-            assert_eq!(
-                document(name, 10).unwrap_err(),
-                DOCUMENT_UNSUPPORTED,
-                "{name}"
-            );
+            let wanted = document(raw, 10).unwrap();
+            assert_eq!(wanted.name, name, "{raw}");
+            assert_eq!(wanted.mime, OPAQUE_MIME, "{raw}");
+            assert_eq!(wanted.content, Content::Any, "{raw}");
         }
         assert!(document("a.pdf", MAX_DOCUMENT_BYTES).is_ok());
         assert_eq!(
             document("a.pdf", MAX_DOCUMENT_BYTES + 1).unwrap_err(),
             DOCUMENT_TOO_BIG
         );
-        assert_eq!(
-            document("a.png", MAX_PHOTO_BYTES + 1).unwrap_err(),
-            DOCUMENT_TOO_BIG
-        );
+        // A picture too big to go inline still arrives, as a plain file.
+        let big = document("a.png", MAX_PHOTO_BYTES + 1).unwrap();
+        assert_eq!((big.mime, big.content), (OPAQUE_MIME, Content::Any));
+        assert_eq!(big.limit, MAX_DOCUMENT_BYTES);
+        let small = document("a.png", 10).unwrap();
+        assert_eq!((small.mime, small.content), ("image/png", Content::Png));
     }
 
     fn zip_message(name: &str, mime: Option<&str>, size: u64) -> Value {
@@ -1430,9 +1472,15 @@ mod tests {
         let refused = |message: &Value| {
             admit(&mut bot(Some(1)), message).unwrap().file.unwrap().unwrap_err()
         };
-        // A type that says it is something else is refused before download.
+        // A `.zip` Telegram calls something else is still taken, but only as
+        // an opaque file, without the ZIP type.
         for mime in ["application/vnd.android.package-archive", "application/x-msdownload", "text/html"] {
-            assert_eq!(refused(&zip_message("a.zip", Some(mime), 10)), DOCUMENT_UNSUPPORTED, "{mime}");
+            let wanted = admit(&mut bot(Some(1)), &zip_message("a.zip", Some(mime), 10))
+                .unwrap()
+                .file
+                .unwrap()
+                .unwrap();
+            assert_eq!((wanted.mime, wanted.content), (OPAQUE_MIME, Content::Any), "{mime}");
         }
         assert_eq!(
             refused(&zip_message("a.zip", None, MAX_DOCUMENT_BYTES + 1)),
@@ -1487,6 +1535,93 @@ mod tests {
         // Nothing was unpacked beside it.
         let stem = path.file_stem().unwrap().to_string_lossy().to_string();
         assert!(!path.with_file_name(&stem).exists());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn any_document_arrives_as_an_opaque_file_with_its_caption() {
+        let mut message = json!({
+            "chat": { "id": 1, "type": "private" },
+            "document": {
+                "file_id": "doc",
+                "file_name": "model.blend",
+                "mime_type": "application/x-made-up",
+                "file_size": 10,
+            },
+            "caption": "посмотри",
+        });
+        let incoming = admit(&mut bot(Some(1)), &message).unwrap();
+        assert_eq!(incoming.text, "посмотри");
+        let wanted = incoming.file.unwrap().unwrap();
+        assert_eq!(wanted.name, "model.blend");
+        assert_eq!((wanted.mime, wanted.content), (OPAQUE_MIME, Content::Any));
+        assert_eq!(wanted.limit, MAX_DOCUMENT_BYTES);
+
+        // No MIME at all, and no extension.
+        message["document"] = json!({ "file_id": "doc", "file_name": "Makefile", "file_size": 10 });
+        message["caption"] = Value::Null;
+        let incoming = admit(&mut bot(Some(1)), &message).unwrap();
+        assert_eq!(incoming.text, "");
+        let wanted = incoming.file.unwrap().unwrap();
+        assert_eq!(wanted.name, "Makefile");
+        assert_eq!(wanted.mime, OPAQUE_MIME);
+
+        // Same chat, size and name rules as every document.
+        message["document"]["file_size"] = json!(MAX_DOCUMENT_BYTES + 1);
+        assert_eq!(
+            admit(&mut bot(Some(1)), &message).unwrap().file.unwrap().unwrap_err(),
+            DOCUMENT_TOO_BIG
+        );
+        message["document"]["file_size"] = json!(10);
+        message["chat"] = json!({ "id": 1, "type": "group" });
+        assert!(admit(&mut bot(Some(1)), &message).is_none());
+        message["chat"] = json!({ "id": 2, "type": "private" });
+        assert!(admit(&mut bot(Some(1)), &message).is_none());
+        let mut unpaired = bot(None);
+        assert!(admit(&mut unpaired, &message).is_none());
+        assert_eq!(unpaired.chat_id, None);
+
+        // Kruzhki, voice and GIFs stay refused.
+        for kind in ["video_note", "voice", "sticker"] {
+            let mut special = json!({ "chat": { "id": 1, "type": "private" } });
+            special[kind] = json!({ "file_id": "x" });
+            assert_eq!(
+                admit(&mut bot(Some(1)), &special).unwrap().file.unwrap().unwrap_err(),
+                MEDIA_UNSUPPORTED
+            );
+        }
+    }
+
+    #[test]
+    fn names_without_an_extension_stay_harmless() {
+        assert_eq!(incoming_name("../../.ssh/id_rsa").0, "id_rsa");
+        assert_eq!(incoming_name("C:\\x\\Dockerfile"), ("Dockerfile".into(), String::new()));
+        assert_eq!(incoming_name("  .hidden  ").0, "document.hidden");
+        assert_eq!(incoming_name("\u{202e}evil\n").0, "evil");
+        assert_eq!(incoming_name("...").0, "document");
+        assert_eq!(incoming_name(&"я".repeat(300)).0, "я".repeat(80));
+        // A weird "extension" is part of the name, not a type.
+        let (name, extension) = incoming_name(&format!("a.{}", "b".repeat(40)));
+        assert!(extension.is_empty());
+        assert!(name.starts_with("a.b"));
+        assert_eq!(incoming_name("archive.tar.gz"), ("archive.tar.gz".into(), "gz".into()));
+    }
+
+    #[test]
+    fn an_opaque_file_is_stored_as_received_never_inline_or_runnable() {
+        use std::os::unix::fs::PermissionsExt;
+        let wanted = document("tool", 10).unwrap();
+        let bytes = b"\x7fELF\x02\x01\x01\x00binary";
+        assert!(wanted.content.matches(bytes));
+        assert!(!wanted.content.matches(b""));
+        let stored = store_file(&wanted, bytes).unwrap();
+        let path = std::path::PathBuf::from(stored["path"].as_str().unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(stored["mimeType"], OPAQUE_MIME);
+        assert_eq!(stored["name"], "tool");
+        assert!(stored["data"].is_null());
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
         std::fs::remove_file(path).unwrap();
     }
 
