@@ -233,7 +233,11 @@ import {
   worktreeSessionIds,
   type Worktree,
 } from "../features/source-control/model/worktrees";
-import { codexAccountCatalog } from "../integrations/harness/providers/codex/codexCatalog";
+import {
+  codexAccountCatalog,
+  refreshCodexAccountCatalog,
+} from "../integrations/harness/providers/codex/codexCatalog";
+import { markSpent, nextSubscription } from "../features/spaces/model/autoSwitch";
 import { UsageFooter } from "./shell/UsageFooter";
 import { MonoWorkBadges } from "../features/spaces/ui/MonoWorkBadges";
 import { useProjectBranches } from "../features/source-control/hooks/useProjectBranches";
@@ -551,6 +555,8 @@ import {
 import { createSessionRemover } from "../features/sessions/model/sessionRemoval";
 import { shouldGenerateSessionTitle } from "../features/sessions/model/sessionTitle";
 import {
+  providerAccountLabel,
+  supportsAccountProfiles,
   DEFAULT_PROVIDER_ACCOUNT_ID,
   providerAccountExists,
   providerAccountMissing,
@@ -7531,6 +7537,14 @@ function Workspace({
     [invalidateLoadedSession],
   );
 
+  // doi fork: set further down, once the limit actions exist.
+  const autoContinueRef = useRef<
+    (
+      sessionId: string,
+      onSettled: ((outcome: ControlOutcome) => void) | undefined,
+      outcome: ControlOutcome,
+    ) => Promise<void>
+  >(async (_id, onSettled, outcome) => onSettled?.(outcome));
   const submitSession = useCallback(
     (
       sessionId: string,
@@ -9124,11 +9138,19 @@ function Workspace({
         .finally(() => {
           editedResend?.reject();
           if (editedResend) editedResends.finish(sessionId);
-          options?.onSettled?.(
-            turnGen.current.get(sessionId) !== gen
-              ? { status: "cancelled", text: controlText }
-              : controlOutcome,
-          );
+          const current = turnGen.current.get(sessionId) === gen;
+          const outcome: ControlOutcome = current
+            ? controlOutcome
+            : { status: "cancelled", text: controlText };
+          // doi fork: out of quota, a thread in a space continues on another
+          // subscription the space allows, and reports from there.
+          if (current) flushHarnessEvents();
+          const ended = sessionsRef.current.find((s) => s.id === sessionId);
+          if (current && ended?.usageLimit) {
+            void autoContinueRef.current(sessionId, options?.onSettled, outcome);
+          } else {
+            options?.onSettled?.(outcome);
+          }
         });
       return true;
     },
@@ -10211,7 +10233,10 @@ function Workspace({
   );
 
   const onUsageLimitResume = useCallback(
-    async (sessionId: string): Promise<boolean> => {
+    async (
+      sessionId: string,
+      onSettled?: (outcome: ControlOutcome) => void,
+    ): Promise<boolean> => {
       const session = sessionsRef.current.find((entry) => entry.id === sessionId);
       if (!session?.usageLimit || session.busy) return false;
       if (isMonoSession(sessionId)) {
@@ -10222,7 +10247,8 @@ function Workspace({
       }
       onUsageLimitDismiss(sessionId);
       try {
-        if (await submitSession(sessionId, CONTINUE_PROMPT)) return true;
+        if (await submitSession(sessionId, CONTINUE_PROMPT, [], { onSettled }))
+          return true;
       } catch { /* The submission path reports its desktop error. */ }
       // A rejected continuation previously cleared the limit entirely. Keep
       // that one-attempt scheduler behavior, but retain a manual retry notice.
@@ -10238,7 +10264,11 @@ function Workspace({
 
   const usageLimitSwitching = useRef(new Set<string>());
   const onUsageLimitAccountChange = useCallback(
-    async (sessionId: string, accountId: string) => {
+    async (
+      sessionId: string,
+      accountId: string,
+      onSettled?: (outcome: ControlOutcome) => void,
+    ) => {
       const session = sessionsRef.current.find(
         (entry) => entry.id === sessionId,
       );
@@ -10318,10 +10348,133 @@ function Workspace({
             : entry,
         ),
       );
-      onUsageLimitResume(sessionId);
+      return onUsageLimitResume(sessionId, onSettled);
     },
     [onUsageLimitResume],
   );
+
+  // doi fork: continue a thread that ran out on another subscription.
+  const autoContinueOnLimit = useCallback(
+    async (
+      sessionId: string,
+      onSettled: ((outcome: ControlOutcome) => void) | undefined,
+      outcome: ControlOutcome,
+    ) => {
+      let reported = false;
+      const report = (result: ControlOutcome) => {
+        if (reported) return;
+        reported = true;
+        onSettled?.(result);
+      };
+      const read = () =>
+        sessionsRef.current.find((entry) => entry.id === sessionId);
+      try {
+        // The turn's last state may not have rendered yet.
+        for (let tries = 0; tries < 20 && (!read() || read()!.busy); tries++)
+          await new Promise((resolve) => window.setTimeout(resolve, 100));
+        const session = read();
+        if (
+          !session?.usageLimit ||
+          session.busy ||
+          session.worktreeRemoved ||
+          session.orchestrationLeadId ||
+          orchestrator.run(sessionId) ||
+          remoteProjectFor(session.cwd) ||
+          !supportsAccountProfiles(session.harness)
+        )
+          return report(outcome);
+        markSpent(
+          {
+            provider: session.harness,
+            accountId:
+              session.providerAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID,
+          },
+          session.usageLimit.resetsAt,
+        );
+        const target = await nextSubscription(session, (next) =>
+          next.provider === "claude"
+            ? fetchClaudeRateLimits(next.accountId)
+            : fetchCodexRateLimits(next.accountId),
+        );
+        const latest = read();
+        // The user moved on while the limits were asked.
+        if (
+          !target ||
+          !latest?.usageLimit ||
+          latest.busy ||
+          latest.harness !== session.harness ||
+          !sameProviderAccountId(
+            latest.providerAccountId,
+            session.providerAccountId,
+          )
+        )
+          return report(outcome);
+        enqueueHarnessEvent(sessionId, {
+          type: "status",
+          text: `${HARNESS_TITLE[session.harness]} “${providerAccountLabel(session.harness, session.providerAccountId)}” is out of quota. Continuing on ${HARNESS_TITLE[target.provider]} “${providerAccountLabel(target.provider, target.accountId)}”.`,
+        });
+        flushHarnessEvents();
+        const mono = isMonoSession(sessionId);
+        // A Mono continues through its own queue, which reports nothing.
+        if (mono) report(outcome);
+        if (target.provider === session.harness) {
+          const continued = await onUsageLimitAccountChange(
+            sessionId,
+            target.accountId,
+            mono ? undefined : report,
+          );
+          if (!mono && !continued) report(outcome);
+          return;
+        }
+        if (target.provider === "codex")
+          await refreshCodexAccountCatalog(target.accountId);
+        const model = resolveModel(
+          target.provider,
+          (target.provider === "codex"
+            ? codexAccountCatalog(target.accountId).models[0]?.id
+            : undefined) ?? preferredModelId(target.provider),
+        );
+        updateSessionState(sessionsRef, setSessions, (sessions) =>
+          sessions.map((entry) => {
+            if (entry.id !== sessionId || !entry.usageLimit) return entry;
+            const next: Session = {
+              ...withHarnessChoice(
+                entry,
+                target.provider,
+                model.id,
+                preferredModelSettings(model, entry.modelSettings),
+              ),
+              providerAccountId: target.accountId,
+              // The empty subscription cannot be asked for a recap.
+              pendingSwitch: {
+                ...(entry.pendingSwitch ?? {
+                  from: entry.harness,
+                  fromModel: entry.model,
+                  fromSettings: entry.modelSettings,
+                  fromProviderSessionId: entry.providerSessionId,
+                  fromProviderAccountId: entry.providerAccountId,
+                }),
+                skipOutgoingRecap: true,
+              },
+            };
+            return mono ? resumeMonoUsageLimit(next) : next;
+          }),
+        );
+        if (!mono && !(await onUsageLimitResume(sessionId, report)))
+          report(outcome);
+      } catch (error) {
+        console.warn("[doi] could not continue on another subscription", error);
+        report(outcome);
+      }
+    },
+    [
+      enqueueHarnessEvent,
+      flushHarnessEvents,
+      onUsageLimitAccountChange,
+      onUsageLimitResume,
+    ],
+  );
+  autoContinueRef.current = autoContinueOnLimit;
 
   // doi fork: a footer account moves this very chat, never the folder's
   // default. Same provider: the native transcript is copied so the other
