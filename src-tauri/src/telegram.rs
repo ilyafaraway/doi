@@ -7,8 +7,10 @@
 //! No webhook, no public server: each bot is polled with Telegram's own
 //! `getUpdates` long-poll, one background thread per connected Mono.
 //!
-//! Photos are taken only from an already paired private chat. Telegram puts the
-//! token in the file URL, so no request error here may carry its URL.
+//! Photos and documents are taken only from an already paired private chat.
+//! Telegram puts the token in the file URL, so no request error here may carry
+//! its URL. A received file is only stored for the Mono to read, never opened
+//! or run here.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -31,6 +33,16 @@ const MAX_PHOTO_BYTES: u64 = 3_500_000;
 const MAX_PHOTO_SIDE: u64 = 1600;
 const PHOTO_TIMEOUT: Duration = Duration::from_secs(20);
 const PHOTO_FAILED: &str = "Не получилось получить фото из Telegram. Пришлите его ещё раз.";
+/// Telegram does not let a bot download anything over 20 MB.
+const MAX_DOCUMENT_BYTES: u64 = crate::fs::MAX_ATTACHMENT_EMBED_BYTES;
+const DOCUMENT_TIMEOUT: Duration = Duration::from_secs(60);
+const DOCUMENT_FAILED: &str = "Не получилось получить файл из Telegram. Пришлите его ещё раз.";
+const DOCUMENT_UNSUPPORTED: &str =
+    "Такой файл не принимаю. Можно PDF, Word, Excel, PowerPoint, текст, код и картинки PNG, JPEG, GIF, WebP.";
+const DOCUMENT_TOO_BIG: &str =
+    "Файл слишком большой: принимаю до 20 МБ, а картинки файлом до 3,5 МБ.";
+const DOCUMENT_MISMATCH: &str =
+    "Файл не принят: содержимое не похоже на то, что обещает расширение.";
 
 #[derive(Clone, Serialize, Deserialize, Default)]
 struct BotConfig {
@@ -221,7 +233,11 @@ fn chunk_text(text: &str, max_chars: usize) -> Vec<String> {
 
 fn send_message(token: &str, chat_id: i64, text: &str) -> Result<(), String> {
     for chunk in chunk_text(text, 3500) {
-        api_call(token, "sendMessage", &json!({ "chat_id": chat_id, "text": chunk }))?;
+        api_call(
+            token,
+            "sendMessage",
+            &json!({ "chat_id": chat_id, "text": chunk }),
+        )?;
     }
     Ok(())
 }
@@ -277,48 +293,224 @@ fn poll_loop(bridge: Telegram, mono_id: String, shutdown: Arc<AtomicBool>) {
 struct Incoming {
     chat_id: i64,
     text: String,
-    /// `Some` for a photo message; the inner value is the file to fetch, absent
-    /// when every offered size is over the limit.
-    photo: Option<Option<String>>,
+    /// `Some` for a photo or document message: the file to fetch, or what to
+    /// tell the sender when it is refused without downloading.
+    file: Option<Result<Wanted, &'static str>>,
+}
+
+/// What the first bytes of an accepted file must look like.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Content {
+    Jpeg,
+    Png,
+    Gif,
+    Webp,
+    Pdf,
+    /// docx, xlsx, pptx
+    Zip,
+    /// doc, xls, ppt
+    Ole,
+    Rtf,
+    Text,
+}
+
+impl Content {
+    fn matches(self, bytes: &[u8]) -> bool {
+        match self {
+            Content::Jpeg => bytes.starts_with(&[0xff, 0xd8, 0xff]),
+            Content::Png => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            Content::Gif => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+            Content::Webp => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+            // The header may follow a little junk.
+            Content::Pdf => bytes[..bytes.len().min(1024)]
+                .windows(5)
+                .any(|window| window == b"%PDF-"),
+            Content::Zip => bytes.starts_with(b"PK\x03\x04"),
+            Content::Ole => bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+            Content::Rtf => bytes.starts_with(b"{\\rtf"),
+            // A zero byte means a binary, unless the file says it is UTF-16.
+            Content::Text => {
+                !bytes.is_empty()
+                    && (bytes.starts_with(&[0xff, 0xfe])
+                        || bytes.starts_with(&[0xfe, 0xff])
+                        || !bytes.contains(&0))
+            }
+        }
+    }
+
+    /// Images the models take inline.
+    fn is_image(self) -> bool {
+        matches!(
+            self,
+            Content::Jpeg | Content::Png | Content::Gif | Content::Webp
+        )
+    }
+}
+
+#[derive(Debug)]
+struct Wanted {
+    file_id: String,
+    /// Already safe to show and to build a file name from.
+    name: String,
+    mime: &'static str,
+    content: Content,
+    limit: u64,
+    /// A compressed photo rather than a file the sender attached.
+    photo: bool,
+}
+
+/// The accepted extensions, with the MIME types the composer gives them
+/// (`MIME_BY_EXT` in `attachments.ts`). Archives, programs, audio and video are
+/// left out.
+fn document_type(extension: &str) -> Option<(&'static str, Content)> {
+    use Content::*;
+    Some(match extension {
+        "pdf" => ("application/pdf", Pdf),
+        "doc" => ("application/msword", Ole),
+        "docx" => (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            Zip,
+        ),
+        "xls" => ("application/vnd.ms-excel", Ole),
+        "xlsx" => (
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Zip,
+        ),
+        "ppt" => ("application/vnd.ms-powerpoint", Ole),
+        "pptx" => (
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            Zip,
+        ),
+        "rtf" => ("application/rtf", Rtf),
+        "png" => ("image/png", Png),
+        "jpg" | "jpeg" => ("image/jpeg", Jpeg),
+        "gif" => ("image/gif", Gif),
+        "webp" => ("image/webp", Webp),
+        "svg" => ("image/svg+xml", Text),
+        "md" | "markdown" => ("text/markdown", Text),
+        "csv" => ("text/csv", Text),
+        "tsv" => ("text/tab-separated-values", Text),
+        "html" | "htm" => ("text/html", Text),
+        "xml" => ("application/xml", Text),
+        "json" => ("application/json", Text),
+        "yaml" | "yml" => ("text/yaml", Text),
+        "toml" => ("application/toml", Text),
+        "js" | "mjs" | "cjs" => ("text/javascript", Text),
+        "css" => ("text/css", Text),
+        "py" => ("text/x-python", Text),
+        "sql" => ("application/sql", Text),
+        "graphql" => ("application/graphql", Text),
+        "txt" | "log" | "ts" | "tsx" | "jsx" | "rs" | "go" | "java" | "kt" | "swift" | "c"
+        | "h" | "cc" | "cpp" | "hpp" | "cs" | "rb" | "php" | "sh" | "zsh" | "bash" => {
+            ("text/plain", Text)
+        }
+        _ => return None,
+    })
+}
+
+/// The sender's file name, cut down to a harmless leaf: no folders, control or
+/// text-direction characters, and short enough that the extension survives.
+fn document_name(raw: &str) -> Option<(String, String)> {
+    let leaf = raw.rsplit(['/', '\\']).next()?;
+    let clean: String = leaf
+        .chars()
+        .filter(|ch| {
+            !ch.is_control()
+                && !matches!(ch, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+        .collect();
+    let (stem, extension) = clean.trim().rsplit_once('.')?;
+    let extension = extension.to_ascii_lowercase();
+    let stem: String = stem
+        .trim_start_matches(['.', ' '])
+        .chars()
+        .take(60)
+        .collect();
+    let stem = if stem.is_empty() { "document" } else { &stem };
+    Some((format!("{stem}.{extension}"), extension))
+}
+
+fn wanted_document(document: &Value) -> Result<Wanted, &'static str> {
+    let (name, extension) = document["file_name"]
+        .as_str()
+        .and_then(document_name)
+        .ok_or(DOCUMENT_UNSUPPORTED)?;
+    let (mime, content) = document_type(&extension).ok_or(DOCUMENT_UNSUPPORTED)?;
+    let limit = if content.is_image() {
+        MAX_PHOTO_BYTES
+    } else {
+        MAX_DOCUMENT_BYTES
+    };
+    if document["file_size"].as_u64().unwrap_or(0) > limit {
+        return Err(DOCUMENT_TOO_BIG);
+    }
+    Ok(Wanted {
+        file_id: document["file_id"]
+            .as_str()
+            .ok_or(DOCUMENT_FAILED)?
+            .to_string(),
+        name,
+        mime,
+        content,
+        limit,
+        photo: false,
+    })
+}
+
+/// Telegram re-encodes every photo as JPEG, so nothing else is accepted.
+fn wanted_photo(sizes: &[Value]) -> Result<Wanted, &'static str> {
+    Ok(Wanted {
+        file_id: pick_photo(sizes).ok_or(PHOTO_FAILED)?,
+        name: "telegram-photo.jpg".into(),
+        mime: "image/jpeg",
+        content: Content::Jpeg,
+        limit: MAX_PHOTO_BYTES,
+        photo: true,
+    })
 }
 
 /// Decides whether a message may reach the Mono, before anything is downloaded.
 fn admit(bot: &mut BotConfig, message: &Value) -> Option<Incoming> {
     let chat_id = message["chat"]["id"].as_i64()?;
     let sizes = message["photo"].as_array();
+    let document = message.get("document").filter(|value| value.is_object());
+    let has_file = sizes.is_some() || document.is_some();
     // First sender after pairing becomes the only one this bot will ever
     // listen to; anyone else's messages are dropped silently so the bot
     // can't be hijacked by someone else finding or being sent its username.
-    // A photo never pairs a bot.
+    // A file never pairs a bot.
     match bot.chat_id {
         Some(paired) if paired != chat_id => return None,
         Some(_) => {}
-        None if sizes.is_some() => return None,
+        None if has_file => return None,
         None => bot.chat_id = Some(chat_id),
     }
-    let Some(sizes) = sizes else {
+    if !has_file {
         let text = message["text"].as_str().unwrap_or("").to_string();
         return (!text.trim().is_empty()).then_some(Incoming {
             chat_id,
             text,
-            photo: None,
+            file: None,
         });
-    };
+    }
     if message["chat"]["type"].as_str() != Some("private") {
         return None;
     }
+    let file = match sizes {
+        Some(sizes) => wanted_photo(sizes),
+        None => wanted_document(document?),
+    };
     Some(Incoming {
         chat_id,
         text: message["caption"].as_str().unwrap_or("").to_string(),
-        photo: Some(pick_photo(sizes)),
+        file: Some(file),
     })
 }
 
 fn pick_photo(sizes: &[Value]) -> Option<String> {
     let side = |size: &Value| size["width"].as_u64().max(size["height"].as_u64());
-    let area = |size: &&Value| {
-        size["width"].as_u64().unwrap_or(0) * size["height"].as_u64().unwrap_or(0)
-    };
+    let area =
+        |size: &&Value| size["width"].as_u64().unwrap_or(0) * size["height"].as_u64().unwrap_or(0);
     let fits = || {
         sizes
             .iter()
@@ -344,57 +536,76 @@ fn safe_file_path(path: &str) -> bool {
     })
 }
 
-fn download_jpeg(url: &str) -> Result<Vec<u8>, String> {
-    let response = agent(PHOTO_TIMEOUT)
-        .get(url)
-        .call()
-        .map_err(request_error)?;
+fn download(url: &str, limit: u64, timeout: Duration) -> Result<Vec<u8>, String> {
+    let response = agent(timeout).get(url).call().map_err(request_error)?;
     // With redirects off, a 3xx arrives here as an ordinary response.
     if response.status() != 200 {
         return Err(format!("Telegram: HTTP {}", response.status()));
     }
-    read_jpeg(response.into_reader())
+    read_limited(response.into_reader(), limit)
 }
 
 /// Counts the bytes actually received, whatever the sizes announced.
-/// Telegram re-encodes every photo as JPEG, so nothing else is accepted.
-fn read_jpeg(reader: impl Read) -> Result<Vec<u8>, String> {
+fn read_limited(reader: impl Read, limit: u64) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     reader
-        .take(MAX_PHOTO_BYTES + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| "Telegram: фото не докачалось".to_string())?;
-    if bytes.len() as u64 > MAX_PHOTO_BYTES {
-        return Err("Telegram: фото слишком большое".into());
-    }
-    if !bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-        return Err("Telegram: это не JPEG".into());
+        .map_err(|_| "Telegram: файл не докачался".to_string())?;
+    if bytes.len() as u64 > limit {
+        return Err("Telegram: файл слишком большой".into());
     }
     Ok(bytes)
 }
 
-/// The attachment handed to the chat. Its name and path are ours, never
-/// Telegram's.
-fn store_photo(bytes: &[u8]) -> Result<Value, String> {
+/// The attachment handed to the chat. Its path is ours, never Telegram's. Only
+/// an image carries its bytes along; the Mono reads anything else from disk.
+fn store_file(wanted: &Wanted, bytes: &[u8]) -> Result<Value, String> {
     let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes);
-    let name = "telegram-photo.jpg";
-    let path = crate::fs::write_attachment_sync(name, &data)?;
+    let path = crate::fs::write_attachment_sync(&wanted.name, &data)?;
     Ok(json!({
-        "name": name,
-        "mimeType": "image/jpeg",
+        "name": wanted.name,
+        "mimeType": wanted.mime,
         "size": bytes.len(),
         "path": path,
-        "data": data,
+        "data": wanted.content.is_image().then_some(data),
     }))
 }
 
-fn fetch_photo(token: &str, file_id: &str) -> Result<Value, String> {
-    let value = api_call(token, "getFile", &json!({ "file_id": file_id }))?;
+fn download_wanted(token: &str, wanted: &Wanted) -> Result<Vec<u8>, String> {
+    let value = api_call(token, "getFile", &json!({ "file_id": wanted.file_id }))?;
     let file_path = value["result"]["file_path"]
         .as_str()
         .filter(|path| safe_file_path(path))
         .ok_or("Telegram: неверный путь файла")?;
-    store_photo(&download_jpeg(&format!("{API}/file/bot{token}/{file_path}"))?)
+    let timeout = if wanted.limit > MAX_PHOTO_BYTES {
+        DOCUMENT_TIMEOUT
+    } else {
+        PHOTO_TIMEOUT
+    };
+    download(
+        &format!("{API}/file/bot{token}/{file_path}"),
+        wanted.limit,
+        timeout,
+    )
+}
+
+/// The error is what to tell the sender.
+fn fetch_file(token: &str, wanted: &Wanted) -> Result<Value, &'static str> {
+    let failed = if wanted.photo {
+        PHOTO_FAILED
+    } else {
+        DOCUMENT_FAILED
+    };
+    let bytes = download_wanted(token, wanted).map_err(|_| failed)?;
+    if !wanted.content.matches(&bytes) {
+        return Err(if wanted.photo {
+            failed
+        } else {
+            DOCUMENT_MISMATCH
+        });
+    }
+    store_file(wanted, &bytes).map_err(|_| failed)
 }
 
 fn handle_update(bridge: &Telegram, mono_id: &str, token: &str, update: &Value) {
@@ -416,11 +627,12 @@ fn handle_update(bridge: &Telegram, mono_id: &str, token: &str, update: &Value) 
     let Some(incoming) = incoming else {
         return;
     };
-    let mut photo = None;
-    if let Some(file_id) = &incoming.photo {
-        photo = file_id
-            .as_deref()
-            .and_then(|file_id| fetch_photo(token, file_id).ok());
+    let mut attachment = None;
+    if let Some(wanted) = &incoming.file {
+        let fetched = match wanted {
+            Ok(wanted) => fetch_file(token, wanted),
+            Err(refusal) => Err(*refusal),
+        };
         // The download takes time: the bot may have been switched off or
         // unpaired meanwhile.
         let still_paired = lock(&bridge.inner).bots.iter().any(|bot| {
@@ -429,18 +641,21 @@ fn handle_update(bridge: &Telegram, mono_id: &str, token: &str, update: &Value) 
         if !still_paired {
             return;
         }
-        if photo.is_none() {
-            let _ = send_message(token, incoming.chat_id, PHOTO_FAILED);
-            // The caption still goes through as an ordinary message.
-            if incoming.text.trim().is_empty() {
-                return;
+        match fetched {
+            Ok(file) => attachment = Some(file),
+            Err(notice) => {
+                let _ = send_message(token, incoming.chat_id, notice);
+                // The caption still goes through as an ordinary message.
+                if incoming.text.trim().is_empty() {
+                    return;
+                }
             }
         }
     }
     let app = lock(&bridge.inner).app.clone();
     let _ = app.emit(
         MESSAGE_EVENT,
-        json!({ "monoId": mono_id, "text": incoming.text, "photo": photo }),
+        json!({ "monoId": mono_id, "text": incoming.text, "file": attachment }),
     );
 }
 
@@ -534,8 +749,8 @@ pub fn telegram_send(
             .ok_or("Этот моно не подключён к Telegram")?;
         (bot.slug.clone(), bot.chat_id)
     };
-    let chat_id = chat_id
-        .ok_or("Бот ещё не получил ни одного сообщения — напишите ему в Telegram первым")?;
+    let chat_id =
+        chat_id.ok_or("Бот ещё не получил ни одного сообщения — напишите ему в Telegram первым")?;
     let token = token_for(&slug)?.ok_or_else(|| keychain_instructions(&slug))?;
     send_message(&token, chat_id, &text)
 }
@@ -577,7 +792,7 @@ mod tests {
     fn a_photo_without_a_caption_is_admitted_at_a_reasonable_size() {
         let incoming = admit(&mut bot(Some(1)), &photo_message(1, "private")).unwrap();
         assert_eq!(incoming.text, "");
-        assert_eq!(incoming.photo, Some(Some("medium".into())));
+        assert_eq!(incoming.file.unwrap().unwrap().file_id, "medium");
 
         let mut captioned = photo_message(1, "private");
         captioned["caption"] = json!("что тут?");
@@ -592,19 +807,116 @@ mod tests {
         let incoming = admit(&mut unpaired, &message).unwrap();
         assert_eq!(unpaired.chat_id, Some(7));
         assert_eq!(incoming.text, "привет");
-        assert!(incoming.photo.is_none());
+        assert!(incoming.file.is_none());
+    }
+
+    fn document_message(chat_id: i64, kind: &str, name: &str, size: u64) -> Value {
+        json!({
+            "chat": { "id": chat_id, "type": kind },
+            "document": { "file_id": "doc", "file_name": name, "file_size": size },
+        })
+    }
+
+    fn document(name: &str, size: u64) -> Result<Wanted, &'static str> {
+        admit(
+            &mut bot(Some(1)),
+            &document_message(1, "private", name, size),
+        )
+        .unwrap()
+        .file
+        .unwrap()
     }
 
     #[test]
-    fn downloads_are_limited_in_size_type_and_path() {
-        let mut jpeg = vec![0xff, 0xd8, 0xff];
-        jpeg.resize(MAX_PHOTO_BYTES as usize, 0);
-        assert!(read_jpeg(jpeg.as_slice()).is_ok());
-        jpeg.push(0);
-        assert!(read_jpeg(jpeg.as_slice()).is_err());
-        assert!(read_jpeg(&b"<html>"[..]).is_err());
+    fn documents_come_only_from_the_paired_private_chat() {
+        let from = |chat, kind| document_message(chat, kind, "a.pdf", 10);
+        assert!(admit(&mut bot(Some(1)), &from(2, "private")).is_none());
+        assert!(admit(&mut bot(Some(1)), &from(1, "group")).is_none());
+        let mut unpaired = bot(None);
+        assert!(admit(&mut unpaired, &from(2, "private")).is_none());
+        assert_eq!(unpaired.chat_id, None);
 
-        assert!(safe_file_path("photos/file_0.jpg"));
+        let mut captioned = from(1, "private");
+        captioned["caption"] = json!("перескажи");
+        let incoming = admit(&mut bot(Some(1)), &captioned).unwrap();
+        assert_eq!(incoming.text, "перескажи");
+        assert_eq!(incoming.file.unwrap().unwrap().file_id, "doc");
+    }
+
+    #[test]
+    fn documents_are_limited_by_type_and_size_before_downloading() {
+        let docx = document("Договор.DOCX", 10).unwrap();
+        assert_eq!(docx.name, "Договор.docx");
+        assert_eq!(docx.content, Content::Zip);
+
+        for name in [
+            "a.zip",
+            "setup.exe",
+            "run.command",
+            "voice.ogg",
+            "README",
+            "",
+        ] {
+            assert_eq!(
+                document(name, 10).unwrap_err(),
+                DOCUMENT_UNSUPPORTED,
+                "{name}"
+            );
+        }
+        assert!(document("a.pdf", MAX_DOCUMENT_BYTES).is_ok());
+        assert_eq!(
+            document("a.pdf", MAX_DOCUMENT_BYTES + 1).unwrap_err(),
+            DOCUMENT_TOO_BIG
+        );
+        assert_eq!(
+            document("a.png", MAX_PHOTO_BYTES + 1).unwrap_err(),
+            DOCUMENT_TOO_BIG
+        );
+    }
+
+    #[test]
+    fn a_senders_file_name_cannot_leave_the_attachment_folder() {
+        let name = |raw| document_name(raw).unwrap().0;
+        assert_eq!(name("../../.ssh/key.txt"), "key.txt");
+        assert_eq!(name("C:\\temp\\a.pdf"), "a.pdf");
+        assert_eq!(name("a\u{202e}fdp.\n txt"), "afdp. txt");
+        assert_eq!(name(".pdf"), "document.pdf");
+        assert_eq!(
+            name(&format!("{}.pdf", "я".repeat(300))),
+            format!("{}.pdf", "я".repeat(60))
+        );
+    }
+
+    #[test]
+    fn a_stored_document_keeps_its_bytes_and_extension_and_cannot_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let wanted = document(&format!("{}.pdf", "a".repeat(300)), 10).unwrap();
+        let stored = store_file(&wanted, b"%PDF-1.7").unwrap();
+        let path = stored["path"].as_str().unwrap();
+        assert!(path.ends_with(".pdf"));
+        assert_eq!(std::fs::read(path).unwrap(), b"%PDF-1.7");
+        let mode = std::fs::metadata(path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert!(stored["data"].is_null());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn downloads_are_limited_in_size_content_and_path() {
+        assert!(read_limited(&[0; 4][..], 4).is_ok());
+        assert!(read_limited(&[0; 5][..], 4).is_err());
+
+        assert!(Content::Jpeg.matches(&[0xff, 0xd8, 0xff]));
+        assert!(Content::Pdf.matches(b"%PDF-1.7"));
+        assert!(Content::Zip.matches(b"PK\x03\x04rest"));
+        assert!(Content::Rtf.matches(b"{\\rtf1"));
+        assert!(Content::Text.matches("привет".as_bytes()));
+        assert!(!Content::Text.matches(b"MZ\0\0"));
+        for content in [Content::Jpeg, Content::Pdf, Content::Zip, Content::Ole] {
+            assert!(!content.matches(b"<html>"), "{content:?}");
+        }
+
+        assert!(safe_file_path("documents/file_0.pdf"));
         for path in ["", "/etc/passwd", "photos/../x", "a//b", "a?b", "%2e%2e/x"] {
             assert!(!safe_file_path(path), "{path}");
         }
@@ -622,9 +934,10 @@ mod tests {
                 .unwrap();
         });
         let url = format!("http://{address}/file/botSECRET/photos/a.jpg");
-        assert_eq!(download_jpeg(&url).unwrap_err(), "Telegram: HTTP 302");
+        let get = || download(&url, 10, PHOTO_TIMEOUT).unwrap_err();
+        assert_eq!(get(), "Telegram: HTTP 302");
         server.join().unwrap();
         // The server is gone now, so this is a transport failure.
-        assert!(!download_jpeg(&url).unwrap_err().contains("SECRET"));
+        assert!(!get().contains("SECRET"));
     }
 }

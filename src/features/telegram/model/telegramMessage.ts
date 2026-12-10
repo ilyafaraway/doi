@@ -4,17 +4,27 @@ import type { Attachment } from "../../sessions/model/session";
 export type TelegramMessage = {
   monoId: string;
   text: string;
-  photo?: {
+  /** A photo or document, already saved to disk. */
+  file?: {
     name: string;
     mimeType: string;
     size: number;
     path: string;
-    data: string;
+    /** Images only. */
+    data?: string | null;
   } | null;
 };
 
-/** A photo travels as an ordinary composer attachment, bytes included. */
-export function telegramAttachments({ photo }: TelegramMessage): Attachment[] {
-  if (!photo) return [];
-  return [{ ...photo, id: crypto.randomUUID(), kind: "image" }];
+/** A file travels as an ordinary composer attachment. */
+export function telegramAttachments({ file }: TelegramMessage): Attachment[] {
+  if (!file) return [];
+  const { data, ...rest } = file;
+  return [
+    {
+      ...rest,
+      ...(data ? { data } : {}),
+      id: crypto.randomUUID(),
+      kind: file.mimeType.startsWith("image/") ? "image" : "file",
+    },
+  ];
 }
